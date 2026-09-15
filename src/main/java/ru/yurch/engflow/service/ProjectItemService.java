@@ -174,6 +174,18 @@ public class ProjectItemService {
         return toRemove;
     }
 
+    @Transactional
+    public int deleteSelected(Long projectId, List<Long> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            throw new IllegalArgumentException("Выберите позиции для удаления");
+        }
+        var selected = new java.util.LinkedHashSet<>(itemIds);
+        for (Long id : selected) {
+            delete(projectId, id);
+        }
+        return selected.size();
+    }
+
     private void resolveReferences(Long projectId, ProjectItem item) {
         if (item.getCatalogItem() == null || item.getCatalogItem().getId() == null) {
             throw new IllegalArgumentException("Выберите изделие");

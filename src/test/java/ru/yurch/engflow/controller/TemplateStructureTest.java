@@ -35,15 +35,12 @@ class TemplateStructureTest {
     }
 
     @Test
-    void procurementRowColorsOverrideBootstrapTablePainting() throws IOException {
-        assertThat(resource("static/css/app.css"))
-                .contains(".configuration-table .procurement-planned > td")
-                .contains("--bs-table-bg:#f5f3ed")
-                .contains(".configuration-table .procurement-requested > td")
-                .contains("--bs-table-bg:#fff9e8")
-                .contains(".configuration-table .procurement-order > td")
-                .contains("--bs-table-bg:#e5f1ff")
-                .contains("box-shadow:none!important");
+    void projectListsShareNavigationAndSelectionControls() throws IOException {
+        for (String page : new String[]{"project-items/configuration", "procurements/list", "transfer-acts/list"}) {
+            assertThat(resource("templates/" + page + ".html"))
+                    .contains("projectNavigation", "data-select-all", "data-confirm", "Удалить выбранные");
+        }
+        assertThat(resource("templates/project-items/form.html")).doesNotContain("/delete");
     }
 
     private String resource(String path) throws IOException {

@@ -1,7 +1,12 @@
 package ru.yurch.engflow.controller;
 
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -21,11 +26,16 @@ import ru.yurch.engflow.service.TransferActService;
 public class TransferActController {
 
     private final TransferActService service;
+    private final ru.yurch.engflow.service.TransferActExportService exportService;
     private final ru.yurch.engflow.repository.ProjectItemAllocationRepository allocations;
 
-    public TransferActController(TransferActService service, ru.yurch.engflow.repository.ProjectItemAllocationRepository allocations) {
+    public TransferActController(
+            TransferActService service,
+            ru.yurch.engflow.repository.ProjectItemAllocationRepository allocations,
+            ru.yurch.engflow.service.TransferActExportService exportService) {
         this.service = service;
         this.allocations = allocations;
+        this.exportService = exportService;
     }
 
     @GetMapping
@@ -69,6 +79,19 @@ public class TransferActController {
     public String details(@PathVariable Long id, Model model) {
         model.addAttribute("act", service.findById(id));
         return "transfer-acts/details";
+    }
+
+    @GetMapping("/{id}/download.docx")
+    public ResponseEntity<byte[]> downloadDocx(@PathVariable Long id) {
+        TransferAct act = service.findById(id);
+        return download(exportService.docx(act), MediaType.parseMediaType(
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"), act, "docx");
+    }
+
+    @GetMapping("/{id}/download.pdf")
+    public ResponseEntity<byte[]> downloadPdf(@PathVariable Long id) {
+        TransferAct act = service.findById(id);
+        return download(exportService.pdf(act), MediaType.APPLICATION_PDF, act, "pdf");
     }
 
     @GetMapping("/{id}/edit")
@@ -134,6 +157,14 @@ public class TransferActController {
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return "redirect:/transfer-acts/" + id;
+    }
+
+    private ResponseEntity<byte[]> download(byte[] content, MediaType type, TransferAct act, String extension) {
+        String filename = "act-" + act.getNumber() + "-" + act.getYear() + "." + extension;
+        return ResponseEntity.ok().contentType(type)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(filename, StandardCharsets.UTF_8).build().toString())
+                .body(content);
     }
 
     private String invalidForm(TransferAct act, boolean editing, Model model) {

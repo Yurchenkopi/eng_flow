@@ -1,0 +1,17 @@
+databaseChangeLog:
+  - changeSet:
+      id: 021-add-transfer-act-delivery-dates
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: transfer_acts
+            columns:
+              - column: { name: delivered_date, type: DATE }
+              - column: { name: received_date, type: DATE }
+        - update:
+            tableName: transfer_acts
+            columns:
+              - column: { name: delivered_date, valueComputed: act_date }
+              - column: { name: received_date, valueComputed: act_date }
+        - addNotNullConstraint: { tableName: transfer_acts, columnName: delivered_date, columnDataType: DATE }
+        - addNotNullConstraint: { tableName: transfer_acts, columnName: received_date, columnDataType: DATE }

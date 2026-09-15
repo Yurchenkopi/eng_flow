@@ -3,15 +3,29 @@ package ru.yurch.engflow.service;
 import java.math.BigDecimal;
 import ru.yurch.engflow.model.ProcurementStatus;
 
-public record ProcurementProgress(ProcurementStatus status, BigDecimal plannedQuantity, BigDecimal requestedQuantity,
-        BigDecimal orderedQuantity, BigDecimal requiredQuantity) {
+public record ProcurementProgress(
+        ProcurementStatus status,
+        BigDecimal plannedQuantity,
+        BigDecimal requestedQuantity,
+        BigDecimal orderedQuantity,
+        BigDecimal receivedQuantity,
+        BigDecimal requiredQuantity) {
+
+    public ProcurementProgress(
+            ProcurementStatus status,
+            BigDecimal plannedQuantity,
+            BigDecimal requestedQuantity,
+            BigDecimal orderedQuantity,
+            BigDecimal requiredQuantity) {
+        this(status, plannedQuantity, requestedQuantity, orderedQuantity, BigDecimal.ZERO, requiredQuantity);
+    }
 
     public ProcurementProgress(
             ProcurementStatus status,
             BigDecimal requestedQuantity,
             BigDecimal orderedQuantity,
             BigDecimal requiredQuantity) {
-        this(status, requestedQuantity, requestedQuantity, orderedQuantity, requiredQuantity);
+        this(status, requestedQuantity, requestedQuantity, orderedQuantity, BigDecimal.ZERO, requiredQuantity);
     }
 
     public String getDisplay() {
@@ -20,6 +34,10 @@ public record ProcurementProgress(ProcurementStatus status, BigDecimal plannedQu
         }
         if (status == ProcurementStatus.PLANNED) {
             return "В закупке: " + plannedQuantity.stripTrailingZeros().toPlainString() + " / "
+                    + requiredQuantity.stripTrailingZeros().toPlainString();
+        }
+        if (status == ProcurementStatus.PARTIALLY_RECEIVED || status == ProcurementStatus.RECEIVED) {
+            return "Получено: " + receivedQuantity.stripTrailingZeros().toPlainString() + " / "
                     + requiredQuantity.stripTrailingZeros().toPlainString();
         }
         if (status == ProcurementStatus.PARTIALLY_ORDERED || status == ProcurementStatus.ORDERED) {
@@ -31,13 +49,6 @@ public record ProcurementProgress(ProcurementStatus status, BigDecimal plannedQu
     }
 
     public String getCssClass() {
-        return switch (status) {
-            case PLANNED -> "procurement-planned";
-            case PARTIALLY_REQUESTED, REQUESTED -> "procurement-requested";
-            case PARTIALLY_ORDERED, ORDERED -> "procurement-order";
-            case PARTIALLY_RECEIVED -> "procurement-partial-received";
-            case RECEIVED, IN_STOCK -> "procurement-received";
-            default -> "";
-        };
+        return status == ProcurementStatus.NOT_PLANNED ? "" : status.getCssClass();
     }
 }

@@ -15,4 +15,14 @@ public enum ProcurementStatus {
     public String getDisplayName() {
         return displayName;
     }
+
+    public String getCssClass() {
+        return switch (this) {
+            case NOT_PLANNED, PLANNED -> "procurement-planned";
+            case PARTIALLY_REQUESTED, REQUESTED -> "procurement-requested";
+            case PARTIALLY_ORDERED, ORDERED -> "procurement-order";
+            case PARTIALLY_RECEIVED -> "procurement-partial-received";
+            case RECEIVED, IN_STOCK -> "procurement-received";
+        };
+    }
 }

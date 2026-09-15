@@ -15,4 +15,6 @@ public interface SupplierInvoiceRepository extends JpaRepository<SupplierInvoice
     Optional<SupplierInvoice> findByIdAndProcurementId(Long id, Long procurementId);
 
     long countByProcurementId(Long procurementId);
+
+    void deleteByProcurementId(Long procurementId);
 }

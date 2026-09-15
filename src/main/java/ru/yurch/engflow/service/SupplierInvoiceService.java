@@ -23,6 +23,7 @@ import ru.yurch.engflow.model.SupplierInvoiceLine;
 import ru.yurch.engflow.repository.ProcurementLineRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceRepository;
+import ru.yurch.engflow.repository.SupplierDeliveryLineRepository;
 
 @Service
 @Transactional(readOnly = true)
@@ -33,6 +34,7 @@ public class SupplierInvoiceService {
     private final SupplierInvoiceLineRepository lines;
     private final ProcurementLineRepository procurementLines;
     private final ProcurementService procurements;
+    private final SupplierDeliveryLineRepository deliveryLines;
     private final Path storageRoot;
 
     public SupplierInvoiceService(
@@ -40,11 +42,13 @@ public class SupplierInvoiceService {
             SupplierInvoiceLineRepository lines,
             ProcurementLineRepository procurementLines,
             ProcurementService procurements,
+            SupplierDeliveryLineRepository deliveryLines,
             @Value("${engflow.invoice-storage:./data/invoices}") String storage) {
         this.invoices = invoices;
         this.lines = lines;
         this.procurementLines = procurementLines;
         this.procurements = procurements;
+        this.deliveryLines = deliveryLines;
         this.storageRoot = Path.of(storage).toAbsolutePath().normalize();
     }
 
@@ -55,6 +59,16 @@ public class SupplierInvoiceService {
 
     public List<SupplierInvoiceLine> lines(Long invoiceId) {
         return lines.findBySupplierInvoiceIdOrderByIdAsc(invoiceId);
+    }
+
+    public List<ProcurementLine> availableProcurementLines(Long projectId, Long procurementId, Long invoiceId) {
+        find(projectId, procurementId, invoiceId);
+        java.util.Set<Long> added = lines(invoiceId).stream()
+                .map(line -> line.getProcurementLine().getId())
+                .collect(java.util.stream.Collectors.toSet());
+        return procurementLines.findByProcurementIdOrderByIdAsc(procurementId).stream()
+                .filter(line -> !added.contains(line.getId()))
+                .toList();
     }
 
     @Transactional
@@ -69,6 +83,7 @@ public class SupplierInvoiceService {
     @Transactional
     public SupplierInvoice update(Long projectId, Long procurementId, Long id, SupplierInvoice value, MultipartFile file) {
         SupplierInvoice current = find(projectId, procurementId, id);
+        ensureOrderedQuantityIsNotReducedBelowReceived(current, value.getPaymentSubmittedDate());
         current.setInvoiceNumber(value.getInvoiceNumber());
         current.setInvoiceDate(value.getInvoiceDate());
         current.setPaymentSubmittedDate(value.getPaymentSubmittedDate());
@@ -85,6 +100,15 @@ public class SupplierInvoiceService {
     @Transactional
     public void submitForPayment(Long projectId, Long procurementId, Long id) {
         find(projectId, procurementId, id).setPaymentSubmittedDate(LocalDate.now());
+    }
+
+    @Transactional
+    public void delete(Long projectId, Long procurementId, Long id) {
+        SupplierInvoice invoice = find(projectId, procurementId, id);
+        ensureOrderedQuantityIsNotReducedBelowReceived(invoice, null);
+        deleteStoredFile(invoice);
+        lines.deleteBySupplierInvoiceId(id);
+        invoices.delete(invoice);
     }
 
     @Transactional
@@ -108,6 +132,33 @@ public class SupplierInvoiceService {
         value.setProcurementLine(procurementLine);
         value.setNotes(trim(value.getNotes()));
         return lines.save(value);
+    }
+
+    @Transactional
+    public SupplierInvoiceLine updateLineQuantity(
+            Long projectId,
+            Long procurementId,
+            Long invoiceId,
+            Long lineId,
+            BigDecimal quantity) {
+        SupplierInvoice invoice = find(projectId, procurementId, invoiceId);
+        SupplierInvoiceLine line = lines.findByIdAndSupplierInvoiceId(lineId, invoiceId)
+                .orElseThrow(() -> new IllegalArgumentException("Позиция счета не найдена"));
+        positive(quantity);
+        ProcurementLine procurementLine = line.getProcurementLine();
+        BigDecimal otherAllocated = lines.allocatedByProcurementLine(procurementLine.getId()).subtract(line.getQuantity());
+        if (otherAllocated.add(quantity).compareTo(procurementLine.getRequestedQuantity()) > 0) {
+            throw new IllegalArgumentException("Суммарное количество по счетам превышает запрошенное");
+        }
+        if (invoice.getPaymentSubmittedDate() != null) {
+            BigDecimal orderedWithoutInvoice = lines.orderedByProcurementLineExcludingInvoice(procurementLine.getId(), invoiceId);
+            BigDecimal received = deliveryLines.receivedByProcurementLine(procurementLine.getId());
+            if (orderedWithoutInvoice.add(quantity).compareTo(received) < 0) {
+                throw new IllegalStateException("Нельзя уменьшить заказанное количество ниже уже полученного");
+            }
+        }
+        line.setQuantity(quantity);
+        return lines.save(line);
     }
 
     @Transactional
@@ -145,6 +196,21 @@ public class SupplierInvoiceService {
     private void positive(BigDecimal value) {
         if (value == null || value.signum() <= 0) {
             throw new IllegalArgumentException("Количество должно быть положительным");
+        }
+    }
+
+    private void ensureOrderedQuantityIsNotReducedBelowReceived(SupplierInvoice invoice, LocalDate paymentSubmittedDate) {
+        if (invoice.getPaymentSubmittedDate() == null || paymentSubmittedDate != null) {
+            return;
+        }
+        for (SupplierInvoiceLine line : lines.findBySupplierInvoiceIdOrderByIdAsc(invoice.getId())) {
+            BigDecimal received = deliveryLines.receivedByProcurementLine(line.getProcurementLine().getId());
+            BigDecimal orderedWithoutInvoice = lines.orderedByProcurementLineExcludingInvoice(
+                    line.getProcurementLine().getId(), invoice.getId());
+            if (received.compareTo(orderedWithoutInvoice) > 0) {
+                throw new IllegalStateException(
+                        "Нельзя отменить оплату или удалить счет: полученное количество превысит заказанное");
+            }
         }
     }
 

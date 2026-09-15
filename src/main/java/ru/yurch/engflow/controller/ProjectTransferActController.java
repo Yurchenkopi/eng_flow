@@ -4,6 +4,9 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import ru.yurch.engflow.service.ProjectService;
 import ru.yurch.engflow.service.TransferActService;
 
@@ -23,5 +26,19 @@ public class ProjectTransferActController {
         model.addAttribute("project", projects.findById(projectId));
         model.addAttribute("acts", transferActs.findByProject(projectId));
         return "transfer-acts/list";
+    }
+
+    @PostMapping("/projects/{projectId}/transfer-acts/delete-selected")
+    public String deleteSelected(
+            @PathVariable Long projectId,
+            @RequestParam(required = false) java.util.List<Long> actIds,
+            RedirectAttributes redirect) {
+        try {
+            transferActs.deleteSelected(projectId, actIds);
+            redirect.addFlashAttribute("successMessage", "Выбранные акты удалены");
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+        }
+        return "redirect:/projects/" + projectId + "/transfer-acts";
     }
 }

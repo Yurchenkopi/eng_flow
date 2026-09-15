@@ -106,6 +106,8 @@ public class TransferActService {
             throw new IllegalArgumentException("Год даты акта нельзя изменить после присвоения номера");
         }
         act.setActDate(input.getActDate());
+        act.setDeliveredDate(input.getDeliveredDate());
+        act.setReceivedDate(input.getReceivedDate());
         act.setDeliveredBy(input.getDeliveredBy());
         act.setReceivedBy(input.getReceivedBy());
         act.setNotes(input.getNotes());
@@ -138,8 +140,21 @@ public class TransferActService {
     @Transactional
     public void delete(Long id) {
         TransferAct act = findById(id);
-        requireDraft(act);
         acts.delete(act);
+    }
+
+    @Transactional
+    public void deleteSelected(Long projectId, List<Long> actIds) {
+        if (actIds == null || actIds.isEmpty()) {
+            throw new IllegalArgumentException("Выберите акты для удаления");
+        }
+        for (Long id : new LinkedHashSet<>(actIds)) {
+            TransferAct act = findById(id);
+            if (!act.getProject().getId().equals(projectId)) {
+                throw new IllegalArgumentException("Акт не принадлежит текущему проекту");
+            }
+            acts.delete(act);
+        }
     }
 
     @Transactional

@@ -18,6 +18,7 @@ import ru.yurch.engflow.service.OrganizationService;
 import ru.yurch.engflow.service.ProcurementService;
 import ru.yurch.engflow.service.ProjectItemService;
 import ru.yurch.engflow.service.ProjectService;
+import ru.yurch.engflow.service.SupplierDeliveryService;
 
 @Controller
 @RequestMapping("/projects/{projectId}/procurements")
@@ -27,21 +28,32 @@ public class ProcurementController {
     private final ProjectService projects;
     private final ProjectItemService projectItems;
     private final OrganizationService organizations;
+    private final SupplierDeliveryService deliveries;
 
     public ProcurementController(
             ProcurementService service,
             ProjectService projects,
             ProjectItemService projectItems,
-            OrganizationService organizations) {
+            OrganizationService organizations,
+            SupplierDeliveryService deliveries) {
         this.service = service;
         this.projects = projects;
         this.projectItems = projectItems;
         this.organizations = organizations;
+        this.deliveries = deliveries;
     }
 
     @GetMapping
-    public String list(@PathVariable Long projectId, Model model) {
-        var procurements = service.findByProject(projectId);
+    public String list(
+            @PathVariable Long projectId,
+            @RequestParam(defaultValue = "created") String sort,
+            @RequestParam(defaultValue = "desc") String direction,
+            Model model) {
+        sort = java.util.Set.of("supplier", "sequence", "created", "status").contains(sort) ? sort : "created";
+        direction = "asc".equals(direction) ? "asc" : "desc";
+        var procurements = service.findByProject(projectId, sort, direction);
+        model.addAttribute("sort", sort);
+        model.addAttribute("direction", direction);
         model.addAttribute("project", projects.findById(projectId));
         model.addAttribute("procurements", procurements);
         model.addAttribute("lineCounts",
@@ -128,6 +140,7 @@ public class ProcurementController {
         model.addAttribute("procurement", procurement);
         model.addAttribute("procurementLines", procurementLines);
         model.addAttribute("invoices", service.invoices(id));
+        model.addAttribute("deliveries", deliveries.findByProcurement(projectId, id));
         model.addAttribute("status", service.status(procurement));
         model.addAttribute("newLine", new ProcurementLine());
         model.addAttribute("projectItems", availableItems);
@@ -136,6 +149,8 @@ public class ProcurementController {
         model.addAttribute("lineMax", procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, service::maxAllowed)));
         model.addAttribute("lineEditable",
                 procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, service::isLineQuantityEditable)));
+        model.addAttribute("lineProgress",
+                procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, deliveries::progress)));
         return "procurements/details";
     }
 
@@ -196,7 +211,7 @@ public class ProcurementController {
         }
         int deleted = 0;
         java.util.List<String> errors = new java.util.ArrayList<>();
-        for (Long id : procurementIds) {
+        for (Long id : new java.util.LinkedHashSet<>(procurementIds)) {
             try {
                 service.delete(projectId, id);
                 deleted++;

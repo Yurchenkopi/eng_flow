@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,6 +23,8 @@ import ru.yurch.engflow.repository.ProcurementRepository;
 import ru.yurch.engflow.repository.ProjectRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceRepository;
+import ru.yurch.engflow.repository.SupplierDeliveryLineRepository;
+import ru.yurch.engflow.repository.SupplierDeliveryRepository;
 
 @Service
 @Transactional(readOnly = true)
@@ -31,6 +34,8 @@ public class ProcurementService {
     private final ProcurementLineRepository lines;
     private final SupplierInvoiceRepository invoices;
     private final SupplierInvoiceLineRepository invoiceLines;
+    private final SupplierDeliveryRepository deliveries;
+    private final SupplierDeliveryLineRepository deliveryLines;
     private final ProjectService projects;
     private final ProjectItemService projectItems;
     private final OrganizationService organizations;
@@ -41,6 +46,8 @@ public class ProcurementService {
             ProcurementLineRepository lines,
             SupplierInvoiceRepository invoices,
             SupplierInvoiceLineRepository invoiceLines,
+            SupplierDeliveryRepository deliveries,
+            SupplierDeliveryLineRepository deliveryLines,
             ProjectService projects,
             ProjectItemService projectItems,
             OrganizationService organizations,
@@ -49,6 +56,8 @@ public class ProcurementService {
         this.lines = lines;
         this.invoices = invoices;
         this.invoiceLines = invoiceLines;
+        this.deliveries = deliveries;
+        this.deliveryLines = deliveryLines;
         this.projects = projects;
         this.projectItems = projectItems;
         this.organizations = organizations;
@@ -62,6 +71,23 @@ public class ProcurementService {
 
     public Procurement find(Long projectId, Long id) {
         return procurements.findActiveByIdAndProjectId(id, projectId).orElseThrow(() -> new IllegalArgumentException("Закупка не найдена"));
+    }
+
+    public List<Procurement> findByProject(Long projectId, String sort, String direction) {
+        Comparator<Procurement> comparator = switch (sort) {
+            case "supplier" -> Comparator.comparing(value -> {
+                Organization supplier = value.getSupplier();
+                String shortName = supplier.getShortName();
+                return shortName == null || shortName.isBlank() ? supplier.getName() : shortName;
+            }, String.CASE_INSENSITIVE_ORDER);
+            case "sequence" -> Comparator.comparing(Procurement::getSequenceNumber);
+            case "status" -> Comparator.comparing(this::status);
+            default -> Comparator.comparing(Procurement::getCreatedAt);
+        };
+        if ("desc".equals(direction)) {
+            comparator = comparator.reversed();
+        }
+        return findByProject(projectId).stream().sorted(comparator.thenComparing(Procurement::getId)).toList();
     }
 
     public List<ProcurementLine> lines(Long procurementId) {
@@ -248,9 +274,12 @@ public class ProcurementService {
         BigDecimal planned = lines.requestedByProjectItem(item.getId());
         BigDecimal requested = lines.requestedSentByProjectItem(item.getId());
         BigDecimal ordered = invoiceLines.orderedByProjectItem(item.getId());
+        BigDecimal received = deliveryLines.receivedByProjectItem(item.getId());
         BigDecimal required = item.getRequiredQuantity();
         ProcurementStatus status;
-        if (ordered.signum() > 0) {
+        if (received.signum() > 0) {
+            status = received.compareTo(required) >= 0 ? ProcurementStatus.RECEIVED : ProcurementStatus.PARTIALLY_RECEIVED;
+        } else if (ordered.signum() > 0) {
             status = ordered.compareTo(required) >= 0 ? ProcurementStatus.ORDERED : ProcurementStatus.PARTIALLY_ORDERED;
         } else if (requested.signum() > 0) {
             status = requested.compareTo(required) >= 0 ? ProcurementStatus.REQUESTED : ProcurementStatus.PARTIALLY_REQUESTED;
@@ -259,7 +288,7 @@ public class ProcurementService {
         } else {
             status = ProcurementStatus.NOT_PLANNED;
         }
-        return new ProcurementProgress(status, planned, requested, ordered, required);
+        return new ProcurementProgress(status, planned, requested, ordered, received, required);
     }
 
     public Map<Long, ProcurementProgress> progressFor(Collection<ProjectItem> items) {
@@ -270,7 +299,13 @@ public class ProcurementService {
 
     public ProcurementStatus status(Procurement value) {
         BigDecimal ordered = invoiceLines.orderedByProcurement(value.getId());
+        BigDecimal received = deliveryLines.receivedByProcurement(value.getId());
         BigDecimal planned = lines.requestedByProcurement(value.getId());
+        if (received.signum() > 0) {
+            return ordered.signum() > 0 && received.compareTo(ordered) >= 0
+                    ? ProcurementStatus.RECEIVED
+                    : ProcurementStatus.PARTIALLY_RECEIVED;
+        }
         if (ordered.signum() > 0) {
             return ordered.compareTo(planned) >= 0 ? ProcurementStatus.ORDERED : ProcurementStatus.PARTIALLY_ORDERED;
         }
@@ -282,9 +317,14 @@ public class ProcurementService {
     @Transactional
     public void delete(Long projectId, Long id) {
         Procurement procurement = find(projectId, id);
-        if (invoices.countByProcurementId(id) > 0) {
-            throw new IllegalStateException("Закупку нельзя удалить: к ней уже добавлен счет поставщика");
-        }
+        deliveryLines.deleteByDeliveryProcurementId(id);
+        deliveryLines.flush();
+        deliveries.deleteByProcurementId(id);
+        deliveries.flush();
+        invoiceLines.deleteBySupplierInvoiceProcurementId(id);
+        invoiceLines.flush();
+        invoices.deleteByProcurementId(id);
+        invoices.flush();
         lines.deleteByProcurementId(id);
         procurement.setDeletedAt(Instant.now());
     }

@@ -159,6 +159,21 @@ public class ProjectItemController {
                 && !analogs.analogs(item.getCatalogItem().getId()).isEmpty());
     }
 
+    @PostMapping("/delete-selected")
+    public String deleteSelected(
+            @PathVariable Long projectId,
+            @RequestParam(required = false) java.util.List<Long> itemIds,
+            RedirectAttributes redirect) {
+        try {
+            int count = service.deleteSelected(projectId, itemIds);
+            redirect.addFlashAttribute("successMessage", "Обработано позиций: " + count
+                    + ". Количество, включенное в закупки, сохранено.");
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+        }
+        return "redirect:/projects/" + projectId + "/configuration";
+    }
+
     private ProjectItemAllocation blankAllocation() {
         ProjectItemAllocation allocation = new ProjectItemAllocation();
         allocation.setProjectAssembly(new ProjectAssembly());

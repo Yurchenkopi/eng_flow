@@ -26,6 +26,7 @@ import ru.yurch.engflow.repository.ProjectAssemblyRepository;
 import ru.yurch.engflow.repository.ProjectItemRepository;
 import ru.yurch.engflow.repository.ProjectRepository;
 import ru.yurch.engflow.repository.ProjectSubsectionRepository;
+import ru.yurch.engflow.repository.TransferActItemRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -34,6 +35,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("test")
 @Transactional
 class OrganizationAndTransferActServiceTest {
+
+    @Autowired
+    TransferActItemRepository actItems;
 
     @Autowired
     OrganizationService organizations;
@@ -130,7 +134,6 @@ class OrganizationAndTransferActServiceTest {
         Long lineId = acts.findById(saved.getId()).getItems().getFirst().getId();
         acts.finalizeAct(saved.getId());
         assertThatThrownBy(() -> acts.update(saved.getId(), saved)).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> acts.delete(saved.getId())).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> acts.removeItem(saved.getId(), lineId)).isInstanceOf(IllegalStateException.class);
     }
 
@@ -213,6 +216,26 @@ class OrganizationAndTransferActServiceTest {
         value.setName(name);
         value.setRoles(roles);
         return value;
+    }
+
+    @Test
+    void bulkDeletionRemovesDraftAndTransferredActsAndRecalculatesQuantities() {
+        ProjectItem item = projectItem("BULK-ACTS", "Фланец", new BigDecimal("10"));
+        TransferAct draft = acts.create(act(item, LocalDate.of(2097, 3, 1), BigDecimal.ONE));
+        TransferAct sent = acts.create(act(item, LocalDate.of(2097, 3, 2), new BigDecimal("3")));
+        TransferAct keep = acts.create(act(item, LocalDate.of(2097, 3, 3), new BigDecimal("2")));
+        acts.finalizeAct(sent.getId());
+        acts.finalizeAct(keep.getId());
+        Long draftLineId = draft.getItems().getFirst().getId();
+        Long sentLineId = sent.getItems().getFirst().getId();
+        assertThat(acts.transferred(allocation(item).getId())).isEqualByComparingTo("5");
+        acts.deleteSelected(item.getProject().getId(), List.of(draft.getId(), sent.getId()));
+        actItems.flush();
+        assertThat(acts.findByProject(item.getProject().getId())).extracting(TransferAct::getId).containsExactly(keep.getId());
+        assertThat(actItems.existsById(draftLineId)).isFalse();
+        assertThat(actItems.existsById(sentLineId)).isFalse();
+        assertThat(acts.transferred(allocation(item).getId())).isEqualByComparingTo("2");
+        assertThat(acts.remaining(allocation(item))).isEqualByComparingTo("8");
     }
 
     private ProjectItem projectItem(String designation, String itemName, BigDecimal quantity) {

@@ -11,7 +11,9 @@
         <input type="hidden" th:field="*{id}">
         <div class="flash-message flash-error" th:if="${#fields.hasGlobalErrors()}" th:each="error:${#fields.globalErrors()}" th:text="${error}"></div>
         <div class="form-section"><div class="form-grid">
-            <div><label class="form-label">Дата *</label><input class="form-control" type="date" th:field="*{actDate}"></div>
+            <div><label class="form-label">Дата акта *</label><input class="form-control" type="date" th:field="*{actDate}"></div>
+            <div><label class="form-label">Дата сдачи *</label><input class="form-control" type="date" th:field="*{deliveredDate}"></div>
+            <div><label class="form-label">Дата принятия *</label><input class="form-control" type="date" th:field="*{receivedDate}"></div>
             <div><label class="form-label">Сдал *</label><input class="form-control" th:field="*{deliveredBy}"></div>
             <div><label class="form-label">Принял *</label><input class="form-control" th:field="*{receivedBy}"></div>
             <div class="form-grid-full"><label class="form-label">Примечание</label><textarea class="form-control" rows="2" th:field="*{notes}"></textarea></div>

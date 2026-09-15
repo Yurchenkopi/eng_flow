@@ -70,7 +70,7 @@ public class SupplierInvoiceController {
         model.addAttribute("procurement", invoice.getProcurement());
         model.addAttribute("invoice", invoice);
         model.addAttribute("invoiceLines", service.lines(id));
-        model.addAttribute("procurementLines", procurements.lines(procurementId));
+        model.addAttribute("procurementLines", service.availableProcurementLines(projectId, procurementId, id));
         model.addAttribute("newLine", new SupplierInvoiceLine());
         return "supplier-invoices/details";
     }
@@ -120,6 +120,23 @@ public class SupplierInvoiceController {
         return redirect(projectId, procurementId, id);
     }
 
+    @PostMapping("/{id}/lines/{lineId}/quantity")
+    public String updateLineQuantity(
+            @PathVariable Long projectId,
+            @PathVariable Long procurementId,
+            @PathVariable Long id,
+            @PathVariable Long lineId,
+            @RequestParam java.math.BigDecimal quantity,
+            RedirectAttributes redirect) {
+        try {
+            service.updateLineQuantity(projectId, procurementId, id, lineId, quantity);
+            redirect.addFlashAttribute("successMessage", "Количество в счете обновлено");
+        } catch (RuntimeException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+        }
+        return redirect(projectId, procurementId, id);
+    }
+
     @PostMapping("/{id}/submit-payment")
     public String submit(
             @PathVariable Long projectId,
@@ -129,6 +146,22 @@ public class SupplierInvoiceController {
         service.submitForPayment(projectId, procurementId, id);
         redirect.addFlashAttribute("successMessage", "Счет передан в оплату");
         return redirect(projectId, procurementId, id);
+    }
+
+    @PostMapping("/{id}/delete")
+    public String delete(
+            @PathVariable Long projectId,
+            @PathVariable Long procurementId,
+            @PathVariable Long id,
+            RedirectAttributes redirect) {
+        try {
+            service.delete(projectId, procurementId, id);
+            redirect.addFlashAttribute("successMessage", "Счет удален");
+            return "redirect:/projects/" + projectId + "/procurements/" + procurementId;
+        } catch (RuntimeException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+            return redirect(projectId, procurementId, id);
+        }
     }
 
     @PostMapping("/{id}/file/delete")

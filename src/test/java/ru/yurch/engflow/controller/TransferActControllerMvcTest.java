@@ -15,6 +15,7 @@ import ru.yurch.engflow.model.TransferAct;
 import ru.yurch.engflow.model.TransferActItem;
 import ru.yurch.engflow.repository.ProjectItemAllocationRepository;
 import ru.yurch.engflow.service.TransferActService;
+import ru.yurch.engflow.service.TransferActExportService;
 
 import static org.hamcrest.Matchers.hasProperty;
 import static org.hamcrest.Matchers.is;
@@ -34,7 +35,9 @@ class TransferActControllerMvcTest {
     @BeforeEach
     void setUp() {
         service = mock(TransferActService.class);
-        mvc = MockMvcBuilders.standaloneSetup(new TransferActController(service, mock(ProjectItemAllocationRepository.class))).build();
+        mvc = MockMvcBuilders.standaloneSetup(
+                new TransferActController(service, mock(ProjectItemAllocationRepository.class), mock(TransferActExportService.class)))
+                .build();
     }
 
     @Test

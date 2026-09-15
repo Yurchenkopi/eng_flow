@@ -43,6 +43,14 @@ public class TransferAct {
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     @Column(name = "act_date", nullable = false)
     private LocalDate actDate = LocalDate.now();
+    @NotNull(message = "Укажите дату сдачи")
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    @Column(name = "delivered_date", nullable = false)
+    private LocalDate deliveredDate = LocalDate.now();
+    @NotNull(message = "Укажите дату принятия")
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    @Column(name = "received_date", nullable = false)
+    private LocalDate receivedDate = LocalDate.now();
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
@@ -100,6 +108,22 @@ public class TransferAct {
 
     public void setActDate(LocalDate actDate) {
         this.actDate = actDate;
+    }
+
+    public LocalDate getDeliveredDate() {
+        return deliveredDate;
+    }
+
+    public void setDeliveredDate(LocalDate deliveredDate) {
+        this.deliveredDate = deliveredDate;
+    }
+
+    public LocalDate getReceivedDate() {
+        return receivedDate;
+    }
+
+    public void setReceivedDate(LocalDate receivedDate) {
+        this.receivedDate = receivedDate;
     }
 
     public Project getProject() {

@@ -3,6 +3,9 @@ package ru.yurch.engflow.service;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Set;
+import java.util.List;
+import ru.yurch.engflow.repository.SupplierInvoiceRepository;
+import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -40,6 +43,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
                 "engflow.invoice-storage=target/test-invoices",
                 "spring.datasource.url=jdbc:h2:mem:eng_flow_procurement;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE"})
 class ProcurementServiceTest {
+
+    @Autowired
+    SupplierInvoiceRepository invoiceRepository;
+    @Autowired
+    SupplierInvoiceLineRepository invoiceLineRepository;
 
     @Autowired
     ProcurementService procurements;
@@ -269,11 +277,63 @@ class ProcurementServiceTest {
     }
 
     @Test
-    void procurementWithInvoiceCannotBeDeleted() {
+    void procurementWithInvoiceIsDeletedWithDependentsAndBalancesRecalculated() {
         Project project = project("ИТ913");
         Procurement procurement = procurement(project, supplier("A"));
-        invoice(project, procurement, "500");
-        assertThatThrownBy(() -> procurements.delete(project.getId(), procurement.getId())).hasMessageContaining("счет поставщика");
+        ProjectItem item = item(project, "Удаляемая закупка", "5");
+        ProcurementLine line = addLine(procurement, item, "5");
+        SupplierInvoice invoice = invoice(project, procurement, "500");
+        SupplierInvoiceLine invoiceLine = addInvoiceLine(project, procurement, invoice, line, "5");
+        invoices.submitForPayment(project.getId(), procurement.getId(), invoice.getId());
+        assertThat(procurements.progress(item).orderedQuantity()).isEqualByComparingTo("5");
+        procurements.delete(project.getId(), procurement.getId());
+        assertThat(procurements.lines(procurement.getId())).isEmpty();
+        assertThat(invoiceRepository.existsById(invoice.getId())).isFalse();
+        assertThat(invoiceLineRepository.existsById(invoiceLine.getId())).isFalse();
+        assertThat(projectItems.existsById(item.getId())).isTrue();
+        assertThat(procurements.progress(item).plannedQuantity()).isZero();
+        assertThat(procurements.progress(item).orderedQuantity()).isZero();
+        assertThat(procurements.findByProject(project.getId())).isEmpty();
+    }
+
+    @Test
+    void bulkItemDeletionKeepsCatalogAndUnselectedItems() {
+        Project project = project("BULK-ITEMS");
+        ProjectItem first = item(project, "Первый", "2");
+        ProjectItem second = item(project, "Второй", "3");
+        ProjectItem keep = item(project, "Оставить", "4");
+        projectItemService.deleteSelected(project.getId(), List.of(first.getId(), second.getId()));
+        projectItems.flush();
+        assertThat(projectItems.existsById(first.getId())).isFalse();
+        assertThat(projectItems.existsById(second.getId())).isFalse();
+        assertThat(projectItems.existsById(keep.getId())).isTrue();
+        assertThat(catalogItems.existsById(first.getCatalogItem().getId())).isTrue();
+        assertThat(catalogItems.existsById(second.getCatalogItem().getId())).isTrue();
+    }
+
+    @Test
+    void suppliersSortByDisplayedNameWithStableTieBreaker() {
+        Project project = project("SORT-SUPPLIERS");
+        Organization shortNamed = supplier("Zulu legal name");
+        shortNamed.setShortName("Alpha");
+        Procurement first = procurement(project, shortNamed);
+        Procurement second = procurement(project, supplier("Beta"));
+        Procurement third = procurement(project, shortNamed);
+        assertThat(procurements.findByProject(project.getId(), "supplier", "asc"))
+                .extracting(Procurement::getId).containsExactly(first.getId(), third.getId(), second.getId());
+        assertThat(procurements.findByProject(project.getId(), "supplier", "desc"))
+                .extracting(Procurement::getId).containsExactly(second.getId(), first.getId(), third.getId());
+    }
+
+    @Test
+    void rowPaletteIsSharedAcrossPartialAndFullStates() {
+        assertThat(ProcurementStatus.NOT_PLANNED.getCssClass()).isEqualTo("procurement-planned");
+        assertThat(ProcurementStatus.PLANNED.getCssClass()).isEqualTo("procurement-planned");
+        assertThat(ProcurementStatus.PARTIALLY_REQUESTED.getCssClass()).isEqualTo(ProcurementStatus.REQUESTED.getCssClass());
+        assertThat(ProcurementStatus.REQUESTED.getCssClass()).isEqualTo("procurement-requested");
+        assertThat(ProcurementStatus.PARTIALLY_ORDERED.getCssClass()).isEqualTo(ProcurementStatus.ORDERED.getCssClass());
+        assertThat(ProcurementStatus.ORDERED.getCssClass()).isEqualTo("procurement-order");
+        assertThat(ProcurementStatus.RECEIVED.getCssClass()).isEqualTo("procurement-received");
     }
 
     @Test
