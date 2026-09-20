@@ -95,7 +95,7 @@ public class ProcurementService {
     }
 
     public List<SupplierInvoice> invoices(Long procurementId) {
-        return invoices.findByProcurementIdOrderByInvoiceDateDescIdDesc(procurementId);
+        return invoices.findByProcurementId(procurementId);
     }
 
     public long lineCount(Long procurementId) {
@@ -206,7 +206,11 @@ public class ProcurementService {
     @Transactional
     public Procurement update(Long projectId, Long id, Procurement value) {
         Procurement current = find(projectId, id);
-        current.setSupplier(requireSupplier(value.getSupplier()));
+        Organization supplier = requireSupplier(value.getSupplier());
+        if (!supplier.getId().equals(current.getSupplier().getId()) && !invoiceLines.findByProcurementId(id).isEmpty()) {
+            throw new IllegalStateException("Нельзя изменить поставщика закупки, пока ее позиции входят в счета");
+        }
+        current.setSupplier(supplier);
         current.setNotes(trim(value.getNotes()));
         return procurements.save(current);
     }
@@ -214,6 +218,11 @@ public class ProcurementService {
     @Transactional
     public void markRfqSent(Long projectId, Long id) {
         find(projectId, id).setRfqSentAt(Instant.now());
+    }
+
+    @Transactional
+    public void cancelRfqSent(Long projectId, Long id) {
+        find(projectId, id).setRfqSentAt(null);
     }
 
     @Transactional
@@ -258,6 +267,20 @@ public class ProcurementService {
         }
         line.setRequestedQuantity(requestedQuantity);
         return lines.save(line);
+    }
+
+    @Transactional
+    public void deleteLine(Long projectId, Long procurementId, Long lineId) {
+        Procurement procurement = find(projectId, procurementId);
+        ProcurementLine line = lines.findByIdAndProcurementId(lineId, procurementId)
+                .orElseThrow(() -> new IllegalArgumentException("Позиция закупки не найдена"));
+        if (procurement.getRfqSentAt() != null) {
+            throw new IllegalStateException("Сначала отмените отметку об отправке запроса");
+        }
+        if (invoiceLines.existsByProcurementLineId(lineId)) {
+            throw new IllegalStateException("Позицию нельзя удалить, пока она используется в счете");
+        }
+        lines.delete(line);
     }
 
     public BigDecimal maxAllowed(ProcurementLine line) {
@@ -321,10 +344,8 @@ public class ProcurementService {
         deliveryLines.flush();
         deliveries.deleteByProcurementId(id);
         deliveries.flush();
-        invoiceLines.deleteBySupplierInvoiceProcurementId(id);
+        invoiceLines.deleteAll(invoiceLines.findByProcurementId(id));
         invoiceLines.flush();
-        invoices.deleteByProcurementId(id);
-        invoices.flush();
         lines.deleteByProcurementId(id);
         procurement.setDeletedAt(Instant.now());
     }

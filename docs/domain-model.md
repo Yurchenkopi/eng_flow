@@ -23,7 +23,7 @@ erDiagram
     ORGANIZATION ||--o{ PROCUREMENT : supplier
     PROCUREMENT ||--o{ PROCUREMENT_LINE : contains
     PROJECT_ITEM ||--o{ PROCUREMENT_LINE : requested_as
-    PROCUREMENT ||--o{ SUPPLIER_INVOICE : billed_by
+    ORGANIZATION ||--o{ SUPPLIER_INVOICE : issues
     SUPPLIER_INVOICE ||--o{ SUPPLIER_INVOICE_LINE : contains
     PROCUREMENT_LINE ||--o{ SUPPLIER_INVOICE_LINE : distributed_as
     PROJECT ||--o{ TRANSFER_ACT : documented_by
@@ -200,11 +200,11 @@ Tentative decision: пара `catalogItem + supplier` предполагаетс
 
 Поля: `id`, `project -> Project`, `supplier -> Organization`, `sequenceNumber`, `rfqSentAt` (nullable), `deletedAt` (nullable), `notes` (nullable), `createdAt`, `updatedAt`.
 
-Связи: `Project 1:N Procurement`; `Organization 1:N Procurement`; `Procurement 1:N ProcurementLine`; `Procurement 1:N SupplierInvoice`.
+Связи: `Project 1:N Procurement`; `Organization 1:N Procurement`; `Procurement 1:N ProcurementLine`; связь со счетами является производной через `ProcurementLine -> SupplierInvoiceLine`.
 
-Правила: supplier обязан иметь роль `SUPPLIER`; один поставщик может иметь несколько Procurement одного проекта; `rfqSentAt != NULL` фиксирует факт отправки запроса без email-автоматизации. `sequenceNumber` уникален для `project + supplier`; отображаемый номер формируется как `<нормализованное имя поставщика>_<sequence>_<date>` и не является первичным ключом. На текущем этапе разрешено удаление со счетами: сначала удаляются SupplierInvoiceLine, затем SupplierInvoice и ProcurementLine; устанавливается `deletedAt`, сохраняющий занятый номер. Активные выборки исключают tombstone-записи.
+Правила: supplier обязан иметь роль `SUPPLIER`; один поставщик может иметь несколько Procurement одного проекта; `rfqSentAt != NULL` фиксирует факт отправки запроса без email-автоматизации. Отметку об отправке можно отменить, установив `rfqSentAt = NULL`; после этого строки без связей со счетами снова доступны для изменения и удаления. Строку, используемую в счете, удалить нельзя. `sequenceNumber` уникален для `project + supplier`; отображаемый номер формируется как `<нормализованное имя поставщика>_<sequence>_<date>` и не является первичным ключом. При удалении Procurement удаляются относящиеся к ней SupplierInvoiceLine, но общий SupplierInvoice и его файл сохраняются; `deletedAt` сохраняет занятый номер. Активные выборки исключают tombstone-записи.
 
-`TODO / Open Question`: отмена/повторная отправка RFQ, ручная корректировка даты и жизненный цикл закупки.
+`TODO / Open Question`: ручная корректировка даты отправки RFQ и полный жизненный цикл закупки.
 
 ## 11. ProcurementLine
 
@@ -218,25 +218,29 @@ Tentative decision: пара `catalogItem + supplier` предполагаетс
 
 ## 12. SupplierInvoice
 
-**Назначение:** счет поставщика в рамках Procurement; сам факт его получения еще не означает размещенный заказ.
+**Назначение:** самостоятельный счет конкретного поставщика, способный объединять позиции нескольких закупок и проектов этого поставщика; сам факт его получения еще не означает размещенный заказ.
 
-Поля: `id`, `procurement -> Procurement`, `invoiceNumber`, `invoiceDate`, `paymentSubmittedDate` (nullable), `fileOriginalName` (nullable), `fileStorageName` (nullable), `fileContentType` (nullable), `notes` (nullable), `createdAt`, `updatedAt`.
+Поля: `id`, `supplier -> Organization`, `invoiceNumber`, `invoiceDate`, `currencyCode`, `paymentSubmittedDate` (nullable), `fileOriginalName` (nullable), `fileStorageName` (nullable), `fileContentType` (nullable), `notes` (nullable), `createdAt`, `updatedAt`.
 
-Связи: `Procurement 1:N SupplierInvoice`; `SupplierInvoice 1:N SupplierInvoiceLine`.
+Связи: `Organization 1:N SupplierInvoice`; `SupplierInvoice 1:N SupplierInvoiceLine`; производная N:M между SupplierInvoice и Procurement реализована только через SupplierInvoiceLine и ProcurementLine.
 
-Правила: действие «Передать в оплату» устанавливает `paymentSubmittedDate`; только после этого количества строк счета считаются заказанными. Файл хранится в файловой системе, БД содержит метаданные и безопасное имя хранения; поддерживаются PDF, изображения, XLS/XLSX, замена и удаление.
+Правила: supplier обязателен, имеет роль `SUPPLIER` и должен совпадать с поставщиком каждой закупки в строках счета. `currencyCode` — обязательный трехбуквенный ISO-код валюты счета; значение по умолчанию — `RUB`. UI предлагает как минимум `RUB`, `USD`, `EUR`, `CNY`, но модель допускает и другие ISO-валюты. Валюта принадлежит счету, поэтому все его строки используют одно значение. Изменение валюты не пересчитывает `unitPrice`. Действие «Передать в оплату» устанавливает `paymentSubmittedDate`; это дата передачи в бухгалтерию / на оплату, а не фактическая оплата, и только после нее количества строк счета считаются заказанными. Будущий факт оплаты будет отдельным `paidAt`. Файл хранится через общий `FileStorageService`, а БД содержит пользовательское имя, content type и относительный storage key. Корень задается `ENGFLOW_STORAGE_ROOT`; production target — Linux/Orange Pi, каталог может отдельно публиковаться через Samba. Новые файлы счетов группируются по году и поставщику; физическое имя защищено от коллизий. Отсутствующий файл не удаляет метаданные автоматически и отображается как недоступный. Та же файловая абстракция предназначена для будущих документов.
 
-`TODO / Open Question`: отмена передачи в оплату, ручная дата, валюты, НДС, итоги и жизненный цикл файла/счета.
+`TODO / Open Question`: отмена передачи в оплату, ручная дата, НДС, автоматическая конвертация валют и жизненный цикл файла/счета.
 
 ## 13. SupplierInvoiceLine и производные показатели
 
 **Назначение:** распределяет часть `ProcurementLine` в конкретный счет.
 
-Поля: `id`, `supplierInvoice -> SupplierInvoice`, `procurementLine -> ProcurementLine`, `quantity`, `unitPrice` (nullable), `notes` (nullable).
+Поля: `id`, `supplierInvoice -> SupplierInvoice`, `procurementLine -> ProcurementLine`, `quantity`, `unitPrice` (nullable), `notes` (nullable), `deliveryTermType` (nullable: `WORKING_DAYS`, `CALENDAR_DAYS`, `FIXED_DATE`), `deliveryTermDays` (nullable), `plannedDeliveryDate` (nullable).
 
 Связи: `SupplierInvoice 1:N SupplierInvoiceLine`; `ProcurementLine 1:N SupplierInvoiceLine`.
 
-Правила: обе родительские сущности принадлежат одной Procurement; количество положительное и дробное; пара `supplierInvoice + procurementLine` уникальна; сумма количества по всем счетам строки не превышает `requestedQuantity`.
+Правила: поставщик ProcurementLine совпадает с `SupplierInvoice.supplier`; разные строки одного счета могут принадлежать разным Procurement и Project одного поставщика. Количество положительное и дробное; пара `supplierInvoice + procurementLine` уникальна; сумма количества по всем счетам строки не превышает `requestedQuantity`.
+
+Для `WORKING_DAYS` и `CALENDAR_DAYS` требуется положительное `deliveryTermDays`, а `plannedDeliveryDate` рассчитывается от `paymentSubmittedDate`; при отсутствии базовой даты исходный срок сохраняется, расчетная дата равна `NULL`. Рабочие дни — Monday-Friday. Для `FIXED_DATE` пользователь задает дату, а количество дней равно `NULL`; эта дата не пересчитывается.
+
+Стоимость строки вычисляется как `quantity * unitPrice`. Итог счета складывает строки с указанной ценой в валюте счета; строки с `unitPrice = NULL` не считаются нулевыми, а помечают итог как неполный. Итоги закупки и проекта группируются по `currencyCode`: разные валюты не складываются и автоматически не конвертируются. Стоимость проекта рассчитывается только по строкам счетов текущего проекта; `paymentSubmittedDate` и приход не изменяют стоимость. Поскольку `SupplierDeliveryLine` связан с `ProcurementLine`, а не с конкретной строкой счета, система не угадывает распределение прихода между несколькими счетами; ожидаемая дата незакрытой потребности определяется консервативно.
 
 Производные показатели `ProjectItem`:
 

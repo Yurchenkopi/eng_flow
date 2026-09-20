@@ -2,10 +2,12 @@ package ru.yurch.engflow.repository;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Set;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import java.util.Collection;
 import ru.yurch.engflow.model.SupplierInvoiceLine;
 
 public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInvoiceLine, Long> {
@@ -19,7 +21,50 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
                     "procurementLine.projectItem.catalogItem.measurementUnit"})
     List<SupplierInvoiceLine> findBySupplierInvoiceIdOrderByIdAsc(Long supplierInvoiceId);
 
+    @EntityGraph(
+            attributePaths = {
+                    "supplierInvoice",
+                    "procurementLine",
+                    "procurementLine.projectItem",
+                    "procurementLine.projectItem.catalogItem",
+                    "procurementLine.projectItem.catalogItem.measurementUnit"})
+    @Query("select line from SupplierInvoiceLine line where line.procurementLine.procurement.id=:procurementId "
+            + "order by line.supplierInvoice.id,line.id")
+    List<SupplierInvoiceLine> findByProcurementId(@Param("procurementId") Long procurementId);
+
+    @EntityGraph(
+            attributePaths = {
+                    "supplierInvoice",
+                    "supplierInvoice.supplier",
+                    "procurementLine",
+                    "procurementLine.procurement",
+                    "procurementLine.procurement.project",
+                    "procurementLine.projectItem",
+                    "procurementLine.projectItem.catalogItem",
+                    "procurementLine.projectItem.catalogItem.measurementUnit"})
+    @Query("select line from SupplierInvoiceLine line where line.supplierInvoice.id in :invoiceIds "
+            + "order by line.supplierInvoice.id,line.procurementLine.procurement.project.designation,line.id")
+    List<SupplierInvoiceLine> findForInvoices(@Param("invoiceIds") Set<Long> invoiceIds);
+
+    @EntityGraph(
+            attributePaths = {
+                    "supplierInvoice",
+                    "supplierInvoice.supplier",
+                    "procurementLine",
+                    "procurementLine.procurement",
+                    "procurementLine.procurement.project",
+                    "procurementLine.projectItem",
+                    "procurementLine.projectItem.catalogItem",
+                    "procurementLine.projectItem.catalogItem.measurementUnit"})
+    @Query("select line from SupplierInvoiceLine line where line.supplierInvoice.id=:invoiceId "
+            + "and line.procurementLine.procurement.id=:procurementId order by line.id")
+    List<SupplierInvoiceLine> findByInvoiceAndProcurement(
+            @Param("invoiceId") Long invoiceId,
+            @Param("procurementId") Long procurementId);
+
     boolean existsBySupplierInvoiceIdAndProcurementLineId(Long supplierInvoiceId, Long procurementLineId);
+
+    boolean existsBySupplierInvoiceIdAndProcurementLineProcurementId(Long supplierInvoiceId, Long procurementId);
 
     java.util.Optional<SupplierInvoiceLine> findByIdAndSupplierInvoiceId(Long id, Long supplierInvoiceId);
 
@@ -27,7 +72,14 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
 
     void deleteBySupplierInvoiceId(Long supplierInvoiceId);
 
-    void deleteBySupplierInvoiceProcurementId(Long procurementId);
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("delete from SupplierInvoiceLine line where line.procurementLine.procurement.id=:procurementId")
+    void deleteByProcurementId(@Param("procurementId") Long procurementId);
+
+    @org.springframework.data.jpa.repository.Modifying
+    @Query("delete from SupplierInvoiceLine line where line.supplierInvoice.id=:invoiceId "
+            + "and line.procurementLine.procurement.id=:procurementId")
+    void deleteByInvoiceAndProcurement(@Param("invoiceId") Long invoiceId, @Param("procurementId") Long procurementId);
 
     @Query("select coalesce(sum(line.quantity),0) from SupplierInvoiceLine line where "
             + "line.procurementLine.id=:procurementLineId")
@@ -39,7 +91,7 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
     BigDecimal orderedByProjectItem(@Param("projectItemId") Long projectItemId);
 
     @Query("select coalesce(sum(line.quantity),0) from SupplierInvoiceLine line where "
-            + "line.supplierInvoice.procurement.id=:procurementId and line.supplierInvoice.paymentSubmittedDate is "
+            + "line.procurementLine.procurement.id=:procurementId and line.supplierInvoice.paymentSubmittedDate is "
             + "not null")
     BigDecimal orderedByProcurement(@Param("procurementId") Long procurementId);
 
@@ -53,4 +105,19 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
     BigDecimal orderedByProcurementLineExcludingInvoice(
             @Param("procurementLineId") Long procurementLineId,
             @Param("supplierInvoiceId") Long supplierInvoiceId);
+
+    @EntityGraph(
+            attributePaths = {
+                    "supplierInvoice",
+                    "supplierInvoice.supplier",
+                    "procurementLine",
+                    "procurementLine.projectItem",
+                    "procurementLine.projectItem.catalogItem",
+                    "procurementLine.projectItem.catalogItem.measurementUnit"})
+    @Query("select line from SupplierInvoiceLine line where line.procurementLine.procurement.project.id=:projectId "
+            + "and line.procurementLine.projectItem.id in :projectItemIds order by line.procurementLine.projectItem.id, "
+            + "line.supplierInvoice.invoiceDate, line.supplierInvoice.id")
+    List<SupplierInvoiceLine> findForProjectItems(
+            @Param("projectId") Long projectId,
+            @Param("projectItemIds") Collection<Long> projectItemIds);
 }

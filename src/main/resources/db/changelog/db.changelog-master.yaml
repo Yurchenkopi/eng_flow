@@ -41,3 +41,11 @@ databaseChangeLog:
       file: db/changelog/changes/020-create-supplier-deliveries.yaml
   - include:
       file: db/changelog/changes/021-add-transfer-act-delivery-dates.yaml
+  - include:
+      file: db/changelog/changes/022-add-invoice-line-delivery-terms.yaml
+  - include:
+      file: db/changelog/changes/023-add-supplier-invoice-currency.yaml
+  - include:
+      file: db/changelog/changes/024-fix-supplier-delivery-line-uniqueness.yaml
+  - include:
+      file: db/changelog/changes/025-decouple-supplier-invoices-from-procurement.yaml

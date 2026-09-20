@@ -42,12 +42,12 @@ document.querySelectorAll('[data-select-all]').forEach(all => {
     });
 });
 document.addEventListener('change', updateTableActions);
-document.querySelectorAll('form[data-confirm]').forEach(form => {
+document.querySelectorAll('form[data-confirm],form[data-copy-selection]').forEach(form => {
     form.addEventListener('submit', event => {
         const selector = form.dataset.copySelection;
         const boxes = selector ? selectedBoxes(selector).filter(box => box.checked)
             : [...form.elements].filter(element => element.type === 'checkbox' && element.checked);
-        if (!boxes.length || !window.confirm(form.dataset.confirm)) {
+        if (!boxes.length || (form.dataset.confirm && !window.confirm(form.dataset.confirm))) {
             event.preventDefault();
             return;
         }

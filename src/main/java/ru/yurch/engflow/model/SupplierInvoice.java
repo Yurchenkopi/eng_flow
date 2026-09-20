@@ -13,8 +13,10 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.time.LocalDate;
+import org.springframework.format.annotation.DateTimeFormat;
 
 @Entity
 @Table(name = "supplier_invoices")
@@ -24,14 +26,20 @@ public class SupplierInvoice {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "procurement_id", nullable = false)
-    private Procurement procurement;
+    @JoinColumn(name = "supplier_id", nullable = false)
+    private Organization supplier;
     @NotBlank
     @Column(name = "invoice_number", nullable = false)
     private String invoiceNumber;
     @NotNull
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     @Column(name = "invoice_date", nullable = false)
     private LocalDate invoiceDate;
+    @NotBlank
+    @Size(min = 3, max = 3)
+    @Column(name = "currency_code", nullable = false, length = 3)
+    private String currencyCode = "RUB";
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     @Column(name = "payment_submitted_date")
     private LocalDate paymentSubmittedDate;
     @Column(name = "file_original_name")
@@ -67,12 +75,12 @@ public class SupplierInvoice {
         id = value;
     }
 
-    public Procurement getProcurement() {
-        return procurement;
+    public Organization getSupplier() {
+        return supplier;
     }
 
-    public void setProcurement(Procurement value) {
-        procurement = value;
+    public void setSupplier(Organization value) {
+        supplier = value;
     }
 
     public String getInvoiceNumber() {
@@ -89,6 +97,14 @@ public class SupplierInvoice {
 
     public void setInvoiceDate(LocalDate value) {
         invoiceDate = value;
+    }
+
+    public String getCurrencyCode() {
+        return currencyCode;
+    }
+
+    public void setCurrencyCode(String value) {
+        currencyCode = value;
     }
 
     public LocalDate getPaymentSubmittedDate() {

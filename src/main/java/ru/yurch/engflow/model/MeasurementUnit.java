@@ -11,6 +11,8 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
+import java.math.BigDecimal;
+import java.util.Locale;
 
 @Entity
 @Table(name = "measurement_units", uniqueConstraints = @UniqueConstraint(name = "uk_measurement_units_name", columnNames = "name"))
@@ -61,5 +63,16 @@ public class MeasurementUnit {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public BigDecimal getQuantityStep() {
+        String value = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
+        return "шт".equals(value) || "шт.".equals(value)
+                ? BigDecimal.ONE
+                : ("кг".equals(value) || "м".equals(value) ? new BigDecimal("0.1") : new BigDecimal("0.0001"));
+    }
+
+    public boolean isValidQuantity(BigDecimal quantity) {
+        return quantity != null && quantity.signum() > 0 && quantity.remainder(getQuantityStep()).signum() == 0;
     }
 }

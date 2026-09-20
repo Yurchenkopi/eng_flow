@@ -7,6 +7,7 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,9 +18,12 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.server.ResponseStatusException;
 import ru.yurch.engflow.model.SupplierInvoice;
 import ru.yurch.engflow.model.SupplierInvoiceLine;
+import ru.yurch.engflow.model.DeliveryTermType;
 import ru.yurch.engflow.service.ProcurementService;
+import ru.yurch.engflow.service.CurrencySupport;
 import ru.yurch.engflow.service.SupplierInvoiceService;
 
 @Controller
@@ -38,6 +42,7 @@ public class SupplierInvoiceController {
     public String createForm(@PathVariable Long projectId, @PathVariable Long procurementId, Model model) {
         SupplierInvoice invoice = new SupplierInvoice();
         invoice.setInvoiceDate(LocalDate.now());
+        invoice.setCurrencyCode(CurrencySupport.DEFAULT_CODE);
         model.addAttribute("invoice", invoice);
         formData(projectId, procurementId, "Новый счет", model);
         return "supplier-invoices/form";
@@ -66,12 +71,18 @@ public class SupplierInvoiceController {
     @GetMapping("/{id}")
     public String details(@PathVariable Long projectId, @PathVariable Long procurementId, @PathVariable Long id, Model model) {
         SupplierInvoice invoice = service.find(projectId, procurementId, id);
-        model.addAttribute("project", invoice.getProcurement().getProject());
-        model.addAttribute("procurement", invoice.getProcurement());
+        var procurement = procurements.find(projectId, procurementId);
+        model.addAttribute("project", procurement.getProject());
+        model.addAttribute("procurement", procurement);
         model.addAttribute("invoice", invoice);
-        model.addAttribute("invoiceLines", service.lines(id));
-        model.addAttribute("procurementLines", service.availableProcurementLines(projectId, procurementId, id));
+        model.addAttribute("invoiceLines", service.lines(id, procurementId));
+        model.addAttribute("invoiceSummary", service.invoiceSummary(id));
+        model.addAttribute("invoiceProjects", service.projectsForInvoices(java.util.List.of(invoice)).get(invoice.getId()));
+        var availableLines = service.availableProcurementLines(projectId, procurementId, id);
+        model.addAttribute("procurementLines", availableLines);
+        model.addAttribute("remainingToInvoice", service.remainingToInvoice(availableLines));
         model.addAttribute("newLine", new SupplierInvoiceLine());
+        model.addAttribute("deliveryTermTypes", DeliveryTermType.values());
         return "supplier-invoices/details";
     }
 
@@ -137,6 +148,40 @@ public class SupplierInvoiceController {
         return redirect(projectId, procurementId, id);
     }
 
+    @PostMapping("/{id}/lines/{lineId}")
+    public String updateLine(
+            @PathVariable Long projectId,
+            @PathVariable Long procurementId,
+            @PathVariable Long id,
+            @PathVariable Long lineId,
+            @ModelAttribute SupplierInvoiceLine line,
+            RedirectAttributes redirect) {
+        try {
+            service.updateLine(projectId, procurementId, id, lineId, line);
+            redirect.addFlashAttribute("successMessage", "Позиция счета обновлена");
+        } catch (RuntimeException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+        }
+        return redirect(projectId, procurementId, id);
+    }
+
+    @PostMapping("/{id}/lines/{lineId}/delete")
+    public String deleteLine(
+            @PathVariable Long projectId,
+            @PathVariable Long procurementId,
+            @PathVariable Long id,
+            @PathVariable Long lineId,
+            RedirectAttributes redirect) {
+        try {
+            service.deleteLine(projectId, procurementId, id, lineId);
+            redirect.addFlashAttribute("successMessage", "Позиция удалена из счета");
+            return redirect(projectId, procurementId, id);
+        } catch (RuntimeException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+            return redirect(projectId, procurementId, id);
+        }
+    }
+
     @PostMapping("/{id}/submit-payment")
     public String submit(
             @PathVariable Long projectId,
@@ -155,8 +200,8 @@ public class SupplierInvoiceController {
             @PathVariable Long id,
             RedirectAttributes redirect) {
         try {
-            service.delete(projectId, procurementId, id);
-            redirect.addFlashAttribute("successMessage", "Счет удален");
+            service.unlink(projectId, procurementId, id);
+            redirect.addFlashAttribute("successMessage", "Строки счета убраны из закупки; сам счет и его файл сохранены");
             return "redirect:/projects/" + projectId + "/procurements/" + procurementId;
         } catch (RuntimeException exception) {
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
@@ -178,13 +223,18 @@ public class SupplierInvoiceController {
     @GetMapping("/{id}/file")
     public ResponseEntity<Resource> file(@PathVariable Long projectId, @PathVariable Long procurementId, @PathVariable Long id) {
         SupplierInvoice invoice = service.find(projectId, procurementId, id);
-        Resource resource = service.file(projectId, procurementId, id);
+        Resource resource;
+        try {
+            resource = service.file(id);
+        } catch (SupplierInvoiceService.InvoiceFileMissingException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, exception.getMessage(), exception);
+        }
         MediaType type = invoice.getFileContentType() == null
                 ? MediaType.APPLICATION_OCTET_STREAM
                 : MediaType.parseMediaType(invoice.getFileContentType());
         return ResponseEntity.ok().contentType(type)
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        ContentDisposition.attachment().filename(invoice.getFileOriginalName(), StandardCharsets.UTF_8).build().toString())
+                        ContentDisposition.inline().filename(invoice.getFileOriginalName(), StandardCharsets.UTF_8).build().toString())
                 .body(resource);
     }
 
@@ -192,6 +242,10 @@ public class SupplierInvoiceController {
         model.addAttribute("procurement", procurements.find(projectId, procurementId));
         model.addAttribute("project", procurements.find(projectId, procurementId).getProject());
         model.addAttribute("pageTitle", title);
+        model.addAttribute("currencies", CurrencySupport.uiOptions());
+        SupplierInvoice invoice = (SupplierInvoice) model.getAttribute("invoice");
+        model.addAttribute("invoiceHasPrices", invoice != null && invoice.getId() != null
+                && service.lines(invoice.getId()).stream().anyMatch(line -> line.getUnitPrice() != null));
     }
 
     private String redirect(Long projectId, Long procurementId, Long id) {

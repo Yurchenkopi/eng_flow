@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.PostMapping;
 import ru.yurch.engflow.service.OrganizationService;
 import ru.yurch.engflow.service.ProjectAssemblyService;
 import ru.yurch.engflow.service.ProjectItemService;
@@ -22,6 +23,7 @@ public class ProjectConfigurationController {
     private final TransferActService transferActs;
     private final ru.yurch.engflow.service.ProcurementService procurements;
     private final OrganizationService organizations;
+    private final ru.yurch.engflow.service.ProjectCostCalculationService costs;
 
     public ProjectConfigurationController(
             ProjectService projectService,
@@ -29,13 +31,15 @@ public class ProjectConfigurationController {
             ProjectAssemblyService assemblyService,
             TransferActService transferActs,
             ru.yurch.engflow.service.ProcurementService procurements,
-            OrganizationService organizations) {
+            OrganizationService organizations,
+            ru.yurch.engflow.service.ProjectCostCalculationService costs) {
         this.projectService = projectService;
         this.itemService = itemService;
         this.assemblyService = assemblyService;
         this.transferActs = transferActs;
         this.procurements = procurements;
         this.organizations = organizations;
+        this.costs = costs;
     }
 
     @GetMapping
@@ -55,7 +59,9 @@ public class ProjectConfigurationController {
         model.addAttribute("suppliers", organizations.findSuppliers());
         var transferred = transferActs.transferredByProject(projectId);
         model.addAttribute("transferred", transferred);
-        model.addAttribute("procurementProgress", procurements.progressFor(items));
+        var procurementProgress = procurements.progressFor(items);
+        model.addAttribute("procurementProgress", procurementProgress);
+        model.addAttribute("plannedDeliveries", costs.plannedDeliveries(projectId, items, procurementProgress));
         model.addAttribute("parentTransferred",
                 items.stream()
                         .collect(java.util.stream.Collectors.toMap(ru.yurch.engflow.model.ProjectItem::getId,
@@ -81,5 +87,19 @@ public class ProjectConfigurationController {
         model.addAttribute("sort", sort);
         model.addAttribute("direction", direction);
         return "project-items/configuration";
+    }
+
+    @PostMapping("/cost")
+    public String calculateCost(
+            @PathVariable Long projectId,
+            @RequestParam(required = false) java.util.List<Long> itemIds,
+            Model model) {
+        model.addAttribute("selectedCostItemIds", itemIds == null ? java.util.List.of() : itemIds);
+        try {
+            model.addAttribute("costCalculation", costs.calculate(projectId, itemIds));
+        } catch (RuntimeException exception) {
+            model.addAttribute("errorMessage", exception.getMessage());
+        }
+        return configuration(projectId, null, null, null, null, "name", "asc", model);
     }
 }

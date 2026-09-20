@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Счета')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
+<main class="app-container-wide">
+    <header class="page-header"><div><h1 class="page-title">Счета</h1><p class="page-subtitle">Общий реестр документов поставщиков</p></div></header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <form class="page-toolbar invoice-registry-toolbar" method="get">
+        <input class="form-control" type="search" name="query" th:value="${query}" placeholder="Номер счета, поставщик или обозначение проекта">
+        <select class="form-select" name="supplierId"><option value="">Все поставщики</option><option th:each="supplier:${suppliers}" th:value="${supplier.id}" th:selected="${supplier.id==supplierId}" th:text="${supplier.shortName?:supplier.name}"></option></select>
+        <select class="form-select" name="projectId"><option value="">Все проекты</option><option th:each="project:${projects}" th:value="${project.id}" th:selected="${project.id==projectId}" th:text="${project.designation}"></option></select>
+        <input type="hidden" name="sort" th:value="${sort}"><input type="hidden" name="direction" th:value="${direction}">
+        <button class="btn btn-secondary btn-sm">Найти</button><a class="btn btn-ghost btn-sm" th:href="@{/invoices}">Сбросить</a>
+    </form>
+    <section class="content-card">
+        <div class="table-responsive"><table class="table data-table mb-0">
+            <thead><tr>
+                <th><a th:href="@{/invoices(query=${query},supplierId=${supplierId},projectId=${projectId},sort='date',direction=${sort=='date' and direction=='desc'?'asc':'desc'})}">Дата</a></th>
+                <th><a th:href="@{/invoices(query=${query},supplierId=${supplierId},projectId=${projectId},sort='number',direction=${sort=='number' and direction=='asc'?'desc':'asc'})}">№ счета</a></th>
+                <th><a th:href="@{/invoices(query=${query},supplierId=${supplierId},projectId=${projectId},sort='supplier',direction=${sort=='supplier' and direction=='asc'?'desc':'asc'})}">Поставщик</a></th>
+                <th>Проекты</th><th class="text-end">Сумма</th><th>Статус</th><th>Файл</th>
+            </tr></thead>
+            <tbody>
+            <tr th:each="invoice:${invoices}">
+                <td th:text="${#temporals.format(invoice.invoiceDate,'dd.MM.yyyy')}"></td>
+                <td><a th:href="@{/invoices/{id}(id=${invoice.id})}" th:text="${invoice.invoiceNumber}"></a></td>
+                <td th:text="${invoice.supplier.shortName?:invoice.supplier.name}"></td>
+                <td><span th:each="project,stat:${invoiceProjects[invoice.id]}" th:text="${project.designation+(stat.last?'':', ')}"></span><span th:if="${#lists.isEmpty(invoiceProjects[invoice.id])}">—</span></td>
+                <td class="text-end money-value"><span th:text="${@money.format(invoiceSummaries[invoice.id].knownTotal,invoice.currencyCode)}"></span><small class="cell-meta text-warning" th:if="${invoiceSummaries[invoice.id].missingPriceLines>0}" th:text="${'+'+invoiceSummaries[invoice.id].missingPriceLines+' без цены'}"></small></td>
+                <td th:text="${invoice.paymentSubmittedDate!=null?'Передан в бухгалтерию':'Получен'}"></td>
+                <td><a th:if="${invoice.hasFile()}" th:href="@{/invoices/{id}/file(id=${invoice.id})}" target="_blank" th:text="${invoice.fileOriginalName}"></a><span th:unless="${invoice.hasFile()}">—</span></td>
+            </tr>
+            <tr th:if="${#lists.isEmpty(invoices)}"><td colspan="7"><div class="empty-state">Счета не найдены</div></td></tr>
+            </tbody>
+        </table></div>
+    </section>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body>
+</html>

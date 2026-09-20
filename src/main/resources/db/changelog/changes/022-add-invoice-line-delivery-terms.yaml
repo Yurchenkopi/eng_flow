@@ -1,0 +1,27 @@
+databaseChangeLog:
+  - changeSet:
+      id: 022-add-invoice-line-delivery-terms
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: supplier_invoice_lines
+            columns:
+              - column:
+                  name: delivery_term_type
+                  type: varchar(30)
+              - column:
+                  name: delivery_term_days
+                  type: integer
+              - column:
+                  name: planned_delivery_date
+                  type: date
+        - sql:
+            sql: >-
+              ALTER TABLE supplier_invoice_lines
+              ADD CONSTRAINT chk_invoice_line_delivery_term_type
+              CHECK (delivery_term_type IS NULL OR delivery_term_type IN ('WORKING_DAYS', 'CALENDAR_DAYS', 'FIXED_DATE'))
+        - sql:
+            sql: >-
+              ALTER TABLE supplier_invoice_lines
+              ADD CONSTRAINT chk_invoice_line_delivery_term_days
+              CHECK (delivery_term_days IS NULL OR delivery_term_days > 0)

@@ -2,10 +2,12 @@ package ru.yurch.engflow.service;
 
 import java.math.BigDecimal;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -111,17 +113,27 @@ public class TransferActService {
         act.setDeliveredBy(input.getDeliveredBy());
         act.setReceivedBy(input.getReceivedBy());
         act.setNotes(input.getNotes());
-        act.getItems().clear();
+        Map<Long, TransferActItem> existingById = act.getItems().stream()
+                .filter(line -> line.getId() != null)
+                .collect(Collectors.toMap(TransferActItem::getId, line -> line));
+        Set<Long> retainedIds = new HashSet<>();
+        List<TransferActItem> additions = new java.util.ArrayList<>();
         for (TransferActItem source : input.getItems()) {
-            TransferActItem line = new TransferActItem();
+            TransferActItem line = existingLine(source, act.getItems(), existingById, retainedIds);
+            if (line.getId() == null) {
+                additions.add(line);
+            } else {
+                retainedIds.add(line.getId());
+            }
             line.setProjectItemAllocation(source.getProjectItemAllocation());
             line.setQuantity(source.getQuantity());
             line.setDestinationDesignation(source.getDestinationDesignation());
             line.setAppliesFor(source.getAppliesFor());
             line.setShopNumber(source.getShopNumber());
             line.setNotes(source.getNotes());
-            act.getItems().add(line);
         }
+        act.getItems().removeIf(line -> line.getId() != null && !retainedIds.contains(line.getId()));
+        act.getItems().addAll(additions);
         attachAndValidate(act, project);
         return acts.save(act);
     }
@@ -223,6 +235,29 @@ public class TransferActService {
     private ProjectItemAllocation findAllocation(Long projectId, Long id) {
         return allocations.findByIdAndProjectItemProjectId(id, projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Распределение проекта не найдено: " + id));
+    }
+
+    private TransferActItem existingLine(
+            TransferActItem source,
+            List<TransferActItem> current,
+            Map<Long, TransferActItem> existingById,
+            Set<Long> retainedIds) {
+        if (source.getId() != null) {
+            TransferActItem existing = existingById.get(source.getId());
+            if (existing == null || retainedIds.contains(source.getId())) {
+                throw new IllegalArgumentException("Позиция акта не принадлежит редактируемому акту");
+            }
+            return existing;
+        }
+        if (source.getProjectItemAllocation() != null && source.getProjectItemAllocation().getId() != null) {
+            Long allocationId = source.getProjectItemAllocation().getId();
+            return current.stream()
+                    .filter(line -> line.getId() != null && !retainedIds.contains(line.getId()))
+                    .filter(line -> line.getProjectItemAllocation().getId().equals(allocationId))
+                    .findFirst()
+                    .orElseGet(TransferActItem::new);
+        }
+        return new TransferActItem();
     }
 
     private void requireDraft(TransferAct act) {

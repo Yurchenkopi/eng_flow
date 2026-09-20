@@ -17,6 +17,7 @@ import ru.yurch.engflow.service.ProcurementService;
 import ru.yurch.engflow.service.ProjectItemService;
 import ru.yurch.engflow.service.ProjectService;
 import ru.yurch.engflow.service.SupplierDeliveryService;
+import ru.yurch.engflow.service.SupplierInvoiceService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.any;
@@ -50,7 +51,7 @@ class ProcurementControllerTest {
         supplier.setName("Поставщик");
         when(organizations.findById(22L)).thenReturn(supplier);
         ProcurementController controller = new ProcurementController(service, mock(ProjectService.class), mock(ProjectItemService.class),
-                organizations, mock(SupplierDeliveryService.class));
+                organizations, mock(SupplierDeliveryService.class), mock(SupplierInvoiceService.class));
         String view = controller.createFromConfiguration(1L, 22L, List.of(7L), null, false, new ExtendedModelMap(),
                 new RedirectAttributesModelMap());
         assertThat(view).isEqualTo("procurements/configuration-draft");
@@ -93,6 +94,6 @@ class ProcurementControllerTest {
 
     private ProcurementController controller(ProcurementService service) {
         return new ProcurementController(service, mock(ProjectService.class), mock(ProjectItemService.class),
-                mock(OrganizationService.class), mock(SupplierDeliveryService.class));
+                mock(OrganizationService.class), mock(SupplierDeliveryService.class), mock(SupplierInvoiceService.class));
     }
 }

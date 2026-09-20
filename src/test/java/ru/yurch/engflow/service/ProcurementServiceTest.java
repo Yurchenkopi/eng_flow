@@ -1,9 +1,11 @@
 package ru.yurch.engflow.service;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.LocalDate;
-import java.util.Set;
 import java.util.List;
+import java.util.Set;
+import org.junit.jupiter.api.io.TempDir;
 import ru.yurch.engflow.repository.SupplierInvoiceRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yurch.engflow.model.CatalogItem;
@@ -25,6 +29,8 @@ import ru.yurch.engflow.model.ProjectItem;
 import ru.yurch.engflow.model.ProjectItemAllocation;
 import ru.yurch.engflow.model.SupplierInvoice;
 import ru.yurch.engflow.model.SupplierInvoiceLine;
+import ru.yurch.engflow.model.SupplierDelivery;
+import ru.yurch.engflow.model.SupplierDeliveryLine;
 import ru.yurch.engflow.repository.CatalogItemRepository;
 import ru.yurch.engflow.repository.ItemSupplierRepository;
 import ru.yurch.engflow.repository.MeasurementUnitRepository;
@@ -39,10 +45,16 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @ActiveProfiles("test")
 @Transactional
 @TestPropertySource(
-        properties = {
-                "engflow.invoice-storage=target/test-invoices",
-                "spring.datasource.url=jdbc:h2:mem:eng_flow_procurement;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE"})
+        properties = "spring.datasource.url=jdbc:h2:mem:eng_flow_procurement;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE")
 class ProcurementServiceTest {
+
+    @TempDir
+    static Path storageRoot;
+
+    @DynamicPropertySource
+    static void storageProperties(DynamicPropertyRegistry registry) {
+        registry.add("engflow.storage.root", storageRoot::toString);
+    }
 
     @Autowired
     SupplierInvoiceRepository invoiceRepository;
@@ -53,6 +65,10 @@ class ProcurementServiceTest {
     ProcurementService procurements;
     @Autowired
     SupplierInvoiceService invoices;
+    @Autowired
+    SupplierDeliveryService deliveries;
+    @Autowired
+    ProjectCostCalculationService projectCosts;
     @Autowired
     ProjectItemService projectItemService;
     @Autowired
@@ -116,8 +132,10 @@ class ProcurementServiceTest {
         SupplierInvoice first = invoice(project, procurement, "100");
         SupplierInvoice second = invoice(project, procurement, "101");
         addInvoiceLine(project, procurement, first, line, "4");
+        assertThat(invoices.remainingToInvoice(List.of(line)).get(line.getId())).isEqualByComparingTo("6");
         addInvoiceLine(project, procurement, second, line, "6");
         SupplierInvoice third = invoice(project, procurement, "102");
+        assertThat(invoices.availableProcurementLines(project.getId(), procurement.getId(), third.getId())).isEmpty();
         assertThatThrownBy(() -> addInvoiceLine(project, procurement, third, line, "1")).hasMessageContaining("превышает");
     }
 
@@ -172,14 +190,16 @@ class ProcurementServiceTest {
         value.setInvoiceDate(LocalDate.now());
         MockMultipartFile file = new MockMultipartFile("file", "invoice.pdf", "application/pdf", "pdf-data".getBytes());
         SupplierInvoice saved = invoices.create(project.getId(), procurement.getId(), value, file);
-        assertThat(saved.getFileOriginalName()).isEqualTo("invoice.pdf");
-        assertThat(invoices.file(project.getId(), procurement.getId(), saved.getId()).exists()).isTrue();
+        String date = LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
+        assertThat(saved.getFileOriginalName()).isEqualTo("A_сч400_от_" + date + ".pdf");
+        assertThat(invoices.file(saved.getId()).exists()).isTrue();
         SupplierInvoice update = new SupplierInvoice();
         update.setInvoiceNumber(saved.getInvoiceNumber());
         update.setInvoiceDate(saved.getInvoiceDate());
         MockMultipartFile replacement = new MockMultipartFile("file", "replacement.png", "image/png", "image-data".getBytes());
         invoices.update(project.getId(), procurement.getId(), saved.getId(), update, replacement);
-        assertThat(invoices.find(project.getId(), procurement.getId(), saved.getId()).getFileOriginalName()).isEqualTo("replacement.png");
+        assertThat(invoices.find(project.getId(), procurement.getId(), saved.getId()).getFileOriginalName())
+                .isEqualTo("A_сч400_от_" + date + ".png");
         invoices.deleteFile(project.getId(), procurement.getId(), saved.getId());
         assertThat(invoices.find(project.getId(), procurement.getId(), saved.getId()).hasFile()).isFalse();
     }
@@ -277,7 +297,7 @@ class ProcurementServiceTest {
     }
 
     @Test
-    void procurementWithInvoiceIsDeletedWithDependentsAndBalancesRecalculated() {
+    void procurementDeletionUnlinksInvoiceLinesAndKeepsIndependentInvoice() {
         Project project = project("ИТ913");
         Procurement procurement = procurement(project, supplier("A"));
         ProjectItem item = item(project, "Удаляемая закупка", "5");
@@ -288,7 +308,7 @@ class ProcurementServiceTest {
         assertThat(procurements.progress(item).orderedQuantity()).isEqualByComparingTo("5");
         procurements.delete(project.getId(), procurement.getId());
         assertThat(procurements.lines(procurement.getId())).isEmpty();
-        assertThat(invoiceRepository.existsById(invoice.getId())).isFalse();
+        assertThat(invoiceRepository.existsById(invoice.getId())).isTrue();
         assertThat(invoiceLineRepository.existsById(invoiceLine.getId())).isFalse();
         assertThat(projectItems.existsById(item.getId())).isTrue();
         assertThat(procurements.progress(item).plannedQuantity()).isZero();
@@ -368,6 +388,9 @@ class ProcurementServiceTest {
         procurements.markRfqSent(project.getId(), rfq.getId());
         assertThatThrownBy(() -> procurements.updateLineQuantity(project.getId(), rfq.getId(), rfqLine.getId(), BigDecimal.ONE))
                 .hasMessageContaining("нельзя изменить");
+        procurements.cancelRfqSent(project.getId(), rfq.getId());
+        assertThat(procurements.updateLineQuantity(project.getId(), rfq.getId(), rfqLine.getId(), BigDecimal.ONE)
+                .getRequestedQuantity()).isEqualByComparingTo("1");
         Procurement invoiced = procurement(project, supplier("B"));
         ProcurementLine invoicedLine = addLine(invoiced, item, "3");
         SupplierInvoice invoice = invoice(project, invoiced, "600");
@@ -375,6 +398,59 @@ class ProcurementServiceTest {
         assertThatThrownBy(
                 () -> procurements.updateLineQuantity(project.getId(), invoiced.getId(), invoicedLine.getId(), new BigDecimal("2")))
                 .hasMessageContaining("нельзя изменить");
+    }
+
+    @Test
+    void procurementLineCanBeDeletedOnlyWhenItHasNoInvoiceAndRfqIsNotSent() {
+        Project project = project("ИТ915-DELETE-LINE");
+        ProjectItem firstItem = item(project, "Свободная позиция", "2");
+        Procurement procurement = procurement(project, supplier("Delete line supplier"));
+        ProcurementLine first = addLine(procurement, firstItem, "2");
+        procurements.markRfqSent(project.getId(), procurement.getId());
+        assertThatThrownBy(() -> procurements.deleteLine(project.getId(), procurement.getId(), first.getId()))
+                .hasMessageContaining("отмените отметку");
+        procurements.cancelRfqSent(project.getId(), procurement.getId());
+        procurements.deleteLine(project.getId(), procurement.getId(), first.getId());
+        assertThat(procurements.lines(procurement.getId())).isEmpty();
+
+        ProjectItem invoicedItem = item(project, "Позиция в счете", "1");
+        ProcurementLine invoiced = addLine(procurement, invoicedItem, "1");
+        SupplierInvoice invoice = invoice(project, procurement, "DELETE-LINE");
+        addInvoiceLine(project, procurement, invoice, invoiced, "1");
+        assertThatThrownBy(() -> procurements.deleteLine(project.getId(), procurement.getId(), invoiced.getId()))
+                .hasMessageContaining("используется в счете");
+    }
+
+    @Test
+    void deliveryDefaultsDatesAndEditingPreservesLinesWithoutUniqueConstraintErrors() {
+        Project project = project("ИТ915-DELIVERY-EDIT");
+        Procurement procurement = procurement(project, supplier("Delivery edit supplier"));
+        ProcurementLine first = addLine(procurement, item(project, "Первый приход", "3"), "3");
+        ProcurementLine second = addLine(procurement, item(project, "Второй приход", "2"), "2");
+        SupplierInvoice invoice = invoice(project, procurement, "DELIVERY-EDIT");
+        addInvoiceLine(project, procurement, invoice, first, "3");
+        addInvoiceLine(project, procurement, invoice, second, "2");
+        invoices.submitForPayment(project.getId(), procurement.getId(), invoice.getId());
+
+        SupplierDelivery prepared = deliveries.prepare(project.getId(), procurement.getId());
+        assertThat(prepared.getReceivedDate()).isEqualTo(LocalDate.now());
+        prepared.getLines().get(0).setQuantity(BigDecimal.ONE);
+        prepared.getLines().get(1).setQuantity(BigDecimal.ONE);
+        SupplierDelivery saved = deliveries.create(project.getId(), procurement.getId(), prepared);
+        List<Long> lineIds = saved.getLines().stream().map(SupplierDeliveryLine::getId).toList();
+
+        SupplierDelivery edit = deliveries.prepareForEdit(project.getId(), procurement.getId(), saved.getId());
+        assertThat(edit.getReceivedDate()).isEqualTo(saved.getReceivedDate());
+        edit.setReceivedDate(LocalDate.of(2026, 9, 15));
+        edit.getLines().get(0).setQuantity(new BigDecimal("2"));
+        edit.getLines().get(1).setQuantity(BigDecimal.ONE);
+        SupplierDelivery updated = deliveries.update(project.getId(), procurement.getId(), saved.getId(), edit);
+
+        assertThat(updated.getReceivedDate()).isEqualTo(LocalDate.of(2026, 9, 15));
+        assertThat(updated.getLines()).extracting(SupplierDeliveryLine::getId).containsExactlyElementsOf(lineIds);
+        assertThat(updated.getLines()).extracting(SupplierDeliveryLine::getQuantity)
+                .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
+                .containsExactly(new BigDecimal("2"), BigDecimal.ONE);
     }
 
     @Test
@@ -417,6 +493,124 @@ class ProcurementServiceTest {
         addInvoiceLine(project, planned, fullyPaid, plannedLine, "6");
         invoices.submitForPayment(project.getId(), planned.getId(), fullyPaid.getId());
         assertThat(procurements.progress(item).getDisplay()).isEqualTo("Заказано: 10 / 10");
+    }
+
+    @Test
+    void oneInvoiceCombinesProcurementsFromDifferentProjectsForTheSameSupplier() {
+        Organization supplier = supplier("Общий поставщик");
+        Project firstProject = project("MULTI-INVOICE-1");
+        Project secondProject = project("MULTI-INVOICE-2");
+        Procurement firstProcurement = procurement(firstProject, supplier);
+        Procurement secondProcurement = procurement(secondProject, supplier);
+        ProjectItem firstItem = item(firstProject, "Первая позиция", "2");
+        ProjectItem secondItem = item(secondProject, "Вторая позиция", "3");
+        ProcurementLine firstLine = addLine(firstProcurement, firstItem, "2");
+        ProcurementLine secondLine = addLine(secondProcurement, secondItem, "3");
+
+        SupplierInvoice invoice = invoice(firstProject, firstProcurement, "MULTI-100");
+        SupplierInvoiceLine firstInvoiceLine = addInvoiceLine(firstProject, firstProcurement, invoice, firstLine, "2");
+        firstInvoiceLine.setUnitPrice(new BigDecimal("10"));
+        invoiceLineRepository.save(firstInvoiceLine);
+        SupplierInvoiceLine secondInvoiceLine = addInvoiceLine(secondProject, secondProcurement, invoice, secondLine, "3");
+        secondInvoiceLine.setUnitPrice(new BigDecimal("20"));
+        invoiceLineRepository.save(secondInvoiceLine);
+
+        assertThat(invoiceRepository.count()).isEqualTo(1);
+        assertThat(invoices.lines(invoice.getId())).hasSize(2);
+        assertThat(invoices.lines(invoice.getId(), firstProcurement.getId())).extracting(SupplierInvoiceLine::getId)
+                .containsExactly(firstInvoiceLine.getId());
+        assertThat(invoices.lines(invoice.getId(), secondProcurement.getId())).extracting(SupplierInvoiceLine::getId)
+                .containsExactly(secondInvoiceLine.getId());
+        assertThat(invoices.projectGroups(invoice.getId())).extracting(group -> group.project().getDesignation())
+                .containsExactly("MULTI-INVOICE-1", "MULTI-INVOICE-2");
+        assertThat(invoices.invoiceSummary(invoice.getId()).knownTotal()).isEqualByComparingTo("80");
+        assertThat(projectCosts.calculate(firstProject.getId(), List.of(firstItem.getId())).totals().get("RUB"))
+                .isEqualByComparingTo("20");
+        assertThat(projectCosts.calculate(secondProject.getId(), List.of(secondItem.getId())).totals().get("RUB"))
+                .isEqualByComparingTo("60");
+        assertThat(invoices.search("MULTI-INVOICE-2", null, null, "date", "desc"))
+                .extracting(SupplierInvoice::getId).contains(invoice.getId());
+        assertThat(invoices.search("MULTI-100", null, null, "date", "desc"))
+                .extracting(SupplierInvoice::getId).contains(invoice.getId());
+        assertThat(invoices.search("Общий поставщик", null, null, "date", "desc"))
+                .extracting(SupplierInvoice::getId).contains(invoice.getId());
+        assertThat(invoices.search("", supplier.getId(), secondProject.getId(), "date", "desc"))
+                .extracting(SupplierInvoice::getId).containsExactly(invoice.getId());
+    }
+
+    @Test
+    void invoiceRejectsAnotherSupplierAndUnlinkKeepsOtherProjectLines() {
+        Organization supplier = supplier("Поставщик счета");
+        Project firstProject = project("UNLINK-1");
+        Project secondProject = project("UNLINK-2");
+        Procurement firstProcurement = procurement(firstProject, supplier);
+        Procurement secondProcurement = procurement(secondProject, supplier);
+        ProcurementLine firstLine = addLine(firstProcurement, item(firstProject, "Первая", "1"), "1");
+        ProcurementLine secondLine = addLine(secondProcurement, item(secondProject, "Вторая", "1"), "1");
+        SupplierInvoice invoice = invoice(firstProject, firstProcurement, "UNLINK-100");
+        addInvoiceLine(firstProject, firstProcurement, invoice, firstLine, "1");
+        SupplierInvoiceLine retained = addInvoiceLine(secondProject, secondProcurement, invoice, secondLine, "1");
+
+        Project thirdProject = project("UNLINK-3");
+        Procurement otherSupplier = procurement(thirdProject, supplier("Другой поставщик"));
+        ProcurementLine foreignLine = addLine(otherSupplier, item(thirdProject, "Чужая", "1"), "1");
+        assertThatThrownBy(() -> addInvoiceLine(thirdProject, otherSupplier, invoice, foreignLine, "1"))
+                .hasMessageContaining("другому поставщику");
+
+        invoices.unlink(firstProject.getId(), firstProcurement.getId(), invoice.getId());
+
+        assertThat(invoiceRepository.existsById(invoice.getId())).isTrue();
+        assertThat(invoices.lines(invoice.getId())).extracting(SupplierInvoiceLine::getId).containsExactly(retained.getId());
+        assertThat(invoiceRepository.findByProcurementId(firstProcurement.getId())).isEmpty();
+        assertThat(invoiceRepository.findByProcurementId(secondProcurement.getId()))
+                .extracting(SupplierInvoice::getId).containsExactly(invoice.getId());
+    }
+
+    @Test
+    void receivedQuantityPreventsInvoiceReductionUnlinkAndFullDelete() {
+        Project project = project("INVOICE-RECEIVED-GUARD");
+        Procurement procurement = procurement(project, supplier("Поставщик прихода"));
+        ProcurementLine procurementLine = addLine(procurement, item(project, "Полученная позиция", "5"), "5");
+        SupplierInvoice invoice = invoice(project, procurement, "RECEIVED-100");
+        SupplierInvoiceLine invoiceLine = addInvoiceLine(project, procurement, invoice, procurementLine, "5");
+        invoices.submitForPayment(project.getId(), procurement.getId(), invoice.getId());
+        SupplierDelivery delivery = new SupplierDelivery();
+        delivery.setReceivedDate(LocalDate.now());
+        SupplierDeliveryLine received = new SupplierDeliveryLine();
+        received.setProcurementLine(procurementLine);
+        received.setQuantity(new BigDecimal("3"));
+        delivery.getLines().add(received);
+        deliveries.create(project.getId(), procurement.getId(), delivery);
+
+        assertThatThrownBy(() -> invoices.updateLineQuantity(
+                project.getId(), procurement.getId(), invoice.getId(), invoiceLine.getId(), new BigDecimal("2")))
+                .hasMessageContaining("ниже уже полученного");
+        assertThatThrownBy(() -> invoices.deleteLine(
+                project.getId(), procurement.getId(), invoice.getId(), invoiceLine.getId()))
+                .hasMessageContaining("ниже уже полученного");
+        assertThatThrownBy(() -> invoices.unlink(project.getId(), procurement.getId(), invoice.getId()))
+                .hasMessageContaining("ниже уже полученного");
+        assertThatThrownBy(() -> invoices.delete(invoice.getId())).hasMessageContaining("полученное количество");
+        assertThat(invoiceRepository.existsById(invoice.getId())).isTrue();
+        assertThat(invoiceLineRepository.existsById(invoiceLine.getId())).isTrue();
+    }
+
+    @Test
+    void fullInvoiceDeleteDoesNotDeleteProcurementLineOrProjectItem() {
+        Project project = project("INVOICE-FULL-DELETE");
+        Procurement procurement = procurement(project, supplier("Поставщик удаления счета"));
+        ProjectItem projectItem = item(project, "Сохраняемая позиция", "2");
+        ProcurementLine procurementLine = addLine(procurement, projectItem, "2");
+        SupplierInvoice invoice = invoice(project, procurement, "DELETE-100");
+        SupplierInvoiceLine invoiceLine = addInvoiceLine(project, procurement, invoice, procurementLine, "2");
+
+        invoices.delete(invoice.getId());
+
+        assertThat(invoiceRepository.existsById(invoice.getId())).isFalse();
+        assertThat(invoiceLineRepository.existsById(invoiceLine.getId())).isFalse();
+        assertThat(procurements.lines(procurement.getId())).extracting(ProcurementLine::getId)
+                .containsExactly(procurementLine.getId());
+        assertThat(projectItems.existsById(projectItem.getId())).isTrue();
     }
 
     private Project project(String designation) {

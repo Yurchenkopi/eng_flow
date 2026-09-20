@@ -215,6 +215,28 @@ class CatalogAndConfigurationServiceTest {
     }
 
     @Test
+    void updateAddsMultipleDetailedAllocationsOnFirstSave() {
+        Project project = project("ИТ719.00.00.000");
+        ProjectAssembly section = assembly(project, "Вакуумная система");
+        ProjectItem saved = projectItemService.create(project.getId(), projectItem(project, valve));
+        ProjectItem values = new ProjectItem();
+        values.setCatalogItem(valve);
+        ProjectItemAllocation retained = new ProjectItemAllocation();
+        retained.setId(saved.getAllocations().getFirst().getId());
+        retained.setQuantity(BigDecimal.ONE);
+        values.getAllocations().add(retained);
+        values.getAllocations().add(detailed(section, "ИТ719.03.01.000", "ИТ719.03.01.005", new BigDecimal("2")));
+        values.getAllocations().add(detailed(section, "ИТ719.03.02.000", "ИТ719.03.02.005", new BigDecimal("3")));
+
+        ProjectItem updated = projectItemService.update(project.getId(), saved.getId(), values);
+
+        assertThat(updated.getAllocations()).hasSize(3);
+        assertThat(updated.getAllocations()).filteredOn(ProjectItemAllocation::isDetailForTransfer).hasSize(2)
+                .extracting(ProjectItemAllocation::getSubsectionDesignation)
+                .containsExactlyInAnyOrder("ИТ719.03.01.000", "ИТ719.03.02.000");
+    }
+
+    @Test
     void duplicateSectionAndSubsectionIsRejected() {
         Project project = project("ИТ714.00.00.000");
         ProjectAssembly section = assembly(project, "Вакуумная система");

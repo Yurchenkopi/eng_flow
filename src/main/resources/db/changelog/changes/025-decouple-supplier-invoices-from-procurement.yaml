@@ -1,0 +1,45 @@
+databaseChangeLog:
+  - changeSet:
+      id: 025-decouple-supplier-invoices-from-procurement
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: supplier_invoices
+            columns:
+              - column:
+                  name: supplier_id
+                  type: BIGINT
+        - sql:
+            dbms: postgresql,h2
+            sql: >-
+              UPDATE supplier_invoices
+              SET supplier_id = (
+                SELECT procurements.supplier_id
+                FROM procurements
+                WHERE procurements.id = supplier_invoices.procurement_id
+              )
+        - addNotNullConstraint:
+            tableName: supplier_invoices
+            columnName: supplier_id
+            columnDataType: BIGINT
+        - addForeignKeyConstraint:
+            baseTableName: supplier_invoices
+            baseColumnNames: supplier_id
+            referencedTableName: organizations
+            referencedColumnNames: id
+            constraintName: fk_supplier_invoices_supplier
+        - createIndex:
+            tableName: supplier_invoices
+            indexName: idx_supplier_invoices_supplier_id
+            columns:
+              - column:
+                  name: supplier_id
+        - dropForeignKeyConstraint:
+            baseTableName: supplier_invoices
+            constraintName: fk_supplier_invoices_procurement
+        - dropIndex:
+            tableName: supplier_invoices
+            indexName: idx_supplier_invoices_procurement_id
+        - dropColumn:
+            tableName: supplier_invoices
+            columnName: procurement_id

@@ -138,6 +138,32 @@ class OrganizationAndTransferActServiceTest {
     }
 
     @Test
+    void draftCanBeEditedWithoutRecreatingItsLines() {
+        ProjectItem item = projectItem("ИТ806-EDIT", "Редактируемый фланец", new BigDecimal("3"));
+        TransferAct saved = acts.create(act(item, LocalDate.of(2097, 1, 2), BigDecimal.ONE));
+        TransferActItem savedLine = acts.findById(saved.getId()).getItems().getFirst();
+        Long lineId = savedLine.getId();
+
+        TransferAct input = act(item, LocalDate.of(2097, 1, 3), new BigDecimal("2"));
+        input.setProject(saved.getProject());
+        input.setDeliveredBy("Новый сдающий");
+        input.setReceivedBy("Новый принимающий");
+        input.getItems().getFirst().setId(lineId);
+        input.getItems().getFirst().setNotes("Изменено");
+
+        TransferAct updated = acts.update(saved.getId(), input);
+        actItems.flush();
+
+        assertThat(updated.getActDate()).isEqualTo(LocalDate.of(2097, 1, 3));
+        assertThat(updated.getItems()).singleElement().satisfies(line -> {
+            assertThat(line.getId()).isEqualTo(lineId);
+            assertThat(line.getTransferAct().getId()).isEqualTo(saved.getId());
+            assertThat(line.getQuantity()).isEqualByComparingTo("2");
+            assertThat(line.getNotes()).isEqualTo("Изменено");
+        });
+    }
+
+    @Test
     void projectItemUsedByTransferredActCannotBeDeleted() {
         ProjectItem item = projectItem("ИТ816.00.00.000", "Фланец", BigDecimal.ONE);
         TransferAct act = acts.create(act(item, LocalDate.of(2097, 2, 1), BigDecimal.ONE));

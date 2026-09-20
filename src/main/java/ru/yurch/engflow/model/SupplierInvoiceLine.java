@@ -6,6 +6,8 @@ import jakarta.persistence.FetchType;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
@@ -14,6 +16,7 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Entity
 @Table(
@@ -45,6 +48,13 @@ public class SupplierInvoiceLine {
     private BigDecimal unitPrice;
     @Column(columnDefinition = "text")
     private String notes;
+    @Column(name = "delivery_term_type", length = 30)
+    @Enumerated(EnumType.STRING)
+    private DeliveryTermType deliveryTermType;
+    @Column(name = "delivery_term_days")
+    private Integer deliveryTermDays;
+    @Column(name = "planned_delivery_date")
+    private LocalDate plannedDeliveryDate;
 
     public Long getId() {
         return id;
@@ -86,11 +96,55 @@ public class SupplierInvoiceLine {
         unitPrice = value;
     }
 
+    public BigDecimal getLineTotal() {
+        return unitPrice == null ? null : quantity.multiply(unitPrice);
+    }
+
     public String getNotes() {
         return notes;
     }
 
     public void setNotes(String value) {
         notes = value;
+    }
+
+    public DeliveryTermType getDeliveryTermType() {
+        return deliveryTermType;
+    }
+
+    public void setDeliveryTermType(DeliveryTermType value) {
+        deliveryTermType = value;
+    }
+
+    public Integer getDeliveryTermDays() {
+        return deliveryTermDays;
+    }
+
+    public void setDeliveryTermDays(Integer value) {
+        deliveryTermDays = value;
+    }
+
+    public LocalDate getPlannedDeliveryDate() {
+        return plannedDeliveryDate;
+    }
+
+    public void setPlannedDeliveryDate(LocalDate value) {
+        plannedDeliveryDate = value;
+    }
+
+    public String getDeliveryTermDisplay() {
+        if (deliveryTermType == null) {
+            return "—";
+        }
+        if (deliveryTermType == DeliveryTermType.FIXED_DATE) {
+            return plannedDeliveryDate == null ? "—" : "до " + formatDate(plannedDeliveryDate);
+        }
+        String unit = deliveryTermType == DeliveryTermType.WORKING_DAYS ? " раб. дн." : " кал. дн.";
+        String result = deliveryTermDays + unit;
+        return plannedDeliveryDate == null ? result : result + " → " + formatDate(plannedDeliveryDate);
+    }
+
+    private String formatDate(LocalDate value) {
+        return value.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"));
     }
 }

@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import org.springframework.format.annotation.DateTimeFormat;
 
 @Entity
 @Table(name = "supplier_deliveries")
@@ -31,6 +32,7 @@ public class SupplierDelivery {
     @JoinColumn(name = "procurement_id", nullable = false)
     private Procurement procurement;
     @NotNull
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     @Column(name = "received_date", nullable = false)
     private LocalDate receivedDate;
     @Column(columnDefinition = "text")

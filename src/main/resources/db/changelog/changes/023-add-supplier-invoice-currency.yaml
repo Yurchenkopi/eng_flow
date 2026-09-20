@@ -1,0 +1,21 @@
+databaseChangeLog:
+  - changeSet:
+      id: 023-add-supplier-invoice-currency
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: supplier_invoices
+            columns:
+              - column:
+                  name: currency_code
+                  type: varchar(3)
+                  defaultValue: RUB
+                  constraints:
+                    nullable: false
+        - sql:
+            dbms: postgresql,h2
+            sql: UPDATE supplier_invoices SET currency_code = UPPER(currency_code)
+        - sql:
+            sql: >-
+              ALTER TABLE supplier_invoices ADD CONSTRAINT chk_supplier_invoices_currency_code
+              CHECK (currency_code = UPPER(currency_code) AND LENGTH(currency_code) = 3)

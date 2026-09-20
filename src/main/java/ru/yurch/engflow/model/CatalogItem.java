@@ -145,9 +145,6 @@ public class CatalogItem {
 
     @Transient
     public BigDecimal getQuantityStep() {
-        String value = getUnit().trim().toLowerCase(java.util.Locale.ROOT);
-        return "шт.".equals(value)
-                ? BigDecimal.ONE
-                : ("кг".equals(value) || "м".equals(value) ? new BigDecimal("0.1") : new BigDecimal("0.0001"));
+        return measurementUnit == null ? new BigDecimal("0.0001") : measurementUnit.getQuantityStep();
     }
 }

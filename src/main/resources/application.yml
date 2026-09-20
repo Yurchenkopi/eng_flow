@@ -26,4 +26,6 @@ logging:
     org.hibernate.SQL: INFO
 
 engflow:
-  invoice-storage: ${INVOICE_STORAGE:./data/invoices}
+  storage:
+    root: ${ENGFLOW_STORAGE_ROOT:./data}
+    legacy-invoice-root: ${INVOICE_STORAGE:./data/invoices}

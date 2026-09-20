@@ -21,7 +21,9 @@ class TemplateStructureTest {
         assertThat(template)
                 .contains("th:id=\"${'allocation-detail-'+stat.index}\"")
                 .contains("th:for=\"${'allocation-detail-'+stat.index}\"")
-                .contains("Детализировать для передачи в цех");
+                .contains("Детализировать для передачи в цех")
+                .contains("if(input.type==='checkbox'){input.checked=false}")
+                .doesNotContain("input.value='';if(input.type==='checkbox')");
     }
 
     @Test
@@ -41,6 +43,70 @@ class TemplateStructureTest {
                     .contains("projectNavigation", "data-select-all", "data-confirm", "Удалить выбранные");
         }
         assertThat(resource("templates/project-items/form.html")).doesNotContain("/delete");
+    }
+
+    @Test
+    void procurementDetailsUsesCompactEditorAndShowsInvoicesBeforeDeliveries() throws IOException {
+        String template = resource("templates/procurements/details.html");
+
+        assertThat(template)
+                .contains("class=\"compact-add-panel\"", "<h2>Счета поставщика</h2><a class=\"btn btn-primary btn-sm\"",
+                        ">+ Добавить новый счет</a>", "class=\"record-actions mb-3\"", "class=\"btn btn-secondary\"")
+                .doesNotContain(">+ Создать новый счет</a>");
+        assertThat(template.indexOf("<h2>Счета поставщика</h2>"))
+                .isLessThan(template.indexOf("<h2>Приходы</h2>"));
+        assertThat(template).contains("<th>Примечание</th>", "invoice.notes", "class=\"row-actions\"");
+        assertThat(template).doesNotContain("<td class=\"table-actions");
+    }
+
+    @Test
+    void invoiceLineFieldsOccupyMatchingTableColumns() throws IOException {
+        String template = resource("templates/supplier-invoices/details.html");
+
+        assertThat(template)
+                .contains("Редактировать счет", "invoice-notes-col", "invoice-term-col", "invoice-actions-col",
+                        "data-remaining=${remainingToInvoice[line.id]}", "· остаток ", "quantity.value=remaining")
+                .doesNotContain("Редактировать реквизиты", "<td colspan=\"4\">");
+    }
+
+    @Test
+    void costFormCopiesAndRestoresSelectedConfigurationItems() throws IOException {
+        assertThat(resource("templates/project-items/configuration.html"))
+                .contains("id=\"configuration-cost\"", "data-copy-selection=\".procurement-check\"",
+                        "th:checked=\"${selectedCostItemIds!=null and #lists.contains(selectedCostItemIds,item.id)}\"");
+        assertThat(resource("static/js/table-actions.js"))
+                .contains("form[data-confirm],form[data-copy-selection]")
+                .contains("form.dataset.confirm && !window.confirm(form.dataset.confirm)");
+    }
+
+    @Test
+    void editFormsKeepDatesAndChildRowIdentity() throws IOException {
+        assertThat(resource("templates/supplier-invoices/form.html"))
+                .contains("th:field=\"*{invoiceDate}\"", "th:field=\"*{paymentSubmittedDate}\"");
+        assertThat(resource("templates/supplier-deliveries/form.html"))
+                .contains("th:field=\"*{receivedDate}\"", "lines[__${stat.index}__].id");
+        assertThat(resource("templates/transfer-acts/form.html"))
+                .contains("items[__${stat.index}__].id");
+    }
+
+    @Test
+    void procurementDetailsSupportsRfqCancellationAndLineActions() throws IOException {
+        assertThat(resource("templates/procurements/details.html"))
+                .contains("/rfq-sent/cancel", "/lines/{lineId}/quantity", "/lines/{lineId}/delete", ">Сохранить</button>");
+    }
+
+    @Test
+    void invoiceRegistryAndProcurementDetailsExposeSharedInvoiceWorkflow() throws IOException {
+        assertThat(resource("templates/fragments/layout.html")).contains("th:href=\"@{/invoices}\"", ">Счета</a>");
+        assertThat(resource("templates/procurements/details.html"))
+                .contains("Добавить новый счет", "Присоединить позиции к существующему счету", "invoiceCandidates")
+                .contains("Убрать из закупки");
+        assertThat(resource("templates/supplier-invoices/list.html"))
+                .contains("page-toolbar invoice-registry-toolbar", "Номер счета, поставщик или обозначение проекта",
+                        "name=\"supplierId\"", "name=\"projectId\"", "btn btn-secondary btn-sm", "btn btn-ghost btn-sm")
+                .contains("sort='date'", "sort='number'", "sort='supplier'");
+        assertThat(resource("templates/supplier-invoices/global-details.html"))
+                .contains("projectGroups", "Открыть файл", "Скачать", "Удалить счет полностью");
     }
 
     private String resource(String path) throws IOException {

@@ -19,6 +19,7 @@ import ru.yurch.engflow.service.ProcurementService;
 import ru.yurch.engflow.service.ProjectItemService;
 import ru.yurch.engflow.service.ProjectService;
 import ru.yurch.engflow.service.SupplierDeliveryService;
+import ru.yurch.engflow.service.SupplierInvoiceService;
 
 @Controller
 @RequestMapping("/projects/{projectId}/procurements")
@@ -29,18 +30,21 @@ public class ProcurementController {
     private final ProjectItemService projectItems;
     private final OrganizationService organizations;
     private final SupplierDeliveryService deliveries;
+    private final SupplierInvoiceService invoices;
 
     public ProcurementController(
             ProcurementService service,
             ProjectService projects,
             ProjectItemService projectItems,
             OrganizationService organizations,
-            SupplierDeliveryService deliveries) {
+            SupplierDeliveryService deliveries,
+            SupplierInvoiceService invoices) {
         this.service = service;
         this.projects = projects;
         this.projectItems = projectItems;
         this.organizations = organizations;
         this.deliveries = deliveries;
+        this.invoices = invoices;
     }
 
     @GetMapping
@@ -139,7 +143,13 @@ public class ProcurementController {
         model.addAttribute("project", procurement.getProject());
         model.addAttribute("procurement", procurement);
         model.addAttribute("procurementLines", procurementLines);
-        model.addAttribute("invoices", service.invoices(id));
+        var procurementInvoices = service.invoices(id);
+        model.addAttribute("invoices", procurementInvoices);
+        model.addAttribute("invoiceSummaries", invoices.invoiceSummaries(procurementInvoices));
+        var invoiceCandidates = invoices.candidatesForProcurement(projectId, id);
+        model.addAttribute("invoiceCandidates", invoiceCandidates);
+        model.addAttribute("candidateProjects", invoices.projectsForInvoices(invoiceCandidates));
+        model.addAttribute("financialSummary", invoices.financialSummary(id));
         model.addAttribute("deliveries", deliveries.findByProcurement(projectId, id));
         model.addAttribute("status", service.status(procurement));
         model.addAttribute("newLine", new ProcurementLine());
@@ -185,6 +195,13 @@ public class ProcurementController {
     public String markRfq(@PathVariable Long projectId, @PathVariable Long id, RedirectAttributes redirect) {
         service.markRfqSent(projectId, id);
         redirect.addFlashAttribute("successMessage", "Запрос отмечен как отправленный");
+        return redirect(projectId, id);
+    }
+
+    @PostMapping("/{id}/rfq-sent/cancel")
+    public String cancelRfq(@PathVariable Long projectId, @PathVariable Long id, RedirectAttributes redirect) {
+        service.cancelRfqSent(projectId, id);
+        redirect.addFlashAttribute("successMessage", "Отметка об отправке запроса отменена");
         return redirect(projectId, id);
     }
 
@@ -253,6 +270,21 @@ public class ProcurementController {
         try {
             service.updateLineQuantity(projectId, id, lineId, requestedQuantity);
             redirect.addFlashAttribute("successMessage", "Количество обновлено");
+        } catch (RuntimeException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+        }
+        return redirect(projectId, id);
+    }
+
+    @PostMapping("/{id}/lines/{lineId}/delete")
+    public String deleteLine(
+            @PathVariable Long projectId,
+            @PathVariable Long id,
+            @PathVariable Long lineId,
+            RedirectAttributes redirect) {
+        try {
+            service.deleteLine(projectId, id, lineId);
+            redirect.addFlashAttribute("successMessage", "Позиция удалена из закупки");
         } catch (RuntimeException exception) {
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }

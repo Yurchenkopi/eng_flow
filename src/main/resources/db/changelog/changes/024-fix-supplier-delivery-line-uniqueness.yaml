@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 024-fix-supplier-delivery-line-uniqueness
+      author: engflow
+      changes:
+        - dropUniqueConstraint:
+            tableName: supplier_delivery_lines
+            constraintName: uk_delivery_lines_delivery_procurement_line
+        - addUniqueConstraint:
+            tableName: supplier_delivery_lines
+            columnNames: "supplier_delivery_id, procurement_line_id"
+            constraintName: uk_delivery_lines_delivery_procurement_line

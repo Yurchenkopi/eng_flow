@@ -1,41 +1,51 @@
 package ru.yurch.engflow.service;
 
-import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
+import java.util.Map;
 import java.util.Set;
-import java.util.UUID;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.io.FileSystemResource;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.io.Resource;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
+import ru.yurch.engflow.model.DeliveryTermType;
+import ru.yurch.engflow.model.Organization;
+import ru.yurch.engflow.model.Procurement;
 import ru.yurch.engflow.model.ProcurementLine;
+import ru.yurch.engflow.model.Project;
 import ru.yurch.engflow.model.SupplierInvoice;
 import ru.yurch.engflow.model.SupplierInvoiceLine;
 import ru.yurch.engflow.repository.ProcurementLineRepository;
+import ru.yurch.engflow.repository.SupplierDeliveryLineRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceRepository;
-import ru.yurch.engflow.repository.SupplierDeliveryLineRepository;
 
 @Service
 @Transactional(readOnly = true)
 public class SupplierInvoiceService {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(SupplierInvoiceService.class);
     private static final Set<String> ALLOWED_EXTENSIONS = Set.of("pdf", "png", "jpg", "jpeg", "webp", "xls", "xlsx");
+    private static final DateTimeFormatter FILE_DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private final SupplierInvoiceRepository invoices;
     private final SupplierInvoiceLineRepository lines;
     private final ProcurementLineRepository procurementLines;
     private final ProcurementService procurements;
     private final SupplierDeliveryLineRepository deliveryLines;
-    private final Path storageRoot;
+    private final FileStorageService files;
 
     public SupplierInvoiceService(
             SupplierInvoiceRepository invoices,
@@ -43,72 +53,165 @@ public class SupplierInvoiceService {
             ProcurementLineRepository procurementLines,
             ProcurementService procurements,
             SupplierDeliveryLineRepository deliveryLines,
-            @Value("${engflow.invoice-storage:./data/invoices}") String storage) {
+            FileStorageService files) {
         this.invoices = invoices;
         this.lines = lines;
         this.procurementLines = procurementLines;
         this.procurements = procurements;
         this.deliveryLines = deliveryLines;
-        this.storageRoot = Path.of(storage).toAbsolutePath().normalize();
+        this.files = files;
+    }
+
+    public SupplierInvoice find(Long id) {
+        return invoices.findWithSupplierById(id).orElseThrow(() -> new IllegalArgumentException("Счет не найден"));
     }
 
     public SupplierInvoice find(Long projectId, Long procurementId, Long id) {
-        procurements.find(projectId, procurementId);
-        return invoices.findByIdAndProcurementId(id, procurementId).orElseThrow(() -> new IllegalArgumentException("Счет не найден"));
+        Procurement procurement = procurements.find(projectId, procurementId);
+        SupplierInvoice invoice = find(id);
+        if (!invoice.getSupplier().getId().equals(procurement.getSupplier().getId())) {
+            throw new IllegalArgumentException("Счет относится к другому поставщику");
+        }
+        return invoice;
+    }
+
+    public List<SupplierInvoice> search(String query, Long supplierId, Long projectId, String sort, String direction) {
+        String property = switch (sort == null ? "" : sort) {
+            case "number" -> "invoiceNumber";
+            case "supplier" -> "supplier.name";
+            default -> "invoiceDate";
+        };
+        Sort.Direction sortDirection = "asc".equalsIgnoreCase(direction) ? Sort.Direction.ASC : Sort.Direction.DESC;
+        Sort ordering = Sort.by(sortDirection, property);
+        if (!"id".equals(property)) {
+            ordering = ordering.and(Sort.by(Sort.Direction.DESC, "id"));
+        }
+        return invoices.search(trim(query) == null ? "" : trim(query), supplierId, projectId, ordering);
+    }
+
+    public List<SupplierInvoice> candidatesForProcurement(Long projectId, Long procurementId) {
+        Procurement procurement = procurements.find(projectId, procurementId);
+        Set<Long> linked = invoices.findByProcurementId(procurementId).stream()
+                .map(SupplierInvoice::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        return invoices.findBySupplierIdOrderByInvoiceDateDescIdDesc(procurement.getSupplier().getId()).stream()
+                .filter(invoice -> !linked.contains(invoice.getId()))
+                .toList();
     }
 
     public List<SupplierInvoiceLine> lines(Long invoiceId) {
         return lines.findBySupplierInvoiceIdOrderByIdAsc(invoiceId);
     }
 
+    public List<SupplierInvoiceLine> lines(Long invoiceId, Long procurementId) {
+        return lines.findByInvoiceAndProcurement(invoiceId, procurementId);
+    }
+
     public List<ProcurementLine> availableProcurementLines(Long projectId, Long procurementId, Long invoiceId) {
         find(projectId, procurementId, invoiceId);
-        java.util.Set<Long> added = lines(invoiceId).stream()
+        Set<Long> added = lines(invoiceId).stream()
                 .map(line -> line.getProcurementLine().getId())
                 .collect(java.util.stream.Collectors.toSet());
         return procurementLines.findByProcurementIdOrderByIdAsc(procurementId).stream()
                 .filter(line -> !added.contains(line.getId()))
+                .filter(line -> remainingToInvoice(line).signum() > 0)
                 .toList();
+    }
+
+    public Map<Long, BigDecimal> remainingToInvoice(Collection<ProcurementLine> procurementLines) {
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        procurementLines.forEach(line -> result.put(line.getId(), remainingToInvoice(line)));
+        return result;
+    }
+
+    private BigDecimal remainingToInvoice(ProcurementLine line) {
+        return line.getRequestedQuantity()
+                .subtract(lines.allocatedByProcurementLine(line.getId()))
+                .max(BigDecimal.ZERO);
     }
 
     @Transactional
     public SupplierInvoice create(Long projectId, Long procurementId, SupplierInvoice value, MultipartFile file) {
+        Procurement procurement = procurements.find(projectId, procurementId);
         value.setId(null);
-        value.setProcurement(procurements.find(projectId, procurementId));
+        value.setSupplier(procurement.getSupplier());
         normalize(value);
-        storeFile(value, file);
-        return invoices.save(value);
+        StoredFile stored = storeInvoiceFile(value, file);
+        applyStoredFile(value, stored);
+        try {
+            return invoices.save(value);
+        } catch (RuntimeException exception) {
+            deleteQuietly(stored == null ? null : stored.storageKey());
+            throw exception;
+        }
     }
 
     @Transactional
     public SupplierInvoice update(Long projectId, Long procurementId, Long id, SupplierInvoice value, MultipartFile file) {
-        SupplierInvoice current = find(projectId, procurementId, id);
+        find(projectId, procurementId, id);
+        return update(id, value, file);
+    }
+
+    @Transactional
+    public SupplierInvoice update(Long id, SupplierInvoice value, MultipartFile file) {
+        SupplierInvoice current = find(id);
         ensureOrderedQuantityIsNotReducedBelowReceived(current, value.getPaymentSubmittedDate());
         current.setInvoiceNumber(value.getInvoiceNumber());
         current.setInvoiceDate(value.getInvoiceDate());
+        current.setCurrencyCode(value.getCurrencyCode());
         current.setPaymentSubmittedDate(value.getPaymentSubmittedDate());
         current.setNotes(trim(value.getNotes()));
         normalize(current);
-        if (file != null && !file.isEmpty()) {
-            String previousStorageName = current.getFileStorageName();
-            storeFile(current, file);
-            deleteStoredFile(previousStorageName);
+        String previousStorageKey = current.getFileStorageName();
+        StoredFile stored = storeInvoiceFile(current, file, previousStorageKey);
+        applyStoredFile(current, stored);
+        SupplierInvoice saved;
+        try {
+            saved = invoices.save(current);
+        } catch (RuntimeException exception) {
+            if (stored != null && !stored.storageKey().equals(previousStorageKey)) {
+                deleteQuietly(stored.storageKey());
+            }
+            throw exception;
         }
-        return invoices.save(current);
+        if (stored != null && !stored.storageKey().equals(previousStorageKey)) {
+            deleteAfterCommit(previousStorageKey);
+        }
+        recalculateDeliveryDates(saved);
+        return saved;
     }
 
     @Transactional
     public void submitForPayment(Long projectId, Long procurementId, Long id) {
-        find(projectId, procurementId, id).setPaymentSubmittedDate(LocalDate.now());
+        find(projectId, procurementId, id);
+        submitForPayment(id);
     }
 
     @Transactional
-    public void delete(Long projectId, Long procurementId, Long id) {
-        SupplierInvoice invoice = find(projectId, procurementId, id);
+    public void submitForPayment(Long id) {
+        SupplierInvoice invoice = find(id);
+        invoice.setPaymentSubmittedDate(LocalDate.now());
+        recalculateDeliveryDates(invoice);
+    }
+
+    @Transactional
+    public void unlink(Long projectId, Long procurementId, Long invoiceId) {
+        SupplierInvoice invoice = find(projectId, procurementId, invoiceId);
+        List<SupplierInvoiceLine> procurementInvoiceLines = lines(invoiceId, procurementId);
+        for (SupplierInvoiceLine line : procurementInvoiceLines) {
+            ensureLineQuantityNotBelowReceived(line, invoice, BigDecimal.ZERO);
+        }
+        lines.deleteByInvoiceAndProcurement(invoiceId, procurementId);
+    }
+
+    @Transactional
+    public void delete(Long id) {
+        SupplierInvoice invoice = find(id);
         ensureOrderedQuantityIsNotReducedBelowReceived(invoice, null);
-        deleteStoredFile(invoice);
+        String storageKey = invoice.getFileStorageName();
         lines.deleteBySupplierInvoiceId(id);
         invoices.delete(invoice);
+        deleteAfterCommit(storageKey);
     }
 
     @Transactional
@@ -119,7 +222,10 @@ public class SupplierInvoiceService {
         }
         ProcurementLine procurementLine = procurementLines.findByIdAndProcurementId(value.getProcurementLine().getId(), procurementId)
                 .orElseThrow(() -> new IllegalArgumentException("Позиция закупки не принадлежит этой закупке"));
-        positive(value.getQuantity());
+        if (!procurementLine.getProcurement().getSupplier().getId().equals(invoice.getSupplier().getId())) {
+            throw new IllegalArgumentException("Поставщик позиции закупки не совпадает с поставщиком счета");
+        }
+        validateQuantity(value.getQuantity(), procurementLine);
         if (lines.existsBySupplierInvoiceIdAndProcurementLineId(invoiceId, procurementLine.getId())) {
             throw new IllegalArgumentException("Позиция уже добавлена в этот счет");
         }
@@ -131,6 +237,7 @@ public class SupplierInvoiceService {
         value.setSupplierInvoice(invoice);
         value.setProcurementLine(procurementLine);
         value.setNotes(trim(value.getNotes()));
+        normalizeLine(value, invoice.getPaymentSubmittedDate());
         return lines.save(value);
     }
 
@@ -141,45 +248,161 @@ public class SupplierInvoiceService {
             Long invoiceId,
             Long lineId,
             BigDecimal quantity) {
+        SupplierInvoiceLine value = new SupplierInvoiceLine();
+        value.setQuantity(quantity);
+        SupplierInvoiceLine current = requireContextLine(projectId, procurementId, invoiceId, lineId);
+        value.setUnitPrice(current.getUnitPrice());
+        value.setNotes(current.getNotes());
+        value.setDeliveryTermType(current.getDeliveryTermType());
+        value.setDeliveryTermDays(current.getDeliveryTermDays());
+        value.setPlannedDeliveryDate(current.getPlannedDeliveryDate());
+        return updateLine(projectId, procurementId, invoiceId, lineId, value);
+    }
+
+    @Transactional
+    public SupplierInvoiceLine updateLine(
+            Long projectId,
+            Long procurementId,
+            Long invoiceId,
+            Long lineId,
+            SupplierInvoiceLine value) {
         SupplierInvoice invoice = find(projectId, procurementId, invoiceId);
-        SupplierInvoiceLine line = lines.findByIdAndSupplierInvoiceId(lineId, invoiceId)
-                .orElseThrow(() -> new IllegalArgumentException("Позиция счета не найдена"));
-        positive(quantity);
-        ProcurementLine procurementLine = line.getProcurementLine();
-        BigDecimal otherAllocated = lines.allocatedByProcurementLine(procurementLine.getId()).subtract(line.getQuantity());
-        if (otherAllocated.add(quantity).compareTo(procurementLine.getRequestedQuantity()) > 0) {
+        SupplierInvoiceLine line = requireContextLine(projectId, procurementId, invoiceId, lineId);
+        validateQuantity(value.getQuantity(), line.getProcurementLine());
+        BigDecimal otherAllocated = lines.allocatedByProcurementLine(line.getProcurementLine().getId()).subtract(line.getQuantity());
+        if (otherAllocated.add(value.getQuantity()).compareTo(line.getProcurementLine().getRequestedQuantity()) > 0) {
             throw new IllegalArgumentException("Суммарное количество по счетам превышает запрошенное");
         }
-        if (invoice.getPaymentSubmittedDate() != null) {
-            BigDecimal orderedWithoutInvoice = lines.orderedByProcurementLineExcludingInvoice(procurementLine.getId(), invoiceId);
-            BigDecimal received = deliveryLines.receivedByProcurementLine(procurementLine.getId());
-            if (orderedWithoutInvoice.add(quantity).compareTo(received) < 0) {
-                throw new IllegalStateException("Нельзя уменьшить заказанное количество ниже уже полученного");
-            }
-        }
-        line.setQuantity(quantity);
+        ensureLineQuantityNotBelowReceived(line, invoice, value.getQuantity());
+        line.setQuantity(value.getQuantity());
+        line.setUnitPrice(value.getUnitPrice());
+        line.setNotes(trim(value.getNotes()));
+        line.setDeliveryTermType(value.getDeliveryTermType());
+        line.setDeliveryTermDays(value.getDeliveryTermDays());
+        line.setPlannedDeliveryDate(value.getPlannedDeliveryDate());
+        normalizeLine(line, invoice.getPaymentSubmittedDate());
         return lines.save(line);
     }
 
     @Transactional
+    public void deleteLine(Long projectId, Long procurementId, Long invoiceId, Long lineId) {
+        SupplierInvoice invoice = find(projectId, procurementId, invoiceId);
+        SupplierInvoiceLine line = requireContextLine(projectId, procurementId, invoiceId, lineId);
+        ensureLineQuantityNotBelowReceived(line, invoice, BigDecimal.ZERO);
+        lines.delete(line);
+    }
+
+    public List<SupplierInvoiceLine> linesForProjectItems(Long projectId, Collection<Long> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            return List.of();
+        }
+        return lines.findForProjectItems(projectId, itemIds);
+    }
+
+    public InvoiceAmountSummary invoiceSummary(Long invoiceId) {
+        SupplierInvoice invoice = find(invoiceId);
+        return invoiceSummary(invoice.getCurrencyCode(), lines(invoiceId));
+    }
+
+    public Map<Long, InvoiceAmountSummary> invoiceSummaries(List<SupplierInvoice> procurementInvoices) {
+        if (procurementInvoices.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> ids = procurementInvoices.stream().map(SupplierInvoice::getId).collect(java.util.stream.Collectors.toSet());
+        Map<Long, List<SupplierInvoiceLine>> grouped = groupByInvoice(lines.findForInvoices(ids));
+        Map<Long, InvoiceAmountSummary> result = new LinkedHashMap<>();
+        procurementInvoices.forEach(invoice -> result.put(invoice.getId(),
+                invoiceSummary(invoice.getCurrencyCode(), grouped.getOrDefault(invoice.getId(), List.of()))));
+        return result;
+    }
+
+    public ProcurementFinancialSummary financialSummary(Long procurementId) {
+        Map<String, BigDecimal> totals = new LinkedHashMap<>();
+        int missing = 0;
+        for (SupplierInvoiceLine line : lines.findByProcurementId(procurementId)) {
+            if (line.getUnitPrice() == null) {
+                missing++;
+            } else {
+                totals.merge(line.getSupplierInvoice().getCurrencyCode(), line.getLineTotal(), BigDecimal::add);
+            }
+        }
+        return new ProcurementFinancialSummary(totals, missing);
+    }
+
+    public Map<Long, List<Project>> projectsForInvoices(List<SupplierInvoice> invoiceList) {
+        if (invoiceList.isEmpty()) {
+            return Map.of();
+        }
+        Set<Long> ids = invoiceList.stream().map(SupplierInvoice::getId).collect(java.util.stream.Collectors.toSet());
+        Map<Long, LinkedHashMap<Long, Project>> grouped = new LinkedHashMap<>();
+        for (SupplierInvoiceLine line : lines.findForInvoices(ids)) {
+            Long invoiceId = line.getSupplierInvoice().getId();
+            Project project = line.getProcurementLine().getProcurement().getProject();
+            grouped.computeIfAbsent(invoiceId, ignored -> new LinkedHashMap<>()).putIfAbsent(project.getId(), project);
+        }
+        Map<Long, List<Project>> result = new LinkedHashMap<>();
+        invoiceList.forEach(invoice -> result.put(invoice.getId(),
+                new ArrayList<>(grouped.getOrDefault(invoice.getId(), new LinkedHashMap<>()).values())));
+        return result;
+    }
+
+    public List<InvoiceProjectGroup> projectGroups(Long invoiceId) {
+        SupplierInvoice invoice = find(invoiceId);
+        Map<Long, List<SupplierInvoiceLine>> grouped = new LinkedHashMap<>();
+        Map<Long, Project> projects = new LinkedHashMap<>();
+        for (SupplierInvoiceLine line : lines(invoiceId)) {
+            Project project = line.getProcurementLine().getProcurement().getProject();
+            projects.putIfAbsent(project.getId(), project);
+            grouped.computeIfAbsent(project.getId(), ignored -> new ArrayList<>()).add(line);
+        }
+        return projects.values().stream()
+                .sorted(Comparator.comparing(Project::getDesignation))
+                .map(project -> new InvoiceProjectGroup(project, grouped.get(project.getId()),
+                        invoiceSummary(invoice.getCurrencyCode(), grouped.get(project.getId()))))
+                .toList();
+    }
+
+    @Transactional
     public void deleteFile(Long projectId, Long procurementId, Long id) {
-        SupplierInvoice invoice = find(projectId, procurementId, id);
-        deleteStoredFile(invoice);
+        find(projectId, procurementId, id);
+        deleteFile(id);
+    }
+
+    @Transactional
+    public void deleteFile(Long id) {
+        SupplierInvoice invoice = find(id);
+        String storageKey = invoice.getFileStorageName();
         invoice.setFileOriginalName(null);
         invoice.setFileStorageName(null);
         invoice.setFileContentType(null);
+        deleteAfterCommit(storageKey);
     }
 
-    public Resource file(Long projectId, Long procurementId, Long id) {
-        SupplierInvoice invoice = find(projectId, procurementId, id);
+    public Resource file(Long id) {
+        SupplierInvoice invoice = find(id);
         if (!invoice.hasFile()) {
             throw new IllegalArgumentException("Файл счета не прикреплен");
         }
-        Resource resource = new FileSystemResource(resolve(invoice.getFileStorageName()));
+        Resource resource = files.resource(invoice.getFileStorageName());
         if (!resource.exists()) {
-            throw new IllegalStateException("Файл счета отсутствует в хранилище");
+            LOGGER.error("Invoice file is missing: invoiceId={}, storageKey={}", id, invoice.getFileStorageName());
+            throw new InvoiceFileMissingException("Файл не найден в хранилище");
         }
         return resource;
+    }
+
+    public boolean fileExists(SupplierInvoice invoice) {
+        return invoice.hasFile() && files.exists(invoice.getFileStorageName());
+    }
+
+    private SupplierInvoiceLine requireContextLine(Long projectId, Long procurementId, Long invoiceId, Long lineId) {
+        find(projectId, procurementId, invoiceId);
+        SupplierInvoiceLine line = lines.findByIdAndSupplierInvoiceId(lineId, invoiceId)
+                .orElseThrow(() -> new IllegalArgumentException("Позиция счета не найдена"));
+        if (!line.getProcurementLine().getProcurement().getId().equals(procurementId)) {
+            throw new IllegalArgumentException("Позиция счета относится к другой закупке");
+        }
+        return line;
     }
 
     private void normalize(SupplierInvoice invoice) {
@@ -190,12 +413,99 @@ public class SupplierInvoiceService {
         if (invoice.getInvoiceDate() == null) {
             throw new IllegalArgumentException("Укажите дату счета");
         }
+        if (invoice.getSupplier() == null || invoice.getSupplier().getId() == null) {
+            throw new IllegalArgumentException("Укажите поставщика счета");
+        }
+        invoice.setCurrencyCode(CurrencySupport.normalize(invoice.getCurrencyCode()));
         invoice.setNotes(trim(invoice.getNotes()));
     }
 
-    private void positive(BigDecimal value) {
+    private InvoiceAmountSummary invoiceSummary(String currencyCode, List<SupplierInvoiceLine> invoiceLines) {
+        BigDecimal total = BigDecimal.ZERO;
+        int missing = 0;
+        for (SupplierInvoiceLine line : invoiceLines) {
+            if (line.getUnitPrice() == null) {
+                missing++;
+            } else {
+                total = total.add(line.getLineTotal());
+            }
+        }
+        return new InvoiceAmountSummary(currencyCode, total, missing);
+    }
+
+    private Map<Long, List<SupplierInvoiceLine>> groupByInvoice(List<SupplierInvoiceLine> invoiceLines) {
+        Map<Long, List<SupplierInvoiceLine>> grouped = new LinkedHashMap<>();
+        invoiceLines.forEach(line -> grouped.computeIfAbsent(line.getSupplierInvoice().getId(), ignored -> new ArrayList<>()).add(line));
+        return grouped;
+    }
+
+    private void validateQuantity(BigDecimal value, ProcurementLine procurementLine) {
         if (value == null || value.signum() <= 0) {
             throw new IllegalArgumentException("Количество должно быть положительным");
+        }
+        var unit = procurementLine.getProjectItem().getCatalogItem().getMeasurementUnit();
+        if (!unit.isValidQuantity(value)) {
+            throw new IllegalArgumentException("Количество должно изменяться с шагом "
+                    + unit.getQuantityStep().stripTrailingZeros().toPlainString() + " для единицы «" + unit.getName() + "»");
+        }
+    }
+
+    private void normalizeLine(SupplierInvoiceLine line, LocalDate baseDate) {
+        DeliveryTermType type = line.getDeliveryTermType();
+        if (type == null) {
+            line.setDeliveryTermDays(null);
+            line.setPlannedDeliveryDate(null);
+            return;
+        }
+        if (type == DeliveryTermType.FIXED_DATE) {
+            line.setDeliveryTermDays(null);
+            if (line.getPlannedDeliveryDate() == null) {
+                throw new IllegalArgumentException("Укажите плановую дату поставки");
+            }
+            return;
+        }
+        if (line.getDeliveryTermDays() == null || line.getDeliveryTermDays() <= 0) {
+            throw new IllegalArgumentException("Количество дней срока поставки должно быть больше нуля");
+        }
+        line.setPlannedDeliveryDate(baseDate == null ? null : calculateDate(baseDate, type, line.getDeliveryTermDays()));
+    }
+
+    static LocalDate calculateDate(LocalDate baseDate, DeliveryTermType type, int days) {
+        if (type == DeliveryTermType.CALENDAR_DAYS) {
+            return baseDate.plusDays(days);
+        }
+        LocalDate result = baseDate;
+        int remaining = days;
+        while (remaining > 0) {
+            result = result.plusDays(1);
+            if (result.getDayOfWeek() != java.time.DayOfWeek.SATURDAY
+                    && result.getDayOfWeek() != java.time.DayOfWeek.SUNDAY) {
+                remaining--;
+            }
+        }
+        return result;
+    }
+
+    private void recalculateDeliveryDates(SupplierInvoice invoice) {
+        for (SupplierInvoiceLine line : lines.findBySupplierInvoiceIdOrderByIdAsc(invoice.getId())) {
+            if (line.getDeliveryTermType() == DeliveryTermType.WORKING_DAYS
+                    || line.getDeliveryTermType() == DeliveryTermType.CALENDAR_DAYS) {
+                normalizeLine(line, invoice.getPaymentSubmittedDate());
+            }
+        }
+    }
+
+    private void ensureLineQuantityNotBelowReceived(
+            SupplierInvoiceLine line,
+            SupplierInvoice invoice,
+            BigDecimal replacementQuantity) {
+        if (invoice.getPaymentSubmittedDate() == null) {
+            return;
+        }
+        BigDecimal otherOrdered = lines.orderedByProcurementLineExcludingInvoice(line.getProcurementLine().getId(), invoice.getId());
+        BigDecimal received = deliveryLines.receivedByProcurementLine(line.getProcurementLine().getId());
+        if (otherOrdered.add(replacementQuantity).compareTo(received) < 0) {
+            throw new IllegalStateException("Нельзя уменьшить заказанное количество ниже уже полученного");
         }
     }
 
@@ -209,64 +519,89 @@ public class SupplierInvoiceService {
                     line.getProcurementLine().getId(), invoice.getId());
             if (received.compareTo(orderedWithoutInvoice) > 0) {
                 throw new IllegalStateException(
-                        "Нельзя отменить оплату или удалить счет: полученное количество превысит заказанное");
+                        "Нельзя отменить передачу в оплату или удалить счет: полученное количество превысит заказанное");
             }
         }
     }
 
-    private void storeFile(SupplierInvoice invoice, MultipartFile file) {
+    private StoredFile storeInvoiceFile(SupplierInvoice invoice, MultipartFile file) {
+        return storeInvoiceFile(invoice, file, null);
+    }
+
+    private StoredFile storeInvoiceFile(SupplierInvoice invoice, MultipartFile file, String currentStorageKey) {
         if (file == null || file.isEmpty()) {
-            return;
+            return null;
         }
-        String original = Optional.ofNullable(file.getOriginalFilename()).orElse("invoice");
-        String clean = Path.of(original).getFileName().toString();
-        String extension = extension(clean);
+        String extension = extension(file.getOriginalFilename());
         if (!ALLOWED_EXTENSIONS.contains(extension)) {
             throw new IllegalArgumentException("Допустимы PDF, изображения, XLS и XLSX");
         }
-        String storageName = UUID.randomUUID() + "." + extension;
-        try {
-            Files.createDirectories(storageRoot);
-            Files.copy(file.getInputStream(), resolve(storageName), StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException exception) {
-            throw new IllegalStateException("Не удалось сохранить файл счета", exception);
+        String supplierName = invoice.getSupplier().getShortName();
+        if (supplierName == null || supplierName.isBlank()) {
+            supplierName = invoice.getSupplier().getName();
         }
-        invoice.setFileOriginalName(clean);
-        invoice.setFileStorageName(storageName);
-        invoice.setFileContentType(file.getContentType());
+        String logicalName = supplierName + "_сч" + invoice.getInvoiceNumber() + "_от_" + FILE_DATE.format(invoice.getInvoiceDate());
+        List<String> directories = List.of(String.valueOf(invoice.getInvoiceDate().getYear()), supplierName);
+        return currentStorageKey == null
+                ? files.store(file, "invoices", directories, logicalName)
+                : files.replace(file, "invoices", directories, logicalName, currentStorageKey);
     }
 
-    private void deleteStoredFile(SupplierInvoice invoice) {
-        if (invoice.hasFile()) {
-            deleteStoredFile(invoice.getFileStorageName());
-        }
-    }
-
-    private void deleteStoredFile(String storageName) {
-        if (storageName == null || storageName.isBlank()) {
+    private void applyStoredFile(SupplierInvoice invoice, StoredFile stored) {
+        if (stored == null) {
             return;
         }
-        try {
-            Files.deleteIfExists(resolve(storageName));
-        } catch (IOException exception) {
-            throw new IllegalStateException("Не удалось удалить файл счета", exception);
-        }
-    }
-
-    private Path resolve(String storageName) {
-        Path resolved = storageRoot.resolve(storageName).normalize();
-        if (!resolved.startsWith(storageRoot)) {
-            throw new IllegalArgumentException("Некорректная ссылка на файл");
-        }
-        return resolved;
+        invoice.setFileOriginalName(stored.displayFileName());
+        invoice.setFileStorageName(stored.storageKey());
+        invoice.setFileContentType(stored.contentType());
     }
 
     private String extension(String name) {
-        int dot = name.lastIndexOf('.');
-        return dot < 0 ? "" : name.substring(dot + 1).toLowerCase(Locale.ROOT);
+        if (name == null) {
+            return "";
+        }
+        String leaf = name.replace('\\', '/');
+        leaf = leaf.substring(leaf.lastIndexOf('/') + 1);
+        int dot = leaf.lastIndexOf('.');
+        return dot < 0 ? "" : leaf.substring(dot + 1).replaceAll("[^A-Za-z0-9]", "").toLowerCase(Locale.ROOT);
+    }
+
+    private void deleteAfterCommit(String storageKey) {
+        if (storageKey == null || storageKey.isBlank()) {
+            return;
+        }
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            deleteQuietly(storageKey);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+
+            @Override
+            public void afterCommit() {
+                deleteQuietly(storageKey);
+            }
+        });
+    }
+
+    private void deleteQuietly(String storageKey) {
+        if (storageKey == null || storageKey.isBlank()) {
+            return;
+        }
+        try {
+            files.delete(storageKey);
+        } catch (RuntimeException exception) {
+            LOGGER.error("Unable to delete managed file: {}", storageKey, exception);
+        }
     }
 
     private String trim(String value) {
         return value == null || value.isBlank() ? null : value.trim();
+    }
+
+    public static class InvoiceFileMissingException extends IllegalStateException {
+
+        public InvoiceFileMissingException(String message) {
+            super(message);
+        }
     }
 }

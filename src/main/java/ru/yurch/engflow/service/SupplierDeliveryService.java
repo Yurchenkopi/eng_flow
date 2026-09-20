@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -112,11 +114,23 @@ public class SupplierDeliveryService {
         target.setProcurement(procurement);
         target.setReceivedDate(input.getReceivedDate());
         target.setNotes(trim(input.getNotes()));
-        target.getLines().clear();
-        validLines.forEach(line -> {
+        Map<Long, SupplierDeliveryLine> existing = new LinkedHashMap<>();
+        target.getLines().forEach(line -> existing.put(line.getProcurementLine().getId(), line));
+        Set<Long> retained = new HashSet<>();
+        List<SupplierDeliveryLine> additions = new ArrayList<>();
+        validLines.forEach(candidate -> {
+            Long procurementLineId = candidate.getProcurementLine().getId();
+            SupplierDeliveryLine line = existing.getOrDefault(procurementLineId, candidate);
+            line.setProcurementLine(candidate.getProcurementLine());
+            line.setQuantity(candidate.getQuantity());
             line.setDelivery(target);
-            target.getLines().add(line);
+            retained.add(procurementLineId);
+            if (line.getId() == null) {
+                additions.add(line);
+            }
         });
+        target.getLines().removeIf(line -> !retained.contains(line.getProcurementLine().getId()));
+        target.getLines().addAll(additions);
         return deliveries.save(target);
     }
 
