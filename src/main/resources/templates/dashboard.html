@@ -1,48 +1,54 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments/layout :: head('Главная')}"></head>
+<head th:replace="~{fragments/layout :: head('Рабочий стол инженера')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('home')}"></nav>
-<main class="app-container">
-    <div class="page-heading mb-4">
-        <h1>Обзор</h1>
-        <p>Текущее состояние инженерных проектов</p>
+<main class="app-container-wide">
+    <div class="page-heading mb-3"><h1>Рабочий стол инженера</h1></div>
+    <div class="dashboard-metrics mb-3">
+        <a class="metric-card" href="#projects"><span>Активные проекты</span><strong th:text="${desk.projects.size()}"></strong></a>
+        <a class="metric-card" th:each="metric : ${desk.counts}" th:href="@{/#attention(category=${metric.key})}">
+            <span th:text="${metric.key.label}"></span><strong th:text="${metric.value}"></strong>
+        </a>
     </div>
-
-    <div class="row g-3 mb-4">
-        <div class="col-xl-3 col-md-6">
-            <div class="metric-card"><span>Всего проектов</span><strong th:text="${totalProjects}">0</strong></div>
-        </div>
-        <div class="col-xl-3 col-md-6">
-            <div class="metric-card metric-design"><span>Проектирование</span><strong th:text="${designProjects}">0</strong></div>
-        </div>
-        <div class="col-xl-3 col-md-6">
-            <div class="metric-card metric-production"><span>Производство</span><strong th:text="${productionProjects}">0</strong></div>
-        </div>
-        <div class="col-xl-3 col-md-6">
-            <div class="metric-card metric-completed"><span>Завершено</span><strong th:text="${completedProjects}">0</strong></div>
-        </div>
-    </div>
-
-    <section class="content-card">
+    <section class="content-card mb-3" id="projects">
         <div class="content-card-header d-flex justify-content-between align-items-center">
-            <h2>Последние проекты</h2>
-            <a class="btn btn-sm btn-primary" th:href="@{/projects/new}">Новый проект</a>
+            <h2>Обеспечение комплектации активных проектов</h2><a th:href="@{/projects}">Все проекты</a>
         </div>
-        <div class="table-responsive">
-            <table class="table table-sm app-table mb-0">
-                <thead><tr><th>Обозначение</th><th>Наименование</th><th>Статус</th><th>Заказчик</th></tr></thead>
-                <tbody>
-                <tr class="data-row-clickable" th:each="project : ${recentProjects}" th:attr="data-href=@{/projects/{id}(id=${project.id})}">
-                    <td><a th:href="@{/projects/{id}(id=${project.id})}" th:text="${project.designation}"></a></td>
-                    <td th:text="${project.name}"></td>
-                    <td th:text="${project.status.displayName}"></td>
-                    <td th:text="${project.customer != null ? project.customer.name : '—'}"></td>
-                </tr>
-                <tr th:if="${#lists.isEmpty(recentProjects)}"><td colspan="4" class="empty-state">Проекты пока не созданы</td></tr>
-                </tbody>
-            </table>
+        <div class="table-responsive"><table class="table table-sm app-table mb-0">
+            <thead><tr><th>Проект</th><th>Наименование</th><th>Статус</th><th>Позиций</th>
+                <th title="Средняя доля полученного количества по позициям">Получено по комплектации</th><th>Состояния позиций</th></tr></thead>
+            <tbody><tr th:each="p : ${desk.projects}">
+                <td><a th:href="@{/projects/{id}(id=${p.id})}" th:text="${p.designation}"></a></td><td th:text="${p.name}"></td>
+                <td th:text="${p.status.displayName}"></td><td><a th:href="@{/projects/{id}/configuration(id=${p.id})}" th:text="${p.items}"></a></td>
+                <td th:text="${p.items == 0 ? '—' : p.percent + ' %'}"></td>
+                <td><div class="dashboard-states">
+                    <span th:each="s : ${p.states}" th:classappend="${s.key.cssClass}" th:style="|flex-grow:${s.value}|"
+                          th:title="|${s.key.displayName}: ${s.value}|" th:aria-label="|${s.key.displayName}: ${s.value}|" th:text="${s.value}"></span>
+                </div><small class="text-muted dashboard-state-labels"><span th:each="s : ${p.states}"
+                        th:text="|${s.key.displayName} · ${s.value}|"></span></small></td>
+            </tr><tr th:if="${desk.projects.empty}"><td class="empty-state" colspan="6">Активных проектов пока нет</td></tr></tbody>
+        </table></div>
+    </section>
+    <section class="content-card" id="attention">
+        <div class="content-card-header d-flex justify-content-between align-items-center">
+            <h2 th:text="${category == null ? 'Требует внимания' : 'Требует внимания · ' + category.label}"></h2>
+            <a th:if="${category != null}" th:href="@{/#attention}">Все записи</a>
         </div>
+        <div class="table-responsive"><table class="table table-sm app-table mb-0">
+            <thead><tr><th>Проект</th><th>Поставщик</th><th>Документ или изделие</th><th>Дата</th><th>Причина</th></tr></thead>
+            <tbody><tr th:each="i : ${desk.issues}">
+                <td th:text="${#strings.isEmpty(i.project) ? '—' : i.project}"></td>
+                <td th:text="${#strings.isEmpty(i.supplier) ? '—' : i.supplier}"></td>
+                <td><a th:href="@{${i.path}}" th:text="${i.subject}"></a></td>
+                <td th:text="${#temporals.format(i.date,'dd.MM.yyyy')}"></td><td th:text="${i.reason}"></td>
+            </tr><tr th:if="${desk.issues.empty}"><td class="empty-state" colspan="5">Нет записей, требующих внимания</td></tr></tbody>
+        </table></div>
+        <nav class="d-flex align-items-center gap-3 p-2" aria-label="Страницы списка" th:if="${desk.pages > 1}">
+            <a th:if="${desk.page > 1}" th:href="@{/#attention(category=${category},page=${desk.page - 1})}">Назад</a>
+            <span th:text="|${desk.page} / ${desk.pages}|"></span>
+            <a th:if="${desk.page < desk.pages}" th:href="@{/#attention(category=${category},page=${desk.page + 1})}">Далее</a>
+        </nav>
     </section>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>

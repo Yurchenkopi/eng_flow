@@ -78,6 +78,10 @@ class ProjectTableUxMvcTest {
         line.setRequestedQuantity(BigDecimal.ONE);
         line = procurements.addLine(project.getId(), procurement.getId(), line);
         String base = "/projects/" + project.getId();
+        String desk = mvc.perform(get("/").param("category", "DEMAND")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(desk).contains("UX-HTTP", base + "/configuration", "?category=PAYMENT#attention",
+                base + "/items/" + keep.getId() + "/edit");
         String configuration = mvc.perform(get(base + "/configuration")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(configuration).contains("configuration-parent procurement-planned", "data-select-all", "configuration-delete");

@@ -293,3 +293,11 @@ body {
 .invoice-lines-table td { vertical-align:top; }
 .invoice-lines-table .form-control-sm,.invoice-lines-table .form-select-sm { min-height:31px; }
 .invoice-lines-table td > .cell-meta,.invoice-line-add > div > .cell-meta { display:block;margin-top:.25rem; }
+
+.dashboard-metrics { display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.5rem; }
+.dashboard-metrics .metric-card { background:white;color:inherit;text-decoration:none;padding:.55rem .8rem;display:flex;flex-direction:column;justify-content:space-between; }
+.dashboard-metrics a:hover { border-color:var(--bs-primary); }
+.dashboard-metrics strong { font-size:1.35rem; }
+.dashboard-states { display:flex;min-width:9rem;gap:2px; }
+.dashboard-states span { background:var(--status-bg);flex-basis:0;text-align:center;font-size:.75rem; }
+.dashboard-state-labels { display:flex;flex-wrap:wrap;gap:0 .65rem;font-size:.75rem; }

@@ -26,6 +26,12 @@ import ru.yurch.engflow.model.Procurement;
 import ru.yurch.engflow.model.ProcurementLine;
 import ru.yurch.engflow.model.ProcurementStatus;
 import ru.yurch.engflow.model.Project;
+import ru.yurch.engflow.model.ProjectAssembly;
+import ru.yurch.engflow.model.ProjectStatus;
+import ru.yurch.engflow.model.ProjectSubsection;
+import ru.yurch.engflow.model.TransferAct;
+import ru.yurch.engflow.model.TransferActItem;
+import ru.yurch.engflow.service.Dashboard.Category;
 import ru.yurch.engflow.model.ProjectItem;
 import ru.yurch.engflow.model.ProjectItemAllocation;
 import ru.yurch.engflow.model.SupplierInvoice;
@@ -526,6 +532,11 @@ class ProcurementServiceTest {
 
         assertThat(invoiceRepository.count()).isEqualTo(1);
         assertThat(invoices.lines(invoice.getId())).hasSize(2);
+        entityManager.flush();
+        Dashboard desk = dashboard.load(Category.PAYMENT, 1);
+        assertThat(desk.counts()).containsEntry(Category.PAYMENT, 1L);
+        assertThat(desk.issues()).singleElement()
+                .satisfies(issue -> assertThat(issue.project()).isEqualTo("MULTI-INVOICE-1, MULTI-INVOICE-2"));
         assertThat(invoices.lines(invoice.getId(), firstProcurement.getId())).extracting(SupplierInvoiceLine::getId)
                 .containsExactly(firstInvoiceLine.getId());
         assertThat(invoices.lines(invoice.getId(), secondProcurement.getId())).extracting(SupplierInvoiceLine::getId)
@@ -638,6 +649,107 @@ class ProcurementServiceTest {
         assertThat(procurements.lines(procurement.getId())).extracting(ProcurementLine::getId)
                 .containsExactly(procurementLine.getId());
         assertThat(projectItems.existsById(projectItem.getId())).isTrue();
+    }
+
+    @Autowired
+    DashboardService dashboard;
+
+    @Test
+    void emptyDashboardHasNoProjectsOrWarnings() {
+        Dashboard result = dashboard.load(null, 1);
+        assertThat(result.projects()).isEmpty();
+        assertThat(result.issues()).isEmpty();
+        assertThat(result.counts().values()).containsOnly(0L);
+    }
+
+    @Test
+    void dashboardCountsItemsRequestsAndReceiptsAtTheirOwnGranularity() {
+        Project active = project("ACTIVE");
+        Project completed = project("COMPLETED");
+        completed.setStatus(ProjectStatus.COMPLETED);
+        Organization supplier = supplier("A");
+        ProjectItem item = item(active, "Valve", "10");
+        item(active, "Pipe", "100");
+        Procurement order = procurement(active, supplier);
+        ProcurementLine line = addLine(order, item, "8");
+        procurements.markRfqSent(active.getId(), order.getId());
+        SupplierInvoice invoice = invoice(active, order, "123");
+        SupplierInvoiceLine billed = addInvoiceLine(active, order, invoice, line, "6");
+        invoices.submitForPayment(active.getId(), order.getId(), invoice.getId());
+        billed.setPlannedDeliveryDate(LocalDate.now().minusDays(3));
+        receive(active, order, line, "4");
+        entityManager.flush();
+        Dashboard result = dashboard.load(null, 1);
+        assertThat(result.projects()).singleElement().satisfies(p -> {
+            assertThat(p.designation()).isEqualTo("ACTIVE");
+            assertThat(p.percent()).isEqualTo(20);
+            assertThat(p.states()).containsEntry(ProcurementStatus.PARTIALLY_RECEIVED, 1).containsEntry(ProcurementStatus.NOT_PLANNED, 1);
+        });
+        assertThat(result.counts()).containsEntry(Category.REQUEST, 1L).containsEntry(Category.OVERDUE, 1L)
+                .containsEntry(Category.DEMAND, 2L).containsEntry(Category.WORKSHOP, 0L);
+        assertThat(result.issues()).filteredOn(i -> i.category() == Category.OVERDUE).singleElement()
+                .satisfies(i -> assertThat(i.reason()).contains("3 дн."));
+        receive(active, order, line, "2");
+        ProjectAssembly assembly = new ProjectAssembly();
+        assembly.setName("A");
+        assembly.setProject(active);
+        entityManager.persist(assembly);
+        ProjectSubsection subsection = new ProjectSubsection();
+        subsection.setProjectAssembly(assembly);
+        subsection.setDesignation("S");
+        entityManager.persist(subsection);
+        ProjectItemAllocation allocation = item.getAllocations().getFirst();
+        allocation.setProjectAssembly(assembly);
+        allocation.setProjectSubsection(subsection);
+        TransferAct act = new TransferAct();
+        act.setProject(active);
+        act.setNumber(1);
+        act.setYear(2026);
+        act.setDeliveredBy("A");
+        act.setReceivedBy("B");
+        TransferActItem transfer = new TransferActItem();
+        transfer.setTransferAct(act);
+        transfer.setProjectItemAllocation(allocation);
+        transfer.setQuantity(new BigDecimal("6"));
+        act.getItems().add(transfer);
+        entityManager.persist(act);
+        entityManager.flush();
+        assertThat(dashboard.load(null, 1).counts()).containsEntry(Category.OVERDUE, 0L).containsEntry(Category.WORKSHOP, 1L);
+        act.setTransferred(true);
+        entityManager.flush();
+        assertThat(dashboard.load(null, 1).counts()).containsEntry(Category.WORKSHOP, 0L);
+    }
+
+    @Test
+    void receiptForSplitInvoiceLineCoversExpiredQuantityWithoutGuessingItsInvoice() {
+        Project active = project("SPLIT");
+        Procurement order = procurement(active, supplier("B"));
+        ProcurementLine line = addLine(order, item(active, "Valve", "10"), "10");
+        SupplierInvoice early = invoice(active, order, "A");
+        SupplierInvoice late = invoice(active, order, "B");
+        SupplierInvoiceLine earlyLine = addInvoiceLine(active, order, early, line, "3");
+        SupplierInvoiceLine lateLine = addInvoiceLine(active, order, late, line, "7");
+        invoices.submitForPayment(active.getId(), order.getId(), early.getId());
+        invoices.submitForPayment(active.getId(), order.getId(), late.getId());
+        earlyLine.setPlannedDeliveryDate(LocalDate.now().minusDays(2));
+        lateLine.setPlannedDeliveryDate(LocalDate.now().plusDays(1));
+        receive(active, order, line, "3");
+        entityManager.flush();
+        assertThat(dashboard.load(null, 1).counts()).containsEntry(Category.OVERDUE, 0L);
+        lateLine.setPlannedDeliveryDate(LocalDate.now().minusDays(1));
+        entityManager.flush();
+        assertThat(dashboard.load(Category.OVERDUE, 1).issues()).singleElement()
+                .satisfies(issue -> assertThat(issue.reason()).contains("1 дн.", "7"));
+    }
+
+    private void receive(Project project, Procurement order, ProcurementLine line, String quantity) {
+        SupplierDelivery delivery = new SupplierDelivery();
+        delivery.setReceivedDate(LocalDate.now());
+        SupplierDeliveryLine received = new SupplierDeliveryLine();
+        received.setProcurementLine(line);
+        received.setQuantity(new BigDecimal(quantity));
+        delivery.getLines().add(received);
+        deliveries.create(project.getId(), order.getId(), delivery);
     }
 
     private Project project(String designation) {

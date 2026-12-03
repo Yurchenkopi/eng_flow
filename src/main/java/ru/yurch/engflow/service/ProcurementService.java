@@ -316,7 +316,15 @@ public class ProcurementService {
         BigDecimal requested = lines.requestedSentByProjectItem(item.getId());
         BigDecimal ordered = invoiceLines.orderedByProjectItem(item.getId());
         BigDecimal received = deliveryLines.receivedByProjectItem(item.getId());
-        BigDecimal required = item.getRequiredQuantity();
+        return progress(item.getRequiredQuantity(), planned, requested, ordered, received);
+    }
+
+    static ProcurementProgress progress(
+            BigDecimal required,
+            BigDecimal planned,
+            BigDecimal requested,
+            BigDecimal ordered,
+            BigDecimal received) {
         ProcurementStatus status;
         if (received.signum() > 0) {
             status = received.compareTo(required) >= 0 ? ProcurementStatus.RECEIVED : ProcurementStatus.PARTIALLY_RECEIVED;
