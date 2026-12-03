@@ -306,3 +306,52 @@ Tentative decision: пара `catalogItem + supplier` предполагаетс
 - пользователи и роли доступа.
 
 Названия в скобках — рабочие ориентиры из требований, а не утвержденные сущности.
+
+## 18. MaterialTransfer
+
+`MaterialTransfer` принадлежит ровно одному `Project`, ссылается на обязательную `recipientOrganization`, содержит дату,
+примечание, timestamps и метаданные сохраненного XLSX snapshot. Это подготовка данных для бухгалтерии, не официальный М-15.
+
+`MaterialTransferItem` принадлежит документу и одному `ProjectItem`, хранит `quantity` и примечание. Его дочерние
+`MaterialTransferInvoiceAllocation` связывают часть количества с конкретной `SupplierInvoiceLine`. Сумма allocations не
+превышает количество item; разница вычисляется как «Счет не указан». Allocation положителен и не может превышать остаток
+строки счета после allocations других документов. При редактировании собственные allocations документа исключаются из
+уже использованного количества.
+
+Связи: `Project 1:N MaterialTransfer`, `Organization 1:N MaterialTransfer`, `MaterialTransfer 1:N MaterialTransferItem`,
+`ProjectItem 1:N MaterialTransferItem`, `MaterialTransferItem 1:N MaterialTransferInvoiceAllocation`,
+`SupplierInvoiceLine 1:N MaterialTransferInvoiceAllocation`.
+
+## 19. LaserCutting
+
+`LaserCuttingOrder`: `id`, `project`, `manufacturerOrganization`, `status`, `notes`, `createdAt`, `updatedAt`.
+`LaserCuttingItem`: `id`, `laserCuttingOrder`, `designation`, `name`, `quantity`. Количество положительное `BigDecimal`.
+Строка лазерной резки намеренно не связана с каталогом покупных изделий.
+
+Связи: `Project 1:N LaserCuttingOrder`, `Organization 1:N LaserCuttingOrder`,
+`LaserCuttingOrder 1:N LaserCuttingItem`.
+
+## 20. Расширение TransferAct
+
+`TransferAct.manufacturerOrganization` — nullable FK для совместимости со старыми данными; в UI нового документа выбор
+обязателен. `TransferActItem` имеет два nullable source FK: `projectItemAllocation` и `laserCuttingItem`. Ограничение БД и
+сервисная валидация требуют XOR — заполнен ровно один источник. Для лазерного источника переданным считается количество
+только из актов с `transferred = true`; при редактировании текущий акт не уменьшает собственный допустимый максимум.
+
+```mermaid
+erDiagram
+    PROJECT ||--o{ MATERIAL_TRANSFER : contains
+    ORGANIZATION ||--o{ MATERIAL_TRANSFER : recipient
+    MATERIAL_TRANSFER ||--|{ MATERIAL_TRANSFER_ITEM : has
+    PROJECT_ITEM ||--o{ MATERIAL_TRANSFER_ITEM : source
+    MATERIAL_TRANSFER_ITEM ||--o{ MATERIAL_TRANSFER_INVOICE_ALLOCATION : allocates
+    SUPPLIER_INVOICE_LINE ||--o{ MATERIAL_TRANSFER_INVOICE_ALLOCATION : source
+    PROJECT ||--o{ LASER_CUTTING_ORDER : contains
+    ORGANIZATION ||--o{ LASER_CUTTING_ORDER : manufacturer
+    LASER_CUTTING_ORDER ||--|{ LASER_CUTTING_ITEM : has
+    ORGANIZATION o|--o{ TRANSFER_ACT : manufacturer
+    LASER_CUTTING_ITEM ||--o{ TRANSFER_ACT_ITEM : source
+```
+
+`TODO / Open Question`: правила исправления уже сформированного XLSX snapshot и жизненный цикл/аннулирование
+`MaterialTransfer`; будущие CAD-файлы лазерной резки и автоматизация КОМПАС-3D.

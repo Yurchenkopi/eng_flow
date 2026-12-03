@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Лазерная резка')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide">
+    <a class="back-link" th:href="@{/projects/{p}/laser-cutting(p=${order.project.id})}">← К лазерной резке</a>
+    <header class="page-header">
+        <div>
+            <h1 class="page-title">Заказ лазерной резки</h1>
+            <p class="page-subtitle" th:text="${order.manufacturerOrganization.shortName?:order.manufacturerOrganization.name}"></p>
+        </div>
+        <div class="header-actions">
+            <a class="btn btn-primary btn-sm" th:href="@{/projects/{p}/laser-cutting/{id}/edit(p=${order.project.id},id=${order.id})}">Редактировать</a>
+            <form method="post" th:action="@{/projects/{p}/laser-cutting/{id}/delete(p=${order.project.id},id=${order.id})}">
+                <button class="btn btn-outline-danger btn-sm" onclick="return window.confirm('Удалить заказ?')">Удалить</button>
+            </form>
+        </div>
+    </header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <section class="content-card details-card">
+        <dl class="detail-list detail-grid">
+            <dt>Проект</dt><dd th:text="${order.project.designation}"></dd>
+            <dt>Статус</dt><dd th:text="${order.status.displayName}"></dd>
+            <dt>Примечание</dt><dd th:text="${order.notes?:'—'}"></dd>
+        </dl>
+    </section>
+    <div class="table-actions act-selection-actions">
+        <button id="create-laser-act-button" class="btn btn-primary btn-sm" type="submit" form="create-laser-act" disabled>Создать новый акт</button>
+        <select id="existing-laser-act" class="form-select form-select-sm" name="actId" form="add-laser-to-act" required>
+            <option value="">Выберите существующий акт</option>
+            <option th:each="act:${draftActs}" th:value="${act.id}" th:text="${'Акт № '+act.displayNumber+' от '+#temporals.format(act.actDate,'dd.MM.yyyy')}"></option>
+        </select>
+        <button id="add-laser-to-act-button" class="btn btn-primary btn-sm" type="submit" form="add-laser-to-act" disabled>Добавить в существующий акт</button>
+    </div>
+    <form id="create-laser-act" method="get" th:action="@{/transfer-acts/new}">
+        <input type="hidden" name="projectId" th:value="${order.project.id}">
+    </form>
+    <form id="add-laser-to-act" method="post" th:action="@{/transfer-acts/add-laser}">
+        <input type="hidden" name="projectId" th:value="${order.project.id}">
+    </form>
+    <section class="content-card mt-3">
+        <div class="content-card-header"><h2>Позиции</h2></div>
+        <div class="table-responsive">
+            <table class="table data-table mb-0">
+                <thead><tr><th class="selection-cell"><input class="form-check-input" type="checkbox" data-select-all=".laser-act-check" aria-label="Выбрать все позиции"></th><th>Обозначение</th><th>Наименование</th><th>Количество</th><th>Передано</th><th>Осталось</th></tr></thead>
+                <tbody><tr th:each="item:${order.items}">
+                    <td class="selection-cell"><input class="form-check-input laser-act-check" type="checkbox" name="laserItemIds" th:value="${item.id}" form="create-laser-act" th:disabled="${remaining[item.id].signum()<=0}"></td>
+                    <td th:text="${item.designation}"></td><td th:text="${item.name}"></td>
+                    <td th:text="${item.quantity.stripTrailingZeros().toPlainString()}"></td>
+                    <td th:text="${item.quantity.subtract(remaining[item.id]).stripTrailingZeros().toPlainString()}"></td>
+                    <td th:text="${remaining[item.id].stripTrailingZeros().toPlainString()}"></td>
+                </tr></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>
+const laserChecks=[...document.querySelectorAll('.laser-act-check')],laserCreate=document.getElementById('create-laser-act-button'),laserAdd=document.getElementById('add-laser-to-act-button'),laserAct=document.getElementById('existing-laser-act'),laserAddForm=document.getElementById('add-laser-to-act');
+function updateLaserActActions(){const selected=laserChecks.some(box=>box.checked&&!box.disabled);laserCreate.disabled=!selected;laserAdd.disabled=!selected||!laserAct.value}
+laserChecks.forEach(box=>box.addEventListener('change',updateLaserActActions));laserAct.addEventListener('change',updateLaserActActions);laserAddForm.addEventListener('submit',()=>{laserAddForm.querySelectorAll('[data-laser-copy]').forEach(input=>input.remove());laserChecks.filter(box=>box.checked&&!box.disabled).forEach(box=>{const input=document.createElement('input');input.type='hidden';input.name='laserItemIds';input.value=box.value;input.dataset.laserCopy='';laserAddForm.appendChild(input)})});updateLaserActActions();
+</script>
+</body>
+</html>

@@ -10,6 +10,7 @@ import org.apache.poi.xwpf.usermodel.XWPFDocument;
 import org.apache.poi.xwpf.usermodel.XWPFParagraph;
 import org.apache.poi.xwpf.usermodel.XWPFTable;
 import org.apache.poi.xwpf.usermodel.XWPFTableCell;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STMerge;
 import org.junit.jupiter.api.Test;
 import ru.yurch.engflow.model.CatalogItem;
 import ru.yurch.engflow.model.ProjectItem;
@@ -78,6 +79,24 @@ class TransferActDocxRendererTest {
                 assertThat(documentText(document)).contains("ROW" + index + "END");
             }
             assertThat(documentText(document)).contains("Сдал", "Принял", "26.08.2026", "27.08.2026");
+        }
+    }
+
+    @Test
+    void equalDesignationsShareOneMergedTotalCell() throws Exception {
+        TransferAct act = act(2);
+        String designation = act.getItems().getFirst().getSourceDesignation();
+        act.getItems().get(1).getProjectItemAllocation().getProjectItem().getCatalogItem().setDesignation(designation);
+        act.getItems().getFirst().setQuantity(new BigDecimal("4"));
+        act.getItems().get(1).setQuantity(new BigDecimal("22"));
+
+        try (XWPFDocument document = new XWPFDocument(
+                new ByteArrayInputStream(new TransferActExportService().docx(act)))) {
+            XWPFTable items = document.getTables().getFirst();
+            assertThat(items.getRow(1).getCell(4).getText()).isEqualTo("26");
+            assertThat(items.getRow(2).getCell(4).getText()).isEmpty();
+            assertThat(items.getRow(1).getCell(4).getCTTc().getTcPr().getVMerge().getVal()).isEqualTo(STMerge.RESTART);
+            assertThat(items.getRow(2).getCell(4).getCTTc().getTcPr().getVMerge().getVal()).isEqualTo(STMerge.CONTINUE);
         }
     }
 

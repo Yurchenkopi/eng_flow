@@ -28,6 +28,7 @@ import ru.yurch.engflow.model.ProcurementLine;
 import ru.yurch.engflow.model.Project;
 import ru.yurch.engflow.model.SupplierInvoice;
 import ru.yurch.engflow.model.SupplierInvoiceLine;
+import ru.yurch.engflow.repository.MaterialTransferInvoiceAllocationRepository;
 import ru.yurch.engflow.repository.ProcurementLineRepository;
 import ru.yurch.engflow.repository.SupplierDeliveryLineRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
@@ -45,6 +46,7 @@ public class SupplierInvoiceService {
     private final ProcurementLineRepository procurementLines;
     private final ProcurementService procurements;
     private final SupplierDeliveryLineRepository deliveryLines;
+    private final MaterialTransferInvoiceAllocationRepository materialTransferAllocations;
     private final FileStorageService files;
 
     public SupplierInvoiceService(
@@ -53,12 +55,14 @@ public class SupplierInvoiceService {
             ProcurementLineRepository procurementLines,
             ProcurementService procurements,
             SupplierDeliveryLineRepository deliveryLines,
+            MaterialTransferInvoiceAllocationRepository materialTransferAllocations,
             FileStorageService files) {
         this.invoices = invoices;
         this.lines = lines;
         this.procurementLines = procurementLines;
         this.procurements = procurements;
         this.deliveryLines = deliveryLines;
+        this.materialTransferAllocations = materialTransferAllocations;
         this.files = files;
     }
 
@@ -200,6 +204,7 @@ public class SupplierInvoiceService {
         List<SupplierInvoiceLine> procurementInvoiceLines = lines(invoiceId, procurementId);
         for (SupplierInvoiceLine line : procurementInvoiceLines) {
             ensureLineQuantityNotBelowReceived(line, invoice, BigDecimal.ZERO);
+            ensureLineIsNotUsedInMaterialTransfer(line);
         }
         lines.deleteByInvoiceAndProcurement(invoiceId, procurementId);
     }
@@ -208,6 +213,7 @@ public class SupplierInvoiceService {
     public void delete(Long id) {
         SupplierInvoice invoice = find(id);
         ensureOrderedQuantityIsNotReducedBelowReceived(invoice, null);
+        lines(id).forEach(this::ensureLineIsNotUsedInMaterialTransfer);
         String storageKey = invoice.getFileStorageName();
         lines.deleteBySupplierInvoiceId(id);
         invoices.delete(invoice);
@@ -274,6 +280,7 @@ public class SupplierInvoiceService {
             throw new IllegalArgumentException("Суммарное количество по счетам превышает запрошенное");
         }
         ensureLineQuantityNotBelowReceived(line, invoice, value.getQuantity());
+        ensureLineQuantityNotBelowMaterialTransfer(line, value.getQuantity());
         line.setQuantity(value.getQuantity());
         line.setUnitPrice(value.getUnitPrice());
         line.setNotes(trim(value.getNotes()));
@@ -289,7 +296,24 @@ public class SupplierInvoiceService {
         SupplierInvoice invoice = find(projectId, procurementId, invoiceId);
         SupplierInvoiceLine line = requireContextLine(projectId, procurementId, invoiceId, lineId);
         ensureLineQuantityNotBelowReceived(line, invoice, BigDecimal.ZERO);
+        ensureLineIsNotUsedInMaterialTransfer(line);
         lines.delete(line);
+    }
+
+    private void ensureLineIsNotUsedInMaterialTransfer(SupplierInvoiceLine line) {
+        if (materialTransferAllocations.existsBySupplierInvoiceLineId(line.getId())) {
+            throw new IllegalStateException(
+                    "Позицию счета нельзя удалить: она используется в накладной. "
+                            + "Сначала измените распределение по счетам в накладной");
+        }
+    }
+
+    private void ensureLineQuantityNotBelowMaterialTransfer(SupplierInvoiceLine line, BigDecimal quantity) {
+        BigDecimal used = materialTransferAllocations.allocatedBySupplierInvoiceLineId(line.getId());
+        if (quantity.compareTo(used) < 0) {
+            throw new IllegalArgumentException("Количество по счету нельзя уменьшить ниже уже указанного в накладных: "
+                    + used.stripTrailingZeros().toPlainString());
+        }
     }
 
     public List<SupplierInvoiceLine> linesForProjectItems(Long projectId, Collection<Long> itemIds) {

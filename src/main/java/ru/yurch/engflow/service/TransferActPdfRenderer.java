@@ -74,7 +74,7 @@ final class TransferActPdfRenderer {
         y -= 10;
         // Organizations are configurable; defaults reproduce the supplied template.
         String sender = System.getProperty("engflow.act.sender", "ООО «ИОНТЕК-нано»");
-        String receiver = System.getProperty("engflow.act.receiver", "ООО «Вакуумная керамика»");
+        String receiver = organizationName(act);
         List<String> intro = wrap(sender + " передает " + receiver + " следующие позиции:", regular, 14, WIDTH - 35.45f);
         for (int index = 0; index < intro.size(); index++) {
             text(intro.get(index), regular, 14, LEFT + (index == 0 ? 35.45f : 0), y - 14);
@@ -82,20 +82,22 @@ final class TransferActPdfRenderer {
         }
         y -= 13;
         row(HEADERS, bold, true);
+        String previousDesignation = null;
         for (int index = 0; index < act.getItems().size(); index++) {
             TransferActItem item = act.getItems().get(index);
-            Long catalogId = item.getProjectItemAllocation().getProjectItem().getCatalogItem().getId();
-            BigDecimal total = act.getItems().stream()
-                    .filter(other -> java.util.Objects.equals(catalogId,
-                            other.getProjectItemAllocation().getProjectItem().getCatalogItem().getId()))
-                    .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal total = item.getProjectItemAllocation() == null
+                    ? item.getTotalSameCatalogItem()
+                    : totalForConfigurationItem(act, item);
+            String designation = value(item.getSourceDesignation());
+            boolean firstOfDesignation = previousDesignation == null || !previousDesignation.equalsIgnoreCase(designation);
             row(new String[]{
                     String.valueOf(index + 1),
-                    value(item.getProjectItemAllocation().getProjectItem().getCatalogItem().getDesignation()),
+                    designation,
                     value(item.getAppliesFor()),
                     item.getQuantity().stripTrailingZeros().toPlainString(),
-                    total.stripTrailingZeros().toPlainString(),
+                    firstOfDesignation ? total.stripTrailingZeros().toPlainString() : "",
                     value(item.getShopNumber())}, regular, false);
+            previousDesignation = designation;
         }
         signatures(act, sender, receiver);
     }
@@ -235,5 +237,24 @@ final class TransferActPdfRenderer {
 
     private static String value(String value) {
         return value == null ? "" : value;
+    }
+
+    private static String organizationName(TransferAct act) {
+        if (act.getManufacturerOrganization() == null) {
+            return System.getProperty("engflow.act.receiver", "ООО «Вакуумная керамика»");
+        }
+        String shortName = act.getManufacturerOrganization().getShortName();
+        return shortName == null || shortName.isBlank() ? act.getManufacturerOrganization().getName() : shortName;
+    }
+
+    private static BigDecimal totalForConfigurationItem(TransferAct act, TransferActItem item) {
+        if (item.getTotalSameCatalogItem() != null) {
+            return item.getTotalSameCatalogItem();
+        }
+        Long catalogId = item.getProjectItemAllocation().getProjectItem().getCatalogItem().getId();
+        return act.getItems().stream().filter(other -> other.getProjectItemAllocation() != null)
+                .filter(other -> java.util.Objects.equals(catalogId,
+                        other.getProjectItemAllocation().getProjectItem().getCatalogItem().getId()))
+                .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 }

@@ -28,13 +28,22 @@ public class TransferActController {
     private final TransferActService service;
     private final ru.yurch.engflow.service.TransferActExportService exportService;
     private final ru.yurch.engflow.repository.ProjectItemAllocationRepository allocations;
+    private final ru.yurch.engflow.repository.LaserCuttingItemRepository laserItems;
+    private final ru.yurch.engflow.service.LaserCuttingService laserCutting;
+    private final ru.yurch.engflow.service.OrganizationService organizations;
 
     public TransferActController(
             TransferActService service,
             ru.yurch.engflow.repository.ProjectItemAllocationRepository allocations,
+            ru.yurch.engflow.repository.LaserCuttingItemRepository laserItems,
+            ru.yurch.engflow.service.LaserCuttingService laserCutting,
+            ru.yurch.engflow.service.OrganizationService organizations,
             ru.yurch.engflow.service.TransferActExportService exportService) {
         this.service = service;
         this.allocations = allocations;
+        this.laserItems = laserItems;
+        this.laserCutting = laserCutting;
+        this.organizations = organizations;
         this.exportService = exportService;
     }
 
@@ -47,15 +56,16 @@ public class TransferActController {
     public String createForm(
             @RequestParam Long projectId,
             @RequestParam(required = false) List<Long> allocationIds,
+            @RequestParam(required = false) List<Long> laserItemIds,
             Model model,
             RedirectAttributes redirect) {
         try {
-            TransferAct act = service.prepare(projectId, allocationIds);
+            TransferAct act = service.prepare(projectId, allocationIds, laserItemIds);
             model.addAttribute("transferAct", act);
             formData(act, false, model);
             return "transfer-acts/form";
         } catch (IllegalArgumentException exception) {
-            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+            redirect.addFlashAttribute("errorMessage", errorMessage(exception));
             return "redirect:/projects/" + projectId + "/configuration";
         }
     }
@@ -70,14 +80,42 @@ public class TransferActController {
             redirect.addFlashAttribute("successMessage", "Акт создан как черновик");
             return "redirect:/transfer-acts/" + saved.getId();
         } catch (RuntimeException exception) {
-            result.reject("act", exception.getMessage());
+            result.reject("act", errorMessage(exception));
             return invalidForm(transferAct, false, model);
         }
     }
 
     @GetMapping("/{id}")
     public String details(@PathVariable Long id, Model model) {
-        model.addAttribute("act", service.findById(id));
+        TransferAct act = service.findById(id);
+        model.addAttribute("act", act);
+        if (!act.isTransferred()) {
+            var configurationSources = allocations
+                    .findByProjectItemProjectIdOrderByIdAsc(act.getProject().getId()).stream()
+                    .filter(value -> value.getProjectSubsection() != null
+                            && service.remainingForAct(value, act.getId()).signum() > 0)
+                    .toList();
+            var laserSources = laserCutting.findItemsByProject(act.getProject().getId()).stream()
+                    .filter(value -> service.remainingLaserForAct(value, act.getId()).signum() > 0).toList();
+            java.util.Map<Long, java.math.BigDecimal> configurationTransferred = new java.util.LinkedHashMap<>();
+            java.util.Map<Long, java.math.BigDecimal> configurationAvailable = new java.util.LinkedHashMap<>();
+            for (var source : configurationSources) {
+                configurationTransferred.put(source.getId(), service.transferred(source.getId()));
+                configurationAvailable.put(source.getId(), service.remainingForAct(source, act.getId()));
+            }
+            java.util.Map<Long, java.math.BigDecimal> laserTransferred = new java.util.LinkedHashMap<>();
+            java.util.Map<Long, java.math.BigDecimal> laserAvailable = new java.util.LinkedHashMap<>();
+            for (var source : laserSources) {
+                laserTransferred.put(source.getId(), laserCutting.transferred(source.getId()));
+                laserAvailable.put(source.getId(), service.remainingLaserForAct(source, act.getId()));
+            }
+            model.addAttribute("configurationSources", configurationSources);
+            model.addAttribute("configurationTransferred", configurationTransferred);
+            model.addAttribute("configurationAvailable", configurationAvailable);
+            model.addAttribute("laserSources", laserSources);
+            model.addAttribute("laserTransferred", laserTransferred);
+            model.addAttribute("laserAvailable", laserAvailable);
+        }
         return "transfer-acts/details";
     }
 
@@ -121,7 +159,7 @@ public class TransferActController {
             redirect.addFlashAttribute("successMessage", "Акт обновлен");
             return "redirect:/transfer-acts/" + id;
         } catch (RuntimeException exception) {
-            result.reject("act", exception.getMessage());
+            result.reject("act", errorMessage(exception));
             return invalidForm(transferAct, true, model);
         }
     }
@@ -129,6 +167,11 @@ public class TransferActController {
     @PostMapping("/{id}/finalize")
     public String finalizeAct(@PathVariable Long id, RedirectAttributes redirect) {
         return actAction(id, redirect, () -> service.finalizeAct(id), "Акт отмечен как переданный");
+    }
+
+    @PostMapping("/{id}/finalize/cancel")
+    public String reopen(@PathVariable Long id, RedirectAttributes redirect) {
+        return actAction(id, redirect, () -> service.reopen(id), "Акт возвращен в черновики");
     }
 
     @PostMapping("/{id}/delete")
@@ -139,7 +182,7 @@ public class TransferActController {
             redirect.addFlashAttribute("successMessage", "Акт удален");
             return "redirect:/projects/" + projectId + "/transfer-acts";
         } catch (RuntimeException exception) {
-            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+            redirect.addFlashAttribute("errorMessage", errorMessage(exception));
             return "redirect:/transfer-acts/" + id;
         }
     }
@@ -149,14 +192,78 @@ public class TransferActController {
         return actAction(id, redirect, () -> service.removeItem(id, itemId), "Позиция удалена из акта");
     }
 
+    @PostMapping("/{id}/items/delete-selected")
+    public String removeItems(
+            @PathVariable Long id,
+            @RequestParam(required = false) List<Long> itemIds,
+            RedirectAttributes redirect) {
+        return actAction(id, redirect, () -> service.removeItems(id, itemIds), "Выбранные позиции удалены из акта");
+    }
+
+    @PostMapping("/{id}/items/laser")
+    public String addLaserItem(
+            @PathVariable Long id,
+            @RequestParam Long laserItemId,
+            @RequestParam java.math.BigDecimal quantity,
+            RedirectAttributes redirect) {
+        return actAction(id, redirect, () -> service.addLaserItem(id, laserItemId, quantity),
+                "Позиция лазерной резки добавлена");
+    }
+
+    @PostMapping("/{id}/items/configuration")
+    public String addConfigurationItem(
+            @PathVariable Long id,
+            @RequestParam Long allocationId,
+            @RequestParam java.math.BigDecimal quantity,
+            RedirectAttributes redirect) {
+        return actAction(id, redirect, () -> service.addConfigurationItem(id, allocationId, quantity),
+                "Позиция комплектации добавлена");
+    }
+
+    @PostMapping("/add-configuration")
+    public String addConfigurationItems(
+            @RequestParam Long projectId,
+            @RequestParam Long actId,
+            @RequestParam(required = false) List<Long> allocationIds,
+            RedirectAttributes redirect) {
+        return selectionAction(projectId, actId, "/projects/" + projectId + "/configuration", redirect,
+                () -> service.addConfigurationItems(actId, projectId, allocationIds));
+    }
+
+    @PostMapping("/add-laser")
+    public String addLaserItems(
+            @RequestParam Long projectId,
+            @RequestParam Long actId,
+            @RequestParam(required = false) List<Long> laserItemIds,
+            RedirectAttributes redirect) {
+        return selectionAction(projectId, actId, "/projects/" + projectId + "/laser-cutting", redirect,
+                () -> service.addLaserItems(actId, projectId, laserItemIds));
+    }
+
     private String actAction(Long id, RedirectAttributes redirect, Runnable action, String message) {
         try {
             action.run();
             redirect.addFlashAttribute("successMessage", message);
         } catch (RuntimeException exception) {
-            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+            redirect.addFlashAttribute("errorMessage", errorMessage(exception));
         }
         return "redirect:/transfer-acts/" + id;
+    }
+
+    private String selectionAction(
+            Long projectId,
+            Long actId,
+            String failurePath,
+            RedirectAttributes redirect,
+            Runnable action) {
+        try {
+            action.run();
+            redirect.addFlashAttribute("successMessage", "Выбранные позиции добавлены в акт");
+            return "redirect:/transfer-acts/" + actId;
+        } catch (RuntimeException exception) {
+            redirect.addFlashAttribute("errorMessage", errorMessage(exception));
+            return "redirect:" + failurePath;
+        }
     }
 
     private ResponseEntity<byte[]> download(byte[] content, MediaType type, TransferAct act, String extension) {
@@ -175,9 +282,20 @@ public class TransferActController {
 
     private void formData(TransferAct act, boolean editing, Model model) {
         model.addAttribute("editing", editing);
+        model.addAttribute("organizations", organizations.findAll());
         model.addAttribute("available",
-                act.getItems().stream().collect(java.util.stream.Collectors.toMap(line -> line.getProjectItemAllocation().getId(),
-                        line -> service.remaining(line.getProjectItemAllocation()), (left, right) -> left)));
+                act.getItems().stream().filter(line -> line.getProjectItemAllocation() != null)
+                        .collect(java.util.stream.Collectors.toMap(line -> line.getProjectItemAllocation().getId(),
+                                line -> service.remaining(line.getProjectItemAllocation()), (left, right) -> left)));
+        model.addAttribute("laserAvailable",
+                act.getItems().stream().filter(line -> line.getLaserCuttingItem() != null)
+                        .collect(java.util.stream.Collectors.toMap(line -> line.getLaserCuttingItem().getId(),
+                                line -> laserCutting.remainingForAct(line.getLaserCuttingItem(), act.getId()),
+                                (left, right) -> left)));
+        if (act.getProject() != null && act.getProject().getId() != null) {
+            model.addAttribute("laserItems", laserCutting.findItemsByProject(act.getProject().getId()).stream()
+                    .filter(item -> laserCutting.remainingForAct(item, act.getId()).signum() > 0).toList());
+        }
     }
 
     private void hydrate(TransferAct act) {
@@ -188,7 +306,19 @@ public class TransferActController {
                             allocations.findByIdAndProjectItemProjectId(line.getProjectItemAllocation().getId(), act.getProject().getId())
                                     .orElseThrow(() -> new IllegalArgumentException("Распределение не найдено")));
                 }
+                if (line.getLaserCuttingItem() != null && line.getLaserCuttingItem().getId() != null) {
+                    line.setLaserCuttingItem(laserItems
+                            .findByIdAndLaserCuttingOrderProjectId(line.getLaserCuttingItem().getId(), act.getProject().getId())
+                            .orElseThrow(() -> new IllegalArgumentException("Позиция лазерной резки не найдена")));
+                }
             }
         }
+    }
+
+    private String errorMessage(RuntimeException exception) {
+        String message = exception.getMessage();
+        return message == null || message.isBlank()
+                ? "Не удалось выполнить операцию с актом. Проверьте заполнение полей"
+                : message;
     }
 }

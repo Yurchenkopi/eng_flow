@@ -8,4 +8,6 @@ import ru.yurch.engflow.model.OrganizationRole;
 public interface OrganizationRepository extends JpaRepository<Organization, Long> {
 
     List<Organization> findDistinctByRolesContainingOrderByNameAsc(OrganizationRole role);
+
+    List<Organization> findByNameIgnoreCaseOrShortNameIgnoreCase(String name, String shortName);
 }

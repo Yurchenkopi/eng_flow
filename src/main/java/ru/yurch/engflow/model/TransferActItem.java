@@ -12,7 +12,6 @@ import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Digits;
-import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 
 @Entity
@@ -25,17 +24,19 @@ public class TransferActItem {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "transfer_act_id", nullable = false)
     private TransferAct transferAct;
-    @NotNull
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "project_item_allocation_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "project_item_allocation_id")
     private ProjectItemAllocation projectItemAllocation;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "laser_cutting_item_id")
+    private LaserCuttingItem laserCuttingItem;
     @Column(name = "destination_designation")
     private String destinationDesignation;
     @Column(name = "applies_for")
     private String appliesFor;
     @Column(name = "shop_number", length = 100)
     private String shopNumber;
-    @NotNull(message = "Укажите количество")
+    @jakarta.validation.constraints.NotNull(message = "Укажите количество")
     @DecimalMin(value = "0.0001", message = "Количество должно быть положительным")
     @Digits(integer = 15, fraction = 4)
     @Column(nullable = false, precision = 19, scale = 4)
@@ -67,6 +68,48 @@ public class TransferActItem {
 
     public void setProjectItemAllocation(ProjectItemAllocation value) {
         projectItemAllocation = value;
+    }
+
+    public LaserCuttingItem getLaserCuttingItem() {
+        return laserCuttingItem;
+    }
+
+    public void setLaserCuttingItem(LaserCuttingItem value) {
+        laserCuttingItem = value;
+    }
+
+    public boolean isLaserCuttingSource() {
+        return laserCuttingItem != null;
+    }
+
+    public String getSourceDesignation() {
+        if (laserCuttingItem != null) {
+            return laserCuttingItem.getDesignation();
+        }
+        return projectItemAllocation == null || projectItemAllocation.getProjectItem() == null
+                || projectItemAllocation.getProjectItem().getCatalogItem() == null
+                        ? null
+                        : projectItemAllocation.getProjectItem().getCatalogItem().getDesignation();
+    }
+
+    public String getSourceName() {
+        if (laserCuttingItem != null) {
+            return laserCuttingItem.getName();
+        }
+        return projectItemAllocation == null || projectItemAllocation.getProjectItem() == null
+                || projectItemAllocation.getProjectItem().getCatalogItem() == null
+                        ? "Источник не выбран"
+                        : projectItemAllocation.getProjectItem().getCatalogItem().getName();
+    }
+
+    public String getSourceUnit() {
+        if (laserCuttingItem != null) {
+            return "шт.";
+        }
+        return projectItemAllocation == null || projectItemAllocation.getProjectItem() == null
+                || projectItemAllocation.getProjectItem().getCatalogItem() == null
+                        ? ""
+                        : projectItemAllocation.getProjectItem().getCatalogItem().getUnit();
     }
 
     public String getDestinationDesignation() {

@@ -11,37 +11,46 @@ public interface TransferActRepository extends JpaRepository<TransferAct, Long> 
     @EntityGraph(
             attributePaths = {
                     "project",
+                    "manufacturerOrganization",
                     "items",
                     "items.projectItemAllocation",
                     "items.projectItemAllocation.projectItem",
                     "items.projectItemAllocation.projectItem.catalogItem",
                     "items.projectItemAllocation.projectItem.catalogItem.measurementUnit",
                     "items.projectItemAllocation.projectAssembly",
-                    "items.projectItemAllocation.projectSubsection"})
+                    "items.projectItemAllocation.projectSubsection",
+                    "items.laserCuttingItem",
+                    "items.laserCuttingItem.laserCuttingOrder"})
     List<TransferAct> findAllByOrderByYearDescNumberDesc();
 
     @EntityGraph(
             attributePaths = {
                     "project",
+                    "manufacturerOrganization",
                     "items",
                     "items.projectItemAllocation",
                     "items.projectItemAllocation.projectItem",
                     "items.projectItemAllocation.projectItem.catalogItem",
                     "items.projectItemAllocation.projectItem.catalogItem.measurementUnit",
                     "items.projectItemAllocation.projectAssembly",
-                    "items.projectItemAllocation.projectSubsection"})
+                    "items.projectItemAllocation.projectSubsection",
+                    "items.laserCuttingItem",
+                    "items.laserCuttingItem.laserCuttingOrder"})
     List<TransferAct> findByProjectIdOrderByYearDescNumberDesc(Long projectId);
 
     @Override
     @EntityGraph(
             attributePaths = {
                     "project",
+                    "manufacturerOrganization",
                     "items",
                     "items.projectItemAllocation",
                     "items.projectItemAllocation.projectItem",
                     "items.projectItemAllocation.projectItem.catalogItem",
                     "items.projectItemAllocation.projectItem.catalogItem.measurementUnit",
                     "items.projectItemAllocation.projectAssembly",
-                    "items.projectItemAllocation.projectSubsection"})
+                    "items.projectItemAllocation.projectSubsection",
+                    "items.laserCuttingItem",
+                    "items.laserCuttingItem.laserCuttingOrder"})
     Optional<TransferAct> findById(Long id);
 }

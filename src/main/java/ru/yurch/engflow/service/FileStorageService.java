@@ -1,6 +1,7 @@
 package ru.yurch.engflow.service;
 
 import java.io.IOException;
+import java.io.ByteArrayInputStream;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -43,6 +44,60 @@ public class FileStorageService {
             String logicalBaseName,
             String currentStorageKey) {
         return store(source, category, directories, logicalBaseName, currentStorageKey);
+    }
+
+    public StoredFile storeGenerated(
+            byte[] content,
+            String originalFileName,
+            String contentType,
+            String category,
+            List<String> directories,
+            String logicalBaseName) {
+        return storeGenerated(content, originalFileName, contentType, category, directories, logicalBaseName, null);
+    }
+
+    public StoredFile replaceGenerated(
+            byte[] content,
+            String originalFileName,
+            String contentType,
+            String category,
+            List<String> directories,
+            String logicalBaseName,
+            String currentStorageKey) {
+        return storeGenerated(content, originalFileName, contentType, category, directories, logicalBaseName, currentStorageKey);
+    }
+
+    private StoredFile storeGenerated(
+            byte[] content,
+            String originalFileName,
+            String contentType,
+            String category,
+            List<String> directories,
+            String logicalBaseName,
+            String currentStorageKey) {
+        if (content == null || content.length == 0) {
+            throw new IllegalArgumentException("Файл пуст");
+        }
+        String fileExtension = extension(originalFileName);
+        String displayBase = sanitizeComponent(logicalBaseName);
+        Path relativeDirectory = Path.of(sanitizeComponent(category));
+        for (String directory : directories) {
+            relativeDirectory = relativeDirectory.resolve(sanitizeComponent(directory));
+        }
+        Path directory = resolve(relativeDirectory);
+        Path temporary = null;
+        try {
+            Files.createDirectories(directory);
+            temporary = Files.createTempFile(directory, ".generated-", ".tmp");
+            try (var input = new ByteArrayInputStream(content)) {
+                Files.copy(input, temporary, StandardCopyOption.REPLACE_EXISTING);
+            }
+            Path target = moveToAvailableTarget(temporary, relativeDirectory, displayBase, fileExtension, currentStorageKey);
+            return new StoredFile(toStorageKey(target), target.getFileName().toString(), contentType);
+        } catch (IOException exception) {
+            deleteTemporary(temporary);
+            throw new IllegalStateException("Не удалось сохранить сформированный файл", exception);
+        }
     }
 
     private StoredFile store(

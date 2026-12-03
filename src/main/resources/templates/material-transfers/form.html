@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head(${editing?'Редактирование накладной':'Материалы для накладной'})}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide">
+    <a class="back-link" th:href="${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/projects/{id}/configuration(id=${materialTransfer.project.id})}">← Назад</a>
+    <header class="page-header"><div><h1 class="page-title" th:text="${editing?'Редактирование накладной':'Материалы для накладной'}"></h1><p class="page-subtitle" th:text="${materialTransfer.project.designation}"></p></div></header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <form class="content-card form-card form-card-wide form-card-full" method="post" th:object="${materialTransfer}" th:action="${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/material-transfers}">
+        <input type="hidden" th:field="*{project.id}">
+        <div class="flash-message flash-error" th:each="error:${#fields.globalErrors()}" th:text="${error}"></div>
+        <div class="form-grid">
+            <div><label class="form-label">Дата *</label><input class="form-control" type="date" th:field="*{transferDate}"></div>
+            <div><label class="form-label">Организация-получатель *</label><select class="form-select" th:field="*{recipientOrganization.id}" required><option value="">Выберите организацию</option><option th:each="organization:${organizations}" th:value="${organization.id}" th:text="${organization.shortName?:organization.name}"></option></select></div>
+            <div class="form-grid-full"><label class="form-label">Примечание</label><textarea class="form-control" th:field="*{notes}"></textarea></div>
+        </div>
+        <div class="form-section">
+            <h2>Позиции и распределение по счетам</h2>
+            <div class="content-card mt-2 material-transfer-item" th:each="item,itemStat:*{items}">
+                <input type="hidden" th:field="*{items[__${itemStat.index}__].id}">
+                <input type="hidden" th:field="*{items[__${itemStat.index}__].projectItem.id}">
+                <div class="material-transfer-item-summary">
+                    <div class="material-transfer-item-identity"><span class="material-transfer-item-number" th:text="${itemStat.count}"></span><div class="material-transfer-item-title"><strong th:text="${item.projectItem.catalogItem.designation?:'—'}"></strong><small th:text="${item.projectItem.catalogItem.name}"></small></div></div>
+                    <div class="material-transfer-quantity"><label class="form-label">Количество для передачи</label><div class="material-transfer-quantity-control"><input class="form-control transfer-quantity" type="number" th:attr="min=${item.projectItem.catalogItem.quantityStep},step=${item.projectItem.catalogItem.quantityStep},data-step=${item.projectItem.catalogItem.quantityStep}" th:field="*{items[__${itemStat.index}__].quantity}"><span class="material-transfer-unit" th:text="${item.projectItem.catalogItem.unit}"></span></div></div>
+                    <button th:if="${editing}" class="btn btn-outline-danger btn-sm" type="submit" th:attr="form=${'remove-transfer-item-'+item.id}" th:disabled="${#lists.size(materialTransfer.items)==1}" onclick="return window.confirm('Удалить строку из накладной?')">Удалить строку</button>
+                </div>
+                <div class="material-transfer-invoices"><h3>Распределение по счетам</h3><table class="table data-table"><thead><tr><th>Счет</th><th>Количество</th></tr></thead><tbody>
+                    <tr th:each="allocation,allocationStat:${item.invoiceAllocations}"><td><input type="hidden" th:field="*{items[__${itemStat.index}__].invoiceAllocations[__${allocationStat.index}__].id}"><input type="hidden" th:field="*{items[__${itemStat.index}__].invoiceAllocations[__${allocationStat.index}__].supplierInvoiceLine.id}"><span th:text="${'№'+allocation.supplierInvoiceLine.supplierInvoice.invoiceNumber+' от '+#temporals.format(allocation.supplierInvoiceLine.supplierInvoice.invoiceDate,'dd.MM.yyyy')}"></span><small class="cell-meta" th:text="${'Максимум по счету: '+invoiceAvailable[allocation.supplierInvoiceLine.id].stripTrailingZeros().toPlainString()+' '+item.projectItem.catalogItem.unit}"></small></td><td><div class="material-transfer-quantity-control"><input class="form-control form-control-sm invoice-quantity" type="number" min="0" th:attr="max=${invoiceAvailable[allocation.supplierInvoiceLine.id]},step=${item.projectItem.catalogItem.quantityStep},data-step=${item.projectItem.catalogItem.quantityStep},data-available=${invoiceAvailable[allocation.supplierInvoiceLine.id]}" th:field="*{items[__${itemStat.index}__].invoiceAllocations[__${allocationStat.index}__].quantity}"><span class="material-transfer-unit" th:text="${item.projectItem.catalogItem.unit}"></span></div></td></tr>
+                    <tr th:if="${#lists.isEmpty(item.invoiceAllocations)}"><td colspan="2">Связанные счета не найдены; все количество будет отмечено как «Счет не указан».</td></tr>
+                </tbody></table></div>
+            </div>
+            <div th:if="${editing}" class="material-transfer-add-row"><label class="form-label" for="additional-project-item">Добавить позицию комплектации</label><div class="material-transfer-add-controls"><select id="additional-project-item" class="form-select" name="projectItemId" form="material-add-item" required><option value="">Выберите позицию</option><option th:each="candidate:${availableProjectItems}" th:value="${candidate.id}" th:text="${(candidate.catalogItem.designation?:'—')+' — '+candidate.catalogItem.name}"></option></select><button class="btn btn-secondary btn-sm" type="submit" form="material-add-item" th:disabled="${#lists.isEmpty(availableProjectItems)}">+ Добавить строку</button></div><small class="cell-meta">Перед добавлением или удалением строки сохраните изменения количества выше.</small></div>
+        </div>
+        <div class="form-actions"><button class="btn btn-primary btn-sm" th:text="${editing?'Сохранить':'Создать накладную'}"></button><a class="btn btn-secondary btn-sm" th:href="@{/projects/{id}/configuration(id=${materialTransfer.project.id})}">Отмена</a></div>
+    </form>
+    <th:block th:if="${editing}">
+        <form id="material-add-item" method="post" th:action="@{/material-transfers/{id}/items(id=${materialTransfer.id})}"></form>
+        <form th:each="item:${materialTransfer.items}" th:id="${'remove-transfer-item-'+item.id}" method="post" th:action="@{/material-transfers/{id}/items/{itemId}/delete(id=${materialTransfer.id},itemId=${item.id})}"></form>
+    </th:block>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>document.querySelectorAll('.material-transfer-item').forEach(function(item){var total=item.querySelector('.transfer-quantity');if(!total){return;}total.addEventListener('change',function(){var step=Math.max(Number(total.dataset.step)||0.0001,0.0001);var remaining=Math.max(Number(total.value)||0,0);item.querySelectorAll('.invoice-quantity').forEach(function(input){var available=Math.max(Number(input.dataset.available)||0,0);var allocated=Math.min(remaining,available);var stepped=Math.floor((allocated+step/1000)/step)*step;input.value=stepped===0?'0':String(Number(stepped.toFixed(4)));remaining=Math.max(remaining-stepped,0);});});});</script>
+</body></html>

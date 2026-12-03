@@ -155,6 +155,76 @@ class CatalogAndConfigurationServiceTest {
     }
 
     @Test
+    void editingMayMergeIntoExistingItemAfterExplicitConfirmation() {
+        Project project = project("ИТ720.00.00.000");
+        ProjectItem source = projectItemService.create(project.getId(), projectItem(project, valve));
+        ProjectItem target = projectItemService.create(project.getId(), projectItem(project, tube));
+        ProjectItem values = projectItem(project, tube);
+        values.getAllocations().getFirst().setId(source.getAllocations().getFirst().getId());
+        values.getAllocations().getFirst().setQuantity(new BigDecimal("2"));
+
+        assertThatThrownBy(() -> projectItemService.update(project.getId(), source.getId(), values))
+                .isInstanceOf(ProjectItemService.MergeConfirmationRequiredException.class)
+                .hasMessageContaining("количества будут объединены");
+
+        ProjectItem merged = projectItemService.update(project.getId(), source.getId(), values, true);
+
+        assertThat(merged.getId()).isEqualTo(target.getId());
+        assertThat(merged.getRequiredQuantity()).isEqualByComparingTo("3");
+        assertThat(projectItems.existsById(source.getId())).isFalse();
+        assertThat(projectItems.findByProjectIdAndCatalogItemId(project.getId(), tube.getId())).contains(merged);
+    }
+
+    @Test
+    void editingMayReplaceDesignationWhenMeasurementUnitMatches() {
+        Project project = project("ИТ723.00.00.000");
+        ProjectItem source = projectItemService.create(project.getId(), projectItem(project, valve));
+        ProjectItem values = projectItem(project, tube);
+        values.getAllocations().getFirst().setId(source.getAllocations().getFirst().getId());
+        values.getAllocations().getFirst().setQuantity(new BigDecimal("4"));
+
+        ProjectItem updated = projectItemService.update(project.getId(), source.getId(), values);
+
+        assertThat(updated.getId()).isEqualTo(source.getId());
+        assertThat(updated.getCatalogItem().getId()).isEqualTo(tube.getId());
+        assertThat(updated.getRequiredQuantity()).isEqualByComparingTo("4");
+    }
+
+    @Test
+    void editingRejectsMergeWhenMeasurementUnitsDiffer() {
+        CatalogItem kilograms = item("KG-MERGE", "Материал", "Example");
+        kilograms.setMeasurementUnit(unit("кг"));
+        kilograms = catalogService.create(kilograms);
+        Project project = project("ИТ721.00.00.000");
+        ProjectItem source = projectItemService.create(project.getId(), projectItem(project, valve));
+        projectItemService.create(project.getId(), projectItem(project, kilograms));
+        ProjectItem values = projectItem(project, kilograms);
+        values.getAllocations().getFirst().setId(source.getAllocations().getFirst().getId());
+        CatalogItem targetCatalog = kilograms;
+
+        assertThatThrownBy(() -> projectItemService.update(project.getId(), source.getId(), values, true))
+                .hasMessageContaining("разные единицы измерения");
+        assertThat(projectItems.findByProjectIdAndCatalogItemId(project.getId(), valve.getId())).isPresent();
+        assertThat(projectItems.findByProjectIdAndCatalogItemId(project.getId(), targetCatalog.getId())).isPresent();
+    }
+
+    @Test
+    void editingRejectsNewDesignationWhenMeasurementUnitDiffers() {
+        CatalogItem kilograms = item("KG-REPLACE", "Материал", "Example");
+        kilograms.setMeasurementUnit(unit("кг"));
+        kilograms = catalogService.create(kilograms);
+        Project project = project("ИТ722.00.00.000");
+        ProjectItem source = projectItemService.create(project.getId(), projectItem(project, valve));
+        ProjectItem values = projectItem(project, kilograms);
+        values.getAllocations().getFirst().setId(source.getAllocations().getFirst().getId());
+
+        assertThatThrownBy(() -> projectItemService.update(project.getId(), source.getId(), values, true))
+                .hasMessageContaining("разные единицы измерения");
+        assertThat(projectItems.findByProjectIdAndCatalogItemId(project.getId(), valve.getId())).isPresent();
+        assertThat(projectItems.findByProjectIdAndCatalogItemId(project.getId(), kilograms.getId())).isEmpty();
+    }
+
+    @Test
     void configurationSearchReturnsUniqueItemsAndLoadsEveryAllocation() {
         Project project = project("ИТ704.00.00.000");
         ProjectAssembly chamber = assembly(project, "Вакуумная камера");

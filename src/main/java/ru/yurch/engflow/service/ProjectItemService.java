@@ -15,9 +15,12 @@ import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yurch.engflow.model.ItemSupplier;
+import ru.yurch.engflow.model.MaterialTransferItem;
+import ru.yurch.engflow.model.ProcurementLine;
 import ru.yurch.engflow.model.ProjectAssembly;
 import ru.yurch.engflow.model.ProjectItem;
 import ru.yurch.engflow.model.ProjectItemAllocation;
+import ru.yurch.engflow.repository.MaterialTransferItemRepository;
 import ru.yurch.engflow.repository.ProjectItemRepository;
 
 @Service
@@ -31,6 +34,7 @@ public class ProjectItemService {
     private final ProjectSubsectionService subsectionService;
     private final ru.yurch.engflow.repository.TransferActItemRepository transferActItems;
     private final ru.yurch.engflow.repository.ProcurementLineRepository procurementLines;
+    private final MaterialTransferItemRepository materialTransferItems;
 
     public ProjectItemService(
             ProjectItemRepository repository,
@@ -39,7 +43,8 @@ public class ProjectItemService {
             ProjectAssemblyService assemblyService,
             ProjectSubsectionService subsectionService,
             ru.yurch.engflow.repository.TransferActItemRepository transferActItems,
-            ru.yurch.engflow.repository.ProcurementLineRepository procurementLines) {
+            ru.yurch.engflow.repository.ProcurementLineRepository procurementLines,
+            MaterialTransferItemRepository materialTransferItems) {
         this.repository = repository;
         this.projectService = projectService;
         this.catalogItemService = catalogItemService;
@@ -47,6 +52,7 @@ public class ProjectItemService {
         this.subsectionService = subsectionService;
         this.transferActItems = transferActItems;
         this.procurementLines = procurementLines;
+        this.materialTransferItems = materialTransferItems;
     }
 
     public List<ProjectItem> findByProject(Long projectId) {
@@ -111,12 +117,35 @@ public class ProjectItemService {
 
     @Transactional
     public ProjectItem update(Long projectId, Long id, ProjectItem values) {
+        return update(projectId, id, values, false);
+    }
+
+    @Transactional
+    public ProjectItem update(Long projectId, Long id, ProjectItem values, boolean mergeConfirmed) {
         ProjectItem item = findByProjectAndId(projectId, id);
         resolveReferences(projectId, values);
-        findExisting(projectId, values.getCatalogItem().getId()).filter(existing -> !existing.getId().equals(id)).ifPresent(existing -> {
-            throw new DuplicateProjectItemException(existing.getId());
-        });
-        item.setCatalogItem(values.getCatalogItem());
+        if (!item.getCatalogItem().getId().equals(values.getCatalogItem().getId())) {
+            validateSameMeasurementUnit(item, values);
+        }
+        Optional<ProjectItem> duplicate = findExisting(projectId, values.getCatalogItem().getId())
+                .filter(existing -> !existing.getId().equals(id));
+        if (duplicate.isPresent()) {
+            ProjectItem target = duplicate.get();
+            validateMergeDependencies(item, target);
+            if (!mergeConfirmed) {
+                throw new MergeConfirmationRequiredException(target.getId(), target.getCatalogItem().getDesignation());
+            }
+            applyValues(item, values, false);
+            return merge(item, target);
+        }
+        applyValues(item, values, true);
+        return repository.save(item);
+    }
+
+    private void applyValues(ProjectItem item, ProjectItem values, boolean replaceCatalogItem) {
+        if (replaceCatalogItem) {
+            item.setCatalogItem(values.getCatalogItem());
+        }
         item.setNotes(values.getNotes());
         Map<Long, ProjectItemAllocation> existing = new HashMap<>();
         item.getAllocations().forEach(allocation -> existing.put(allocation.getId(), allocation));
@@ -139,7 +168,95 @@ public class ProjectItemService {
             }
         }
         item.getAllocations().removeIf(allocation -> allocation.getId() != null && !retained.contains(allocation.getId()));
-        return repository.save(item);
+    }
+
+    private void validateSameMeasurementUnit(ProjectItem source, ProjectItem target) {
+        Long sourceUnitId = source.getCatalogItem().getMeasurementUnit().getId();
+        Long targetUnitId = target.getCatalogItem().getMeasurementUnit().getId();
+        if (!Objects.equals(sourceUnitId, targetUnitId)) {
+            throw new IllegalArgumentException("Нельзя изменить обозначение: у изделий разные единицы измерения — "
+                    + source.getCatalogItem().getUnit() + " и " + target.getCatalogItem().getUnit());
+        }
+    }
+
+    private void validateMergeDependencies(ProjectItem source, ProjectItem target) {
+        Set<Long> targetProcurements = procurementLines.findByProjectItemId(target.getId()).stream()
+                .map(line -> line.getProcurement().getId()).collect(java.util.stream.Collectors.toSet());
+        Optional<ProcurementLine> collision = procurementLines.findByProjectItemId(source.getId()).stream()
+                .filter(line -> targetProcurements.contains(line.getProcurement().getId())).findFirst();
+        if (collision.isPresent()) {
+            throw new IllegalArgumentException("Нельзя объединить позиции: обе позиции уже добавлены в закупку «"
+                    + collision.get().getProcurement().getDisplayNumber() + "»");
+        }
+    }
+
+    private ProjectItem merge(ProjectItem source, ProjectItem target) {
+        Map<AllocationKey, ProjectItemAllocation> targetAllocations = new HashMap<>();
+        target.getAllocations().forEach(allocation -> targetAllocations.put(allocationKey(allocation), allocation));
+        Map<Long, ProjectItemAllocation> allocationReplacements = new HashMap<>();
+        for (ProjectItemAllocation sourceAllocation : source.getAllocations()) {
+            AllocationKey key = allocationKey(sourceAllocation);
+            ProjectItemAllocation targetAllocation = targetAllocations.get(key);
+            if (targetAllocation == null) {
+                targetAllocation = copyAllocation(sourceAllocation, target);
+                target.getAllocations().add(targetAllocation);
+                targetAllocations.put(key, targetAllocation);
+            } else {
+                targetAllocation.setQuantity(targetAllocation.getQuantity().add(sourceAllocation.getQuantity()));
+                targetAllocation.setNotes(combineNotes(targetAllocation.getNotes(), sourceAllocation.getNotes()));
+            }
+            if (sourceAllocation.getId() != null) {
+                allocationReplacements.put(sourceAllocation.getId(), targetAllocation);
+            }
+        }
+        target.setNotes(combineNotes(target.getNotes(), source.getNotes()));
+        repository.saveAndFlush(target);
+        allocationReplacements.forEach((sourceAllocationId, targetAllocation) -> {
+            var actItems = transferActItems.findByProjectItemAllocationId(sourceAllocationId);
+            actItems.forEach(actItem -> actItem.setProjectItemAllocation(targetAllocation));
+            transferActItems.saveAll(actItems);
+        });
+        List<ProcurementLine> sourceProcurementLines = procurementLines.findByProjectItemId(source.getId());
+        sourceProcurementLines.forEach(line -> line.setProjectItem(target));
+        procurementLines.saveAll(sourceProcurementLines);
+        List<MaterialTransferItem> sourceTransferItems = materialTransferItems.findByProjectItemId(source.getId());
+        sourceTransferItems.forEach(line -> line.setProjectItem(target));
+        materialTransferItems.saveAll(sourceTransferItems);
+        transferActItems.flush();
+        procurementLines.flush();
+        materialTransferItems.flush();
+        repository.delete(source);
+        repository.flush();
+        return target;
+    }
+
+    private ProjectItemAllocation copyAllocation(ProjectItemAllocation source, ProjectItem target) {
+        ProjectItemAllocation copy = new ProjectItemAllocation();
+        copy.setProjectItem(target);
+        copy.setProjectAssembly(source.getProjectAssembly());
+        copy.setProjectSubsection(source.getProjectSubsection());
+        copy.setAppliesFor(source.getAppliesFor());
+        copy.setQuantity(source.getQuantity());
+        copy.setNotes(source.getNotes());
+        return copy;
+    }
+
+    private AllocationKey allocationKey(ProjectItemAllocation allocation) {
+        Long assemblyId = allocation.getProjectAssembly() == null ? null : allocation.getProjectAssembly().getId();
+        Long subsectionId = allocation.getProjectSubsection() == null ? null : allocation.getProjectSubsection().getId();
+        return new AllocationKey(assemblyId, subsectionId, trimToNull(allocation.getAppliesFor()));
+    }
+
+    private String combineNotes(String first, String second) {
+        String normalizedFirst = trimToNull(first);
+        String normalizedSecond = trimToNull(second);
+        if (normalizedFirst == null) {
+            return normalizedSecond;
+        }
+        if (normalizedSecond == null || normalizedFirst.equals(normalizedSecond)) {
+            return normalizedFirst;
+        }
+        return normalizedFirst + System.lineSeparator() + normalizedSecond;
     }
 
     @Transactional
@@ -272,5 +389,23 @@ public class ProjectItemService {
         public Long getExistingId() {
             return existingId;
         }
+    }
+
+    public static class MergeConfirmationRequiredException extends IllegalArgumentException {
+
+        private final Long existingId;
+
+        public MergeConfirmationRequiredException(Long existingId, String designation) {
+            super("Позиция «" + Objects.toString(designation, "без обозначения")
+                    + "» уже есть в комплектации. После подтверждения количества будут объединены");
+            this.existingId = existingId;
+        }
+
+        public Long getExistingId() {
+            return existingId;
+        }
+    }
+
+    private record AllocationKey(Long assemblyId, Long subsectionId, String appliesFor) {
     }
 }

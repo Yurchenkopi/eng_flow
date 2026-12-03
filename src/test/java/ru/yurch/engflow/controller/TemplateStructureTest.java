@@ -9,9 +9,44 @@ import static org.assertj.core.api.Assertions.assertThat;
 class TemplateStructureTest {
 
     @Test
+    void materialAndLaserEditorsUseFullWidthAndSelectionLists() throws IOException {
+        assertThat(resource("templates/material-transfers/form.html"))
+                .contains("form-card-full", "material-add-item", "remove-transfer-item", "availableProjectItems",
+                        "max=${invoiceAvailable[allocation.supplierInvoiceLine.id]}", "Максимум по счету:");
+        assertThat(resource("templates/material-transfers/list.html"))
+                .contains("material-delete-selection", "data-select-all", "data-enable-selection");
+        assertThat(resource("templates/laser-cutting/form.html"))
+                .contains("form-card-full", "min=\"1\" step=\"1\"");
+        assertThat(resource("templates/laser-cutting/list.html"))
+                .contains("laser-delete-selection", "data-select-all", "data-enable-selection");
+        assertThat(resource("templates/laser-cutting/details.html"))
+                .contains("laser-act-check", "create-laser-act", "add-laser-to-act", "Создать новый акт",
+                        "Добавить в существующий акт")
+                .doesNotContain(">Создать акт</a>");
+        assertThat(resource("templates/transfer-acts/details.html"))
+                .contains("class=\"compact-add-panel act-add-panel\"", "<summary>+ Добавить позицию</summary>",
+                        "class=\"act-add-options\"", "data-step=${source.projectItem.catalogItem.quantityStep}",
+                        "configurationQuantity.step=step", "data-max=${configurationAvailable[source.id]}",
+                        "передано ", "· подраздел: ", "· входит: ", "laserQuantity.max",
+                        "/items/delete-selected", "act-item-delete-check", "Удалить строки", "finalize/cancel",
+                        "Отменить отметку о передаче", "<th>Источник</th>")
+                .doesNotContain("/items/{itemId}/delete", "Удалить позицию из акта?");
+        assertThat(resource("templates/transfer-acts/form.html"))
+                .contains("line.projectItemAllocation.projectItem.catalogItem.quantityStep");
+        assertThat(resource("templates/transfer-acts/list.html")).contains("<main class=\"app-container-wide\">");
+    }
+
+    @Test
     void catalogAndProjectItemFormsUseFullContentWidth() throws IOException {
         assertThat(resource("templates/catalog-items/form.html")).contains("form-card-full");
         assertThat(resource("templates/project-items/form.html")).contains("form-card-full");
+    }
+
+    @Test
+    void projectItemEditExplainsDesignationReplacementAndConfirmsMerge() throws IOException {
+        assertThat(resource("templates/project-items/form.html"))
+                .contains("Изменить обозначение изделия на:", "merge-warning", "window.confirm(message)")
+                .contains("existing.exists&&!editing");
     }
 
     @Test
@@ -65,17 +100,27 @@ class TemplateStructureTest {
 
         assertThat(template)
                 .contains("Редактировать счет", "invoice-notes-col", "invoice-term-col", "invoice-actions-col",
-                        "data-remaining=${remainingToInvoice[line.id]}", "· остаток ", "quantity.value=remaining")
+                        "data-remaining=${remainingToInvoice[line.id]}", "data-unit=${line.projectItem.catalogItem.unit}",
+                        "class=\"inline-unit-input\"", "id=\"invoice-line-unit\"", "unit.textContent=", "· остаток ",
+                        "quantity.value=remaining")
                 .doesNotContain("Редактировать реквизиты", "<td colspan=\"4\">");
+        assertThat(resource("templates/material-transfers/details.html"))
+                .contains(">Скачать XLSX</a>")
+                .doesNotContain("XLSX-снимок");
     }
 
     @Test
     void costFormCopiesAndRestoresSelectedConfigurationItems() throws IOException {
         assertThat(resource("templates/project-items/configuration.html"))
                 .contains("id=\"configuration-cost\"", "data-copy-selection=\".procurement-check\"",
-                        "th:checked=\"${selectedCostItemIds!=null and #lists.contains(selectedCostItemIds,item.id)}\"");
+                        "th:checked=\"${selectedCostItemIds!=null and #lists.contains(selectedCostItemIds,item.id)}\"",
+                        "add-configuration-to-act", "Добавить в акт", "configuration-workflow-actions",
+                        "configuration-workflow-buttons", "Создать накладную", "data-procurement-available",
+                        "function purchasableItems()", "data-procurement-copy");
         assertThat(resource("static/js/table-actions.js"))
                 .contains("form[data-confirm],form[data-copy-selection]")
+                .contains("const requiresSelection = Boolean(selector) || formBoxes.length > 0")
+                .contains("requiresSelection && !boxes.length")
                 .contains("form.dataset.confirm && !window.confirm(form.dataset.confirm)");
     }
 

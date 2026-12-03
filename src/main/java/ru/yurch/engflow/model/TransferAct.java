@@ -54,6 +54,9 @@ public class TransferAct {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "manufacturer_organization_id")
+    private Organization manufacturerOrganization;
     @NotBlank(message = "Укажите, кто сдал")
     @Column(name = "delivered_by", nullable = false)
     private String deliveredBy;
@@ -132,6 +135,14 @@ public class TransferAct {
 
     public void setProject(Project project) {
         this.project = project;
+    }
+
+    public Organization getManufacturerOrganization() {
+        return manufacturerOrganization;
+    }
+
+    public void setManufacturerOrganization(Organization value) {
+        manufacturerOrganization = value;
     }
 
     public String getDeliveredBy() {

@@ -1,8 +1,10 @@
 package ru.yurch.engflow.service;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +15,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yurch.engflow.model.Project;
 import ru.yurch.engflow.model.ProjectItemAllocation;
+import ru.yurch.engflow.model.LaserCuttingItem;
 import ru.yurch.engflow.model.TransferAct;
 import ru.yurch.engflow.model.TransferActItem;
 import ru.yurch.engflow.model.TransferActNumberSequence;
@@ -30,18 +33,27 @@ public class TransferActService {
     private final TransferActNumberSequenceRepository sequences;
     private final ProjectService projects;
     private final ProjectItemAllocationRepository allocations;
+    private final ru.yurch.engflow.repository.LaserCuttingItemRepository laserItems;
+    private final LaserCuttingService laserCutting;
+    private final OrganizationService organizations;
 
     public TransferActService(
             TransferActRepository acts,
             TransferActItemRepository items,
             TransferActNumberSequenceRepository sequences,
             ProjectService projects,
-            ProjectItemAllocationRepository allocations) {
+            ProjectItemAllocationRepository allocations,
+            ru.yurch.engflow.repository.LaserCuttingItemRepository laserItems,
+            LaserCuttingService laserCutting,
+            OrganizationService organizations) {
         this.acts = acts;
         this.items = items;
         this.sequences = sequences;
         this.projects = projects;
         this.allocations = allocations;
+        this.laserItems = laserItems;
+        this.laserCutting = laserCutting;
+        this.organizations = organizations;
     }
 
     public List<TransferAct> findAll() {
@@ -53,6 +65,10 @@ public class TransferActService {
         return acts.findByProjectIdOrderByYearDescNumberDesc(projectId);
     }
 
+    public List<TransferAct> findDraftsByProject(Long projectId) {
+        return findByProject(projectId).stream().filter(act -> !act.isTransferred()).toList();
+    }
+
     public TransferAct findById(Long id) {
         TransferAct act = acts.findById(id).orElseThrow(() -> new IllegalArgumentException("Акт не найден: " + id));
         calculateTotals(act);
@@ -60,12 +76,18 @@ public class TransferActService {
     }
 
     public TransferAct prepare(Long projectId, List<Long> allocationIds) {
-        if (allocationIds == null || allocationIds.isEmpty()) {
-            throw new IllegalArgumentException("Выберите хотя бы один подраздел для создания акта.");
-        }
+        return prepare(projectId, allocationIds, List.of());
+    }
+
+    public TransferAct prepare(Long projectId, List<Long> allocationIds, List<Long> laserItemIds) {
         TransferAct act = new TransferAct();
         act.setActDate(java.time.LocalDate.now());
         act.setProject(projects.findById(projectId));
+        ru.yurch.engflow.model.Organization defaultManufacturer = organizations.findDefaultTransferActManufacturer();
+        act.setManufacturerOrganization(defaultManufacturer == null ? new ru.yurch.engflow.model.Organization() : defaultManufacturer);
+        if (allocationIds == null) {
+            allocationIds = List.of();
+        }
         for (Long id : new LinkedHashSet<>(allocationIds)) {
             ProjectItemAllocation allocation = findAllocation(projectId, id);
             if (allocation.getProjectSubsection() == null) {
@@ -83,6 +105,22 @@ public class TransferActService {
             line.setAppliesFor(allocation.getAppliesFor());
             act.getItems().add(line);
         }
+        if (laserItemIds != null) {
+            for (Long id : new LinkedHashSet<>(laserItemIds)) {
+                LaserCuttingItem source = findLaserItem(projectId, id);
+                BigDecimal remaining = laserCutting.remaining(source);
+                if (remaining.signum() <= 0) {
+                    throw new IllegalArgumentException("Позиция «" + source.getName() + "» уже полностью передана");
+                }
+                TransferActItem line = new TransferActItem();
+                line.setLaserCuttingItem(source);
+                line.setQuantity(remaining);
+                act.getItems().add(line);
+            }
+        }
+        if (act.getItems().isEmpty()) {
+            throw new IllegalArgumentException("Выберите хотя бы одну позицию для создания акта");
+        }
         return act;
     }
 
@@ -91,6 +129,7 @@ public class TransferActService {
         Project project = requireProject(act, false);
         act.setId(null);
         act.setProject(project);
+        act.setManufacturerOrganization(requireManufacturer(act));
         act.setTransferred(false);
         int year = act.getActDate().getYear();
         act.setYear(year);
@@ -113,6 +152,7 @@ public class TransferActService {
         act.setDeliveredBy(input.getDeliveredBy());
         act.setReceivedBy(input.getReceivedBy());
         act.setNotes(input.getNotes());
+        act.setManufacturerOrganization(requireManufacturer(input));
         Map<Long, TransferActItem> existingById = act.getItems().stream()
                 .filter(line -> line.getId() != null)
                 .collect(Collectors.toMap(TransferActItem::getId, line -> line));
@@ -126,6 +166,7 @@ public class TransferActService {
                 retainedIds.add(line.getId());
             }
             line.setProjectItemAllocation(source.getProjectItemAllocation());
+            line.setLaserCuttingItem(source.getLaserCuttingItem());
             line.setQuantity(source.getQuantity());
             line.setDestinationDesignation(source.getDestinationDesignation());
             line.setAppliesFor(source.getAppliesFor());
@@ -147,6 +188,15 @@ public class TransferActService {
         }
         attachAndValidate(act, act.getProject());
         act.setTransferred(true);
+    }
+
+    @Transactional
+    public void reopen(Long id) {
+        TransferAct act = findById(id);
+        if (!act.isTransferred()) {
+            throw new IllegalStateException("Акт уже находится в черновиках");
+        }
+        act.setTransferred(false);
     }
 
     @Transactional
@@ -178,6 +228,86 @@ public class TransferActService {
         }
     }
 
+    @Transactional
+    public void removeItems(Long actId, List<Long> itemIds) {
+        TransferAct act = findById(actId);
+        requireDraft(act);
+        if (itemIds == null || itemIds.isEmpty()) {
+            throw new IllegalArgumentException("Выберите позиции акта для удаления");
+        }
+        Set<Long> selected = new LinkedHashSet<>(itemIds);
+        Set<Long> existing = act.getItems().stream().map(TransferActItem::getId).collect(Collectors.toSet());
+        if (!existing.containsAll(selected)) {
+            throw new IllegalArgumentException("Одна из выбранных позиций не принадлежит акту");
+        }
+        act.getItems().removeIf(line -> selected.contains(line.getId()));
+    }
+
+    @Transactional
+    public void addLaserItem(Long actId, Long laserItemId, BigDecimal quantity) {
+        TransferAct act = findById(actId);
+        requireDraft(act);
+        LaserCuttingItem source = findLaserItem(act.getProject().getId(), laserItemId);
+        mergeLaserItem(act, source, quantity);
+        attachAndValidate(act, act.getProject());
+        acts.saveAndFlush(act);
+    }
+
+    @Transactional
+    public void addConfigurationItem(Long actId, Long allocationId, BigDecimal quantity) {
+        TransferAct act = findById(actId);
+        requireDraft(act);
+        ProjectItemAllocation source = findAllocation(act.getProject().getId(), allocationId);
+        mergeConfigurationItem(act, source, quantity);
+        attachAndValidate(act, act.getProject());
+        acts.saveAndFlush(act);
+    }
+
+    @Transactional
+    public void addConfigurationItems(Long actId, Long projectId, List<Long> allocationIds) {
+        TransferAct act = requireDraftForProject(actId, projectId);
+        if (allocationIds == null || allocationIds.isEmpty()) {
+            throw new IllegalArgumentException("Выберите позиции комплектации");
+        }
+        for (Long allocationId : new LinkedHashSet<>(allocationIds)) {
+            ProjectItemAllocation source = findAllocation(projectId, allocationId);
+            BigDecimal current = act.getItems().stream()
+                    .filter(line -> line.getProjectItemAllocation() != null)
+                    .filter(line -> Objects.equals(line.getProjectItemAllocation().getId(), source.getId()))
+                    .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal quantity = remaining(source).subtract(current).max(BigDecimal.ZERO);
+            if (quantity.signum() <= 0) {
+                throw new IllegalArgumentException("Позиция «" + source.getProjectItem().getCatalogItem().getName()
+                        + "» уже полностью включена в акт");
+            }
+            mergeConfigurationItem(act, source, quantity);
+        }
+        attachAndValidate(act, act.getProject());
+        acts.saveAndFlush(act);
+    }
+
+    @Transactional
+    public void addLaserItems(Long actId, Long projectId, List<Long> laserItemIds) {
+        TransferAct act = requireDraftForProject(actId, projectId);
+        if (laserItemIds == null || laserItemIds.isEmpty()) {
+            throw new IllegalArgumentException("Выберите позиции лазерной резки");
+        }
+        for (Long laserItemId : new LinkedHashSet<>(laserItemIds)) {
+            LaserCuttingItem source = findLaserItem(projectId, laserItemId);
+            BigDecimal current = act.getItems().stream()
+                    .filter(line -> line.getLaserCuttingItem() != null)
+                    .filter(line -> Objects.equals(line.getLaserCuttingItem().getId(), source.getId()))
+                    .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal quantity = laserCutting.remainingForAct(source, actId).subtract(current).max(BigDecimal.ZERO);
+            if (quantity.signum() <= 0) {
+                throw new IllegalArgumentException("Позиция «" + source.getName() + "» уже полностью включена в акт");
+            }
+            mergeLaserItem(act, source, quantity);
+        }
+        attachAndValidate(act, act.getProject());
+        acts.saveAndFlush(act);
+    }
+
     public BigDecimal transferred(Long allocationId) {
         BigDecimal value = items.transferred(allocationId);
         return value == null ? BigDecimal.ZERO : value;
@@ -189,6 +319,24 @@ public class TransferActService {
 
     public BigDecimal remaining(ProjectItemAllocation allocation) {
         return allocation.getQuantity().subtract(transferred(allocation.getId())).max(BigDecimal.ZERO);
+    }
+
+    public BigDecimal remainingForAct(ProjectItemAllocation allocation, Long actId) {
+        TransferAct act = findById(actId);
+        BigDecimal current = act.getItems().stream()
+                .filter(line -> line.getProjectItemAllocation() != null)
+                .filter(line -> Objects.equals(line.getProjectItemAllocation().getId(), allocation.getId()))
+                .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return remaining(allocation).subtract(current).max(BigDecimal.ZERO);
+    }
+
+    public BigDecimal remainingLaserForAct(LaserCuttingItem source, Long actId) {
+        TransferAct act = findById(actId);
+        BigDecimal current = act.getItems().stream()
+                .filter(line -> line.getLaserCuttingItem() != null)
+                .filter(line -> Objects.equals(line.getLaserCuttingItem().getId(), source.getId()))
+                .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return laserCutting.remainingForAct(source, actId).subtract(current).max(BigDecimal.ZERO);
     }
 
     private Project requireProject(TransferAct act, boolean allowEmpty) {
@@ -204,22 +352,38 @@ public class TransferActService {
 
     private void attachAndValidate(TransferAct act, Project project) {
         Map<Long, BigDecimal> requested = new HashMap<>();
+        Map<Long, BigDecimal> requestedLaser = new HashMap<>();
+        act.getItems().forEach(line -> line.setTransferAct(act));
         for (TransferActItem line : act.getItems()) {
-            if (line.getProjectItemAllocation() == null || line.getProjectItemAllocation().getId() == null) {
-                throw new IllegalArgumentException("Не выбран раздел акта");
+            boolean configuration = line.getProjectItemAllocation() != null
+                    && line.getProjectItemAllocation().getId() != null;
+            boolean laser = line.getLaserCuttingItem() != null && line.getLaserCuttingItem().getId() != null;
+            if (configuration == laser) {
+                throw new IllegalArgumentException("Для строки акта должен быть выбран ровно один источник");
             }
             if (line.getQuantity() == null || line.getQuantity().signum() <= 0) {
                 throw new IllegalArgumentException("Количество должно быть положительным");
             }
+            line.setTransferAct(act);
+            if (laser) {
+                LaserCuttingItem source = findLaserItem(project.getId(), line.getLaserCuttingItem().getId());
+                if (line.getQuantity().remainder(BigDecimal.ONE).signum() != 0) {
+                    throw new IllegalArgumentException("Количество лазерной резки должно быть целым числом штук");
+                }
+                line.setLaserCuttingItem(source);
+                line.setProjectItemAllocation(null);
+                requestedLaser.merge(source.getId(), line.getQuantity(), BigDecimal::add);
+                continue;
+            }
             ProjectItemAllocation allocation = findAllocation(project.getId(), line.getProjectItemAllocation().getId());
-            if (allocation.getProjectSubsection() == null) {
+            if (allocation.getProjectSubsection() == null && line.getId() == null) {
                 throw new IllegalArgumentException("Для передачи в цех необходимо указать подраздел");
             }
             if (line.getQuantity().remainder(allocation.getProjectItem().getCatalogItem().getQuantityStep()).signum() != 0) {
                 throw new IllegalArgumentException("Количество должно соответствовать шагу единицы измерения");
             }
             line.setProjectItemAllocation(allocation);
-            line.setTransferAct(act);
+            line.setLaserCuttingItem(null);
             requested.merge(allocation.getId(), line.getQuantity(), BigDecimal::add);
         }
         requested.forEach((id, quantity) -> {
@@ -230,11 +394,71 @@ public class TransferActService {
                         + "» превышает остаток " + available.stripTrailingZeros().toPlainString());
             }
         });
+        requestedLaser.forEach((id, quantity) -> {
+            LaserCuttingItem source = findLaserItem(project.getId(), id);
+            BigDecimal available = laserCutting.remainingForAct(source, act.getId());
+            if (quantity.compareTo(available) > 0) {
+                throw new IllegalArgumentException("Передаваемое количество для «" + source.getName()
+                        + "» превышает остаток " + available.stripTrailingZeros().toPlainString());
+            }
+        });
     }
 
     private ProjectItemAllocation findAllocation(Long projectId, Long id) {
         return allocations.findByIdAndProjectItemProjectId(id, projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Распределение проекта не найдено: " + id));
+    }
+
+    private void mergeConfigurationItem(TransferAct act, ProjectItemAllocation source, BigDecimal quantity) {
+        List<TransferActItem> matching = act.getItems().stream()
+                .filter(line -> line.getProjectItemAllocation() != null)
+                .filter(line -> Objects.equals(line.getProjectItemAllocation().getId(), source.getId()))
+                .toList();
+        TransferActItem target = matching.isEmpty() ? new TransferActItem() : matching.getFirst();
+        BigDecimal total = matching.stream().map(TransferActItem::getQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).add(quantity);
+        if (matching.isEmpty()) {
+            target.setTransferAct(act);
+            target.setProjectItemAllocation(source);
+            target.setDestinationDesignation(source.getProjectSubsection() == null
+                    ? null
+                    : source.getProjectSubsection().getDesignation());
+            target.setAppliesFor(source.getAppliesFor());
+            act.getItems().add(target);
+        } else if (matching.size() > 1) {
+            act.getItems().removeAll(matching.subList(1, matching.size()));
+        }
+        target.setQuantity(total);
+    }
+
+    private void mergeLaserItem(TransferAct act, LaserCuttingItem source, BigDecimal quantity) {
+        List<TransferActItem> matching = act.getItems().stream()
+                .filter(line -> line.getLaserCuttingItem() != null)
+                .filter(line -> Objects.equals(line.getLaserCuttingItem().getId(), source.getId()))
+                .toList();
+        TransferActItem target = matching.isEmpty() ? new TransferActItem() : matching.getFirst();
+        BigDecimal total = matching.stream().map(TransferActItem::getQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add).add(quantity);
+        if (matching.isEmpty()) {
+            target.setTransferAct(act);
+            target.setLaserCuttingItem(source);
+            act.getItems().add(target);
+        } else if (matching.size() > 1) {
+            act.getItems().removeAll(matching.subList(1, matching.size()));
+        }
+        target.setQuantity(total);
+    }
+
+    private LaserCuttingItem findLaserItem(Long projectId, Long id) {
+        return laserItems.findByIdAndLaserCuttingOrderProjectId(id, projectId)
+                .orElseThrow(() -> new IllegalArgumentException("Позиция лазерной резки текущего проекта не найдена"));
+    }
+
+    private ru.yurch.engflow.model.Organization requireManufacturer(TransferAct act) {
+        if (act.getManufacturerOrganization() == null || act.getManufacturerOrganization().getId() == null) {
+            throw new IllegalArgumentException("Выберите изготовителя");
+        }
+        return organizations.findById(act.getManufacturerOrganization().getId());
     }
 
     private TransferActItem existingLine(
@@ -257,6 +481,13 @@ public class TransferActService {
                     .findFirst()
                     .orElseGet(TransferActItem::new);
         }
+        if (source.getLaserCuttingItem() != null && source.getLaserCuttingItem().getId() != null) {
+            Long laserId = source.getLaserCuttingItem().getId();
+            return current.stream()
+                    .filter(line -> line.getId() != null && !retainedIds.contains(line.getId()))
+                    .filter(line -> line.getLaserCuttingItem() != null && line.getLaserCuttingItem().getId().equals(laserId))
+                    .findFirst().orElseGet(TransferActItem::new);
+        }
         return new TransferActItem();
     }
 
@@ -264,6 +495,15 @@ public class TransferActService {
         if (act.isTransferred()) {
             throw new IllegalStateException("Переданный акт нельзя изменить или удалить");
         }
+    }
+
+    private TransferAct requireDraftForProject(Long actId, Long projectId) {
+        TransferAct act = findById(actId);
+        requireDraft(act);
+        if (!act.getProject().getId().equals(projectId)) {
+            throw new IllegalArgumentException("Акт не принадлежит текущему проекту");
+        }
+        return act;
     }
 
     private int nextNumber(int year) {
@@ -280,10 +520,20 @@ public class TransferActService {
     }
 
     private void calculateTotals(TransferAct act) {
-        Map<Long, BigDecimal> totals = act.getItems().stream()
-                .collect(Collectors.groupingBy(line -> line.getProjectItemAllocation().getProjectItem().getCatalogItem().getId(),
+        act.getItems().sort(Comparator.comparing(this::designationKey, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(line -> text(line.getAppliesFor()), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(line -> line.getId() == null ? Long.MAX_VALUE : line.getId()));
+        Map<String, BigDecimal> totals = act.getItems().stream()
+                .collect(Collectors.groupingBy(this::designationKey, LinkedHashMap::new,
                         Collectors.reducing(BigDecimal.ZERO, TransferActItem::getQuantity, BigDecimal::add)));
-        act.getItems().forEach(line -> line
-                .setTotalSameCatalogItem(totals.get(line.getProjectItemAllocation().getProjectItem().getCatalogItem().getId())));
+        act.getItems().forEach(line -> line.setTotalSameCatalogItem(totals.get(designationKey(line))));
+    }
+
+    private String designationKey(TransferActItem line) {
+        return text(line.getSourceDesignation()).trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private String text(String value) {
+        return value == null ? "" : value;
     }
 }

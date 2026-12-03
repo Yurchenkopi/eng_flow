@@ -38,6 +38,8 @@ public interface ProcurementLineRepository extends JpaRepository<ProcurementLine
 
     boolean existsByProjectItemId(Long projectItemId);
 
+    List<ProcurementLine> findByProjectItemId(Long projectItemId);
+
     long countByProcurementId(Long procurementId);
 
     void deleteByProcurementId(Long procurementId);

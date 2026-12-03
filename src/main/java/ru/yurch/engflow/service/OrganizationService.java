@@ -29,6 +29,12 @@ public class OrganizationService {
         return organizationRepository.findDistinctByRolesContainingOrderByNameAsc(OrganizationRole.SUPPLIER);
     }
 
+    public Organization findDefaultTransferActManufacturer() {
+        String name = "ООО «Вакуумная керамика»";
+        List<Organization> matches = organizationRepository.findByNameIgnoreCaseOrShortNameIgnoreCase(name, name);
+        return matches.size() == 1 ? matches.get(0) : null;
+    }
+
     public Organization findById(Long id) {
         return organizationRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Организация не найдена: " + id));

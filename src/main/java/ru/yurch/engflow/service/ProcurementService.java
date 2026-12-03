@@ -20,6 +20,7 @@ import ru.yurch.engflow.model.ProjectItem;
 import ru.yurch.engflow.model.SupplierInvoice;
 import ru.yurch.engflow.repository.ProcurementLineRepository;
 import ru.yurch.engflow.repository.ProcurementRepository;
+import ru.yurch.engflow.repository.MaterialTransferInvoiceAllocationRepository;
 import ru.yurch.engflow.repository.ProjectRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceRepository;
@@ -36,6 +37,7 @@ public class ProcurementService {
     private final SupplierInvoiceLineRepository invoiceLines;
     private final SupplierDeliveryRepository deliveries;
     private final SupplierDeliveryLineRepository deliveryLines;
+    private final MaterialTransferInvoiceAllocationRepository materialTransferAllocations;
     private final ProjectService projects;
     private final ProjectItemService projectItems;
     private final OrganizationService organizations;
@@ -48,6 +50,7 @@ public class ProcurementService {
             SupplierInvoiceLineRepository invoiceLines,
             SupplierDeliveryRepository deliveries,
             SupplierDeliveryLineRepository deliveryLines,
+            MaterialTransferInvoiceAllocationRepository materialTransferAllocations,
             ProjectService projects,
             ProjectItemService projectItems,
             OrganizationService organizations,
@@ -58,6 +61,7 @@ public class ProcurementService {
         this.invoiceLines = invoiceLines;
         this.deliveries = deliveries;
         this.deliveryLines = deliveryLines;
+        this.materialTransferAllocations = materialTransferAllocations;
         this.projects = projects;
         this.projectItems = projectItems;
         this.organizations = organizations;
@@ -132,6 +136,13 @@ public class ProcurementService {
         for (Long itemId : new LinkedHashSet<>(projectItemIds)) {
             selected.add(projectItems.findByProjectAndId(projectId, itemId));
         }
+        List<String> fullyPlanned = selected.stream()
+                .filter(item -> item.getRequiredQuantity().subtract(lines.requestedByProjectItem(item.getId())).signum() <= 0)
+                .map(item -> item.getCatalogItem().getName()).toList();
+        if (!fullyPlanned.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Позиции уже полностью добавлены в предыдущие закупки: " + String.join(", ", fullyPlanned));
+        }
         List<String> unlisted = selected.stream()
                 .filter(item -> item.getCatalogItem().getItemSuppliers().stream()
                         .noneMatch(relation -> relation.getSupplier().getId().equals(supplierId)))
@@ -168,6 +179,13 @@ public class ProcurementService {
         List<ProjectItem> selected = new ArrayList<>();
         for (Long itemId : new LinkedHashSet<>(projectItemIds)) {
             selected.add(projectItems.findByProjectAndId(projectId, itemId));
+        }
+        List<String> fullyPlanned = selected.stream()
+                .filter(item -> item.getRequiredQuantity().subtract(lines.requestedByProjectItem(item.getId())).signum() <= 0)
+                .map(item -> item.getCatalogItem().getName()).toList();
+        if (!fullyPlanned.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Позиции уже полностью добавлены в предыдущие закупки: " + String.join(", ", fullyPlanned));
         }
         List<String> unlisted = selected.stream()
                 .filter(item -> item.getCatalogItem().getItemSuppliers().stream()
@@ -340,6 +358,12 @@ public class ProcurementService {
     @Transactional
     public void delete(Long projectId, Long id) {
         Procurement procurement = find(projectId, id);
+        if (invoiceLines.findByProcurementId(id).stream()
+                .anyMatch(line -> materialTransferAllocations.existsBySupplierInvoiceLineId(line.getId()))) {
+            throw new IllegalStateException(
+                    "Закупку нельзя удалить: позиции ее счетов используются в накладной. "
+                            + "Сначала измените распределение по счетам в накладной");
+        }
         deliveryLines.deleteByDeliveryProcurementId(id);
         deliveryLines.flush();
         deliveries.deleteByProcurementId(id);

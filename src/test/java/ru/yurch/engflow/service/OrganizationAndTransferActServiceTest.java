@@ -11,6 +11,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yurch.engflow.model.CatalogItem;
 import ru.yurch.engflow.model.Contact;
+import ru.yurch.engflow.model.LaserCuttingItem;
+import ru.yurch.engflow.model.LaserCuttingOrder;
 import ru.yurch.engflow.model.Organization;
 import ru.yurch.engflow.model.OrganizationRole;
 import ru.yurch.engflow.model.Project;
@@ -24,6 +26,7 @@ import ru.yurch.engflow.repository.CatalogItemRepository;
 import ru.yurch.engflow.repository.MeasurementUnitRepository;
 import ru.yurch.engflow.repository.ProjectAssemblyRepository;
 import ru.yurch.engflow.repository.ProjectItemRepository;
+import ru.yurch.engflow.repository.ProjectItemAllocationRepository;
 import ru.yurch.engflow.repository.ProjectRepository;
 import ru.yurch.engflow.repository.ProjectSubsectionRepository;
 import ru.yurch.engflow.repository.TransferActItemRepository;
@@ -50,6 +53,8 @@ class OrganizationAndTransferActServiceTest {
     @Autowired
     ProjectItemRepository projectItems;
     @Autowired
+    ProjectItemAllocationRepository itemAllocations;
+    @Autowired
     ProjectItemService projectItemService;
     @Autowired
     ProjectAssemblyRepository assemblies;
@@ -59,6 +64,10 @@ class OrganizationAndTransferActServiceTest {
     MeasurementUnitRepository units;
     @Autowired
     TransferActService acts;
+    @Autowired
+    LaserCuttingService laserCutting;
+    @Autowired
+    TransferActExportService actExports;
 
     @Test
     void storesRolesContactsAndFiltersCustomers() {
@@ -135,6 +144,12 @@ class OrganizationAndTransferActServiceTest {
         acts.finalizeAct(saved.getId());
         assertThatThrownBy(() -> acts.update(saved.getId(), saved)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> acts.removeItem(saved.getId(), lineId)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> acts.removeItems(saved.getId(), List.of(lineId))).isInstanceOf(IllegalStateException.class);
+        acts.reopen(saved.getId());
+        assertThat(acts.findById(saved.getId()).isTransferred()).isFalse();
+        assertThat(acts.transferred(allocation(item).getId())).isZero();
+        acts.removeItems(saved.getId(), List.of(lineId));
+        assertThat(acts.findById(saved.getId()).getItems()).isEmpty();
     }
 
     @Test
@@ -222,6 +237,7 @@ class OrganizationAndTransferActServiceTest {
         assertThat(prepared.getItems().getFirst().getAppliesFor()).isEqualTo("ИТ809.03.01.001_Труба");
         prepared.setDeliveredBy("Сотрудник 1");
         prepared.setReceivedBy("Сотрудник 2");
+        prepared.setManufacturerOrganization(organizations.create(organization("Изготовитель", Set.of())));
         TransferAct saved = acts.create(prepared);
         subsection.setDesignation("ИЗМЕНЕНО");
         subsections.saveAndFlush(subsection);
@@ -235,6 +251,138 @@ class OrganizationAndTransferActServiceTest {
         projectItems.saveAndFlush(item);
         assertThatThrownBy(() -> acts.prepare(item.getProject().getId(), List.of(allocation(item).getId())))
                 .hasMessageContaining("подраздел");
+    }
+
+    @Test
+    void laserItemsUseFinalizedActBalanceAndSupportMixedExport() {
+        ProjectItem configurationItem = projectItem("LASER-MIX", "Крепеж", BigDecimal.ONE);
+        Organization manufacturer = organizations.create(organization("РИМАКС", Set.of()));
+        LaserCuttingOrder order = new LaserCuttingOrder();
+        order.setProject(configurationItem.getProject());
+        order.setManufacturerOrganization(manufacturer);
+        LaserCuttingItem laserItem = new LaserCuttingItem();
+        laserItem.setDesignation("LASER-MIX.01");
+        laserItem.setName("Кронштейн");
+        laserItem.setQuantity(new BigDecimal("20"));
+        order.getItems().add(laserItem);
+        order = laserCutting.create(order);
+        laserItem = order.getItems().getFirst();
+
+        TransferAct mixed = acts.prepare(configurationItem.getProject().getId(),
+                List.of(allocation(configurationItem).getId()), List.of(laserItem.getId()));
+        mixed.setManufacturerOrganization(manufacturer);
+        mixed.setDeliveredBy("Сотрудник 1");
+        mixed.setReceivedBy("Сотрудник 2");
+        mixed.getItems().stream().filter(TransferActItem::isLaserCuttingSource).findFirst().orElseThrow()
+                .setQuantity(new BigDecimal("12"));
+        mixed = acts.create(mixed);
+        assertThat(laserCutting.remaining(laserItem)).isEqualByComparingTo("20");
+        assertThat(actExports.docx(acts.findById(mixed.getId()))).isNotEmpty();
+        assertThat(actExports.pdf(acts.findById(mixed.getId()))).isNotEmpty();
+        acts.finalizeAct(mixed.getId());
+        assertThat(laserCutting.remaining(laserItem)).isEqualByComparingTo("8");
+
+        TransferAct next = acts.prepare(configurationItem.getProject().getId(), List.of(), List.of(laserItem.getId()));
+        assertThat(next.getItems()).singleElement().satisfies(line -> assertThat(line.getQuantity()).isEqualByComparingTo("8"));
+        next.setManufacturerOrganization(manufacturer);
+        next.setDeliveredBy("Сотрудник 1");
+        next.setReceivedBy("Сотрудник 2");
+        next.getItems().getFirst().setQuantity(new BigDecimal("9"));
+        assertThatThrownBy(() -> acts.create(next)).hasMessageContaining("превышает остаток");
+
+        Project other = new Project();
+        other.setDesignation("LASER-OTHER");
+        other.setName("Другой проект");
+        other = projects.save(other);
+        Long foreignProjectId = other.getId();
+        Long laserItemId = laserItem.getId();
+        assertThatThrownBy(() -> acts.prepare(foreignProjectId, List.of(), List.of(laserItemId)))
+                .hasMessageContaining("текущего проекта");
+    }
+
+    @Test
+    void laserOrderRequiresWholePiecesAndCannotDeleteOrderReferencedByAct() {
+        ProjectItem configurationItem = projectItem("LASER-DELETE", "Крепеж", BigDecimal.ONE);
+        Organization manufacturer = organizations.create(organization("Лазерный изготовитель", Set.of()));
+        LaserCuttingOrder order = new LaserCuttingOrder();
+        order.setProject(configurationItem.getProject());
+        order.setManufacturerOrganization(manufacturer);
+        LaserCuttingItem item = new LaserCuttingItem();
+        item.setDesignation("LASER-DELETE.01");
+        item.setName("Кронштейн");
+        item.setQuantity(new BigDecimal("1.5"));
+        order.getItems().add(item);
+        LaserCuttingOrder invalid = order;
+        assertThatThrownBy(() -> laserCutting.create(invalid)).hasMessageContaining("целым числом");
+        item.setQuantity(new BigDecimal("3"));
+        order = laserCutting.create(order);
+        LaserCuttingOrder saved = order;
+        assertThatThrownBy(() -> laserCutting.deleteSelected(saved.getProject().getId(), List.of()))
+                .hasMessageContaining("Выберите");
+
+        TransferAct draft = acts.prepare(order.getProject().getId(), List.of(), List.of(item.getId()));
+        draft.setManufacturerOrganization(manufacturer);
+        draft.setDeliveredBy("Сотрудник 1");
+        draft.setReceivedBy("Сотрудник 2");
+        draft = acts.create(draft);
+        assertThatThrownBy(() -> laserCutting.deleteSelected(saved.getProject().getId(), List.of(saved.getId())))
+                .hasMessageContaining("включены в акт");
+        acts.delete(draft.getId());
+        actItems.flush();
+        laserCutting.deleteSelected(saved.getProject().getId(), List.of(saved.getId()));
+        assertThat(laserCutting.findByProject(saved.getProject().getId())).isEmpty();
+    }
+
+    @Test
+    void canAppendConfigurationAndLaserRowsToExistingDraftAct() {
+        ProjectItem configurationItem = projectItem("ACT-APPEND", "Крепеж", new BigDecimal("10"));
+        Organization manufacturer = organizations.create(organization("Изготовитель дополнений", Set.of()));
+        TransferAct draft = act(configurationItem, LocalDate.of(2096, 4, 1), BigDecimal.ONE);
+        draft.setManufacturerOrganization(manufacturer);
+        draft = acts.create(draft);
+        Long draftId = draft.getId();
+
+        acts.addConfigurationItem(draftId, allocation(configurationItem).getId(), new BigDecimal("2"));
+        ProjectItemAllocation legacyAllocation = allocation(configurationItem);
+        legacyAllocation.setProjectSubsection(null);
+        itemAllocations.saveAndFlush(legacyAllocation);
+
+        LaserCuttingOrder order = new LaserCuttingOrder();
+        order.setProject(configurationItem.getProject());
+        order.setManufacturerOrganization(manufacturer);
+        LaserCuttingItem laserItem = new LaserCuttingItem();
+        laserItem.setDesignation("ACT-APPEND-LASER");
+        laserItem.setName("Пластина");
+        laserItem.setQuantity(new BigDecimal("4"));
+        order.getItems().add(laserItem);
+        order = laserCutting.create(order);
+        acts.addLaserItems(draftId, configurationItem.getProject().getId(),
+                List.of(order.getItems().getFirst().getId()));
+        actItems.flush();
+
+        TransferAct loaded = acts.findById(draftId);
+        assertThat(loaded.getItems()).hasSize(2);
+        assertThat(loaded.getItems()).allSatisfy(line -> assertThat(line.getTransferAct().getId()).isEqualTo(draftId));
+        assertThat(loaded.getItems().stream().filter(line -> !line.isLaserCuttingSource()))
+                .singleElement().satisfies(line -> assertThat(line.getQuantity()).isEqualByComparingTo("3"));
+        assertThat(loaded.getItems().stream().filter(TransferActItem::isLaserCuttingSource))
+                .singleElement().satisfies(line -> assertThat(line.getQuantity()).isEqualByComparingTo("4"));
+        assertThat(acts.remainingLaserForAct(order.getItems().getFirst(), draftId)).isZero();
+    }
+
+    @Test
+    void transferActManufacturerIsPersistedAndDefaultIsOptional() {
+        ProjectItem item = projectItem("ACT-ORG", "Деталь", BigDecimal.ONE);
+        Organization manufacturer = organizations.create(organization("Изготовитель акта", Set.of()));
+        TransferAct act = act(item, LocalDate.of(2098, 5, 1), BigDecimal.ONE);
+        act.setManufacturerOrganization(manufacturer);
+        TransferAct saved = acts.create(act);
+        assertThat(acts.findById(saved.getId()).getManufacturerOrganization().getId()).isEqualTo(manufacturer.getId());
+        assertThat(organizations.findDefaultTransferActManufacturer()).isNull();
+
+        Organization defaultManufacturer = organizations.create(organization("ООО «Вакуумная керамика»", Set.of()));
+        TransferAct prepared = acts.prepare(item.getProject().getId(), List.of(allocation(item).getId()));
+        assertThat(prepared.getManufacturerOrganization().getId()).isEqualTo(defaultManufacturer.getId());
     }
 
     private Organization organization(String name, Set<OrganizationRole> roles) {
@@ -305,6 +453,7 @@ class OrganizationAndTransferActServiceTest {
         act.setActDate(date);
         act.setDeliveredBy("Сотрудник 1");
         act.setReceivedBy("Сотрудник 2");
+        act.setManufacturerOrganization(organizations.create(organization("Изготовитель", Set.of())));
         return act;
     }
 

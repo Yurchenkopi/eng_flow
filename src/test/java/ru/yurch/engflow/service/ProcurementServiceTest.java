@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
+import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.io.TempDir;
 import ru.yurch.engflow.repository.SupplierInvoiceRepository;
 import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
@@ -83,6 +84,8 @@ class ProcurementServiceTest {
     ProjectItemRepository projectItems;
     @Autowired
     ItemSupplierRepository itemSuppliers;
+    @Autowired
+    EntityManager entityManager;
 
     @Test
     void projectSupportsMultipleProcurementsAndItemCanUseTwoSuppliers() {
@@ -371,6 +374,12 @@ class ProcurementServiceTest {
         Procurement second = procurements.createFromConfiguration(project.getId(), secondSupplier.getId(), Set.of(item.getId()), false);
         ProcurementLine secondLine = procurements.lines(second.getId()).getFirst();
         assertThat(secondLine.getRequestedQuantity()).isEqualByComparingTo("6");
+        assertThatThrownBy(() -> procurements.selectedForConfiguration(
+                project.getId(), firstSupplier.getId(), Set.of(item.getId()), false))
+                .hasMessageContaining("полностью добавлены в предыдущие закупки");
+        assertThatThrownBy(() -> procurements.createFromConfiguration(
+                project.getId(), firstSupplier.getId(), Set.of(item.getId()), false))
+                .hasMessageContaining("полностью добавлены в предыдущие закупки");
         assertThat(procurements.maxAllowed(secondLine)).isEqualByComparingTo("6");
         assertThatThrownBy(() -> procurements.updateLineQuantity(project.getId(), second.getId(), secondLine.getId(), new BigDecimal("7")))
                 .hasMessageContaining("допустимый остаток");
@@ -536,6 +545,24 @@ class ProcurementServiceTest {
                 .extracting(SupplierInvoice::getId).contains(invoice.getId());
         assertThat(invoices.search("", supplier.getId(), secondProject.getId(), "date", "desc"))
                 .extracting(SupplierInvoice::getId).containsExactly(invoice.getId());
+    }
+
+    @Test
+    void globalInvoiceProjectGroupsRemainReadableAfterPersistenceContextCloses() {
+        Project project = project("GLOBAL-INVOICE-DETACHED");
+        Procurement procurement = procurement(project, supplier("Поставщик глобального счета"));
+        ProcurementLine procurementLine = addLine(procurement, item(project, "Позиция глобального счета", "2"), "2");
+        SupplierInvoice invoice = invoice(project, procurement, "GLOBAL-DETACHED-100");
+        addInvoiceLine(project, procurement, invoice, procurementLine, "2");
+
+        List<InvoiceProjectGroup> groups = invoices.projectGroups(invoice.getId());
+        entityManager.clear();
+
+        assertThat(groups).hasSize(1);
+        assertThat(groups.getFirst().project().getId()).isEqualTo(project.getId());
+        assertThat(groups.getFirst().project().getDesignation()).isEqualTo("GLOBAL-INVOICE-DETACHED");
+        assertThat(groups.getFirst().lines().getFirst().getProcurementLine().getProjectItem().getCatalogItem().getName())
+                .isEqualTo("Позиция глобального счета");
     }
 
     @Test

@@ -16,6 +16,8 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
             attributePaths = {
                     "supplierInvoice",
                     "procurementLine",
+                    "procurementLine.procurement",
+                    "procurementLine.procurement.project",
                     "procurementLine.projectItem",
                     "procurementLine.projectItem.catalogItem",
                     "procurementLine.projectItem.catalogItem.measurementUnit"})
@@ -116,6 +118,7 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
                     "procurementLine.projectItem.catalogItem.measurementUnit"})
     @Query("select line from SupplierInvoiceLine line where line.procurementLine.procurement.project.id=:projectId "
             + "and line.procurementLine.projectItem.id in :projectItemIds order by line.procurementLine.projectItem.id, "
+            + "case when line.supplierInvoice.invoiceDate is null then 1 else 0 end, "
             + "line.supplierInvoice.invoiceDate, line.supplierInvoice.id")
     List<SupplierInvoiceLine> findForProjectItems(
             @Param("projectId") Long projectId,

@@ -1,0 +1,81 @@
+databaseChangeLog:
+  - changeSet:
+      id: 026-create-material-transfers-and-laser-cutting
+      author: engflow
+      changes:
+        - createTable:
+            tableName: material_transfers
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: project_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: recipient_organization_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: transfer_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: notes, type: TEXT }
+              - column: { name: export_storage_key, type: VARCHAR(255) }
+              - column: { name: export_file_name, type: VARCHAR(255) }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - addForeignKeyConstraint: { baseTableName: material_transfers, baseColumnNames: project_id, referencedTableName: projects, referencedColumnNames: id, constraintName: fk_material_transfers_project }
+        - addForeignKeyConstraint: { baseTableName: material_transfers, baseColumnNames: recipient_organization_id, referencedTableName: organizations, referencedColumnNames: id, constraintName: fk_material_transfers_recipient }
+        - createTable:
+            tableName: material_transfer_items
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: material_transfer_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: project_item_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: quantity, type: "DECIMAL(19,4)", constraints: { nullable: false } }
+              - column: { name: notes, type: TEXT }
+        - addForeignKeyConstraint: { baseTableName: material_transfer_items, baseColumnNames: material_transfer_id, referencedTableName: material_transfers, referencedColumnNames: id, constraintName: fk_material_transfer_items_transfer, onDelete: CASCADE }
+        - addForeignKeyConstraint: { baseTableName: material_transfer_items, baseColumnNames: project_item_id, referencedTableName: project_items, referencedColumnNames: id, constraintName: fk_material_transfer_items_project_item }
+        - createTable:
+            tableName: material_transfer_invoice_allocations
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: material_transfer_item_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: supplier_invoice_line_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: quantity, type: "DECIMAL(19,4)", constraints: { nullable: false } }
+        - addForeignKeyConstraint: { baseTableName: material_transfer_invoice_allocations, baseColumnNames: material_transfer_item_id, referencedTableName: material_transfer_items, referencedColumnNames: id, constraintName: fk_material_transfer_allocations_item, onDelete: CASCADE }
+        - addForeignKeyConstraint: { baseTableName: material_transfer_invoice_allocations, baseColumnNames: supplier_invoice_line_id, referencedTableName: supplier_invoice_lines, referencedColumnNames: id, constraintName: fk_material_transfer_allocations_invoice_line }
+        - createTable:
+            tableName: laser_cutting_orders
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: project_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: manufacturer_organization_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: notes, type: TEXT }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+        - addForeignKeyConstraint: { baseTableName: laser_cutting_orders, baseColumnNames: project_id, referencedTableName: projects, referencedColumnNames: id, constraintName: fk_laser_cutting_orders_project }
+        - addForeignKeyConstraint: { baseTableName: laser_cutting_orders, baseColumnNames: manufacturer_organization_id, referencedTableName: organizations, referencedColumnNames: id, constraintName: fk_laser_cutting_orders_manufacturer }
+        - createTable:
+            tableName: laser_cutting_items
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: laser_cutting_order_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: designation, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: name, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: quantity, type: "DECIMAL(19,4)", constraints: { nullable: false } }
+        - addForeignKeyConstraint: { baseTableName: laser_cutting_items, baseColumnNames: laser_cutting_order_id, referencedTableName: laser_cutting_orders, referencedColumnNames: id, constraintName: fk_laser_cutting_items_order, onDelete: CASCADE }
+        - addColumn:
+            tableName: transfer_acts
+            columns:
+              - column: { name: manufacturer_organization_id, type: BIGINT }
+        - addForeignKeyConstraint: { baseTableName: transfer_acts, baseColumnNames: manufacturer_organization_id, referencedTableName: organizations, referencedColumnNames: id, constraintName: fk_transfer_acts_manufacturer }
+        - dropNotNullConstraint: { tableName: transfer_act_items, columnName: project_item_allocation_id, columnDataType: BIGINT }
+        - addColumn:
+            tableName: transfer_act_items
+            columns:
+              - column: { name: laser_cutting_item_id, type: BIGINT }
+        - addForeignKeyConstraint: { baseTableName: transfer_act_items, baseColumnNames: laser_cutting_item_id, referencedTableName: laser_cutting_items, referencedColumnNames: id, constraintName: fk_transfer_act_items_laser_item }
+        - sql:
+            dbms: postgresql,h2
+            sql: >-
+              ALTER TABLE transfer_act_items
+              ADD CONSTRAINT chk_transfer_act_items_one_source
+              CHECK ((project_item_allocation_id IS NOT NULL AND laser_cutting_item_id IS NULL)
+                OR (project_item_allocation_id IS NULL AND laser_cutting_item_id IS NOT NULL))
+        - createIndex: { tableName: material_transfers, indexName: idx_material_transfers_project, columns: [ { column: { name: project_id } } ] }
+        - createIndex: { tableName: material_transfer_invoice_allocations, indexName: idx_material_transfer_allocations_invoice_line, columns: [ { column: { name: supplier_invoice_line_id } } ] }
+        - createIndex: { tableName: laser_cutting_orders, indexName: idx_laser_cutting_orders_project, columns: [ { column: { name: project_id } } ] }
+        - createIndex: { tableName: transfer_act_items, indexName: idx_transfer_act_items_laser, columns: [ { column: { name: laser_cutting_item_id } } ] }

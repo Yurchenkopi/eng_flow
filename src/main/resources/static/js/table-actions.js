@@ -45,9 +45,11 @@ document.addEventListener('change', updateTableActions);
 document.querySelectorAll('form[data-confirm],form[data-copy-selection]').forEach(form => {
     form.addEventListener('submit', event => {
         const selector = form.dataset.copySelection;
+        const formBoxes = [...form.elements].filter(element => element.type === 'checkbox');
         const boxes = selector ? selectedBoxes(selector).filter(box => box.checked)
-            : [...form.elements].filter(element => element.type === 'checkbox' && element.checked);
-        if (!boxes.length || (form.dataset.confirm && !window.confirm(form.dataset.confirm))) {
+            : formBoxes.filter(box => box.checked);
+        const requiresSelection = Boolean(selector) || formBoxes.length > 0;
+        if ((requiresSelection && !boxes.length) || (form.dataset.confirm && !window.confirm(form.dataset.confirm))) {
             event.preventDefault();
             return;
         }

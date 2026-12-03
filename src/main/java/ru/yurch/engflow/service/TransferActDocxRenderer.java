@@ -18,6 +18,7 @@ import org.apache.poi.xwpf.usermodel.XWPFTableRow;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPageMar;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTPageSz;
 import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTSectPr;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.STMerge;
 import ru.yurch.engflow.model.TransferAct;
 import ru.yurch.engflow.model.TransferActItem;
 
@@ -45,7 +46,7 @@ final class TransferActDocxRenderer {
         try (XWPFDocument document = new XWPFDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             configurePage(document);
             String sender = System.getProperty("engflow.act.sender", "ООО «ИОНТЕК-нано»");
-            String receiver = System.getProperty("engflow.act.receiver", "ООО «Вакуумная керамика»");
+            String receiver = organizationName(act);
             paragraph(document, "Акт приема-передачи изделий №" + act.getDisplayNumber(), 14, true,
                     ParagraphAlignment.CENTER, 0, 240);
             paragraph(document, sender + " передает " + receiver + " следующие позиции:", 14, false,
@@ -102,19 +103,25 @@ final class TransferActDocxRenderer {
             setCell(header.getCell(index), HEADERS[index], 12, true,
                     index == 0 ? ParagraphAlignment.CENTER : ParagraphAlignment.LEFT, COLUMNS[index]);
         }
+        String previousDesignation = null;
+        int groupStart = 1;
         for (int index = 0; index < act.getItems().size(); index++) {
             TransferActItem item = act.getItems().get(index);
-            Long catalogId = item.getProjectItemAllocation().getProjectItem().getCatalogItem().getId();
-            BigDecimal total = act.getItems().stream()
-                    .filter(other -> java.util.Objects.equals(catalogId,
-                            other.getProjectItemAllocation().getProjectItem().getCatalogItem().getId()))
-                    .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal total = item.getProjectItemAllocation() == null
+                    ? item.getTotalSameCatalogItem()
+                    : totalForConfigurationItem(act, item);
+            String designation = value(item.getSourceDesignation());
+            boolean firstOfDesignation = previousDesignation == null || !previousDesignation.equalsIgnoreCase(designation);
+            if (firstOfDesignation && index > 0) {
+                mergeVertically(table, 4, groupStart, index);
+                groupStart = index + 1;
+            }
             String[] values = {
                     String.valueOf(index + 1),
-                    value(item.getProjectItemAllocation().getProjectItem().getCatalogItem().getDesignation()),
+                    designation,
                     value(item.getAppliesFor()),
                     item.getQuantity().stripTrailingZeros().toPlainString(),
-                    total.stripTrailingZeros().toPlainString(),
+                    firstOfDesignation ? total.stripTrailingZeros().toPlainString() : "",
                     value(item.getShopNumber())};
             XWPFTableRow row = table.createRow();
             row.setHeight(315);
@@ -126,6 +133,22 @@ final class TransferActDocxRenderer {
                         : ParagraphAlignment.LEFT;
                 setCell(row.getCell(column), values[column], 12, false, alignment, COLUMNS[column]);
             }
+            previousDesignation = designation;
+        }
+        if (!act.getItems().isEmpty()) {
+            mergeVertically(table, 4, groupStart, act.getItems().size());
+        }
+    }
+
+    private static void mergeVertically(XWPFTable table, int column, int firstRow, int lastRow) {
+        if (firstRow >= lastRow) {
+            return;
+        }
+        for (int row = firstRow; row <= lastRow; row++) {
+            var properties = table.getRow(row).getCell(column).getCTTc().isSetTcPr()
+                    ? table.getRow(row).getCell(column).getCTTc().getTcPr()
+                    : table.getRow(row).getCell(column).getCTTc().addNewTcPr();
+            properties.addNewVMerge().setVal(row == firstRow ? STMerge.RESTART : STMerge.CONTINUE);
         }
     }
 
@@ -207,5 +230,24 @@ final class TransferActDocxRenderer {
 
     private static String value(String value) {
         return value == null ? "" : value;
+    }
+
+    private static String organizationName(TransferAct act) {
+        if (act.getManufacturerOrganization() == null) {
+            return System.getProperty("engflow.act.receiver", "ООО «Вакуумная керамика»");
+        }
+        String shortName = act.getManufacturerOrganization().getShortName();
+        return shortName == null || shortName.isBlank() ? act.getManufacturerOrganization().getName() : shortName;
+    }
+
+    private static BigDecimal totalForConfigurationItem(TransferAct act, TransferActItem item) {
+        if (item.getTotalSameCatalogItem() != null) {
+            return item.getTotalSameCatalogItem();
+        }
+        Long catalogId = item.getProjectItemAllocation().getProjectItem().getCatalogItem().getId();
+        return act.getItems().stream().filter(other -> other.getProjectItemAllocation() != null)
+                .filter(other -> java.util.Objects.equals(catalogId,
+                        other.getProjectItemAllocation().getProjectItem().getCatalogItem().getId()))
+                .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 }

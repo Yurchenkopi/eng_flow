@@ -90,8 +90,12 @@ public class ProjectItemController {
     @ResponseBody
     public java.util.Map<String, Object> existing(@PathVariable Long projectId, @RequestParam Long catalogItemId) {
         return service
-                .findExisting(projectId, catalogItemId).<java.util.Map<String, Object>>map(item -> java.util.Map.of("exists", true, "url",
-                        "/projects/" + projectId + "/items/" + item.getId() + "/edit?alreadyExists=1"))
+                .findExisting(projectId, catalogItemId).<java.util.Map<String, Object>>map(item -> java.util.Map.of(
+                        "exists", true,
+                        "itemId", item.getId(),
+                        "quantity", item.getRequiredQuantity().stripTrailingZeros().toPlainString(),
+                        "unit", item.getCatalogItem().getUnit(),
+                        "url", "/projects/" + projectId + "/items/" + item.getId() + "/edit?alreadyExists=1"))
                 .orElseGet(() -> java.util.Map.of("exists", false));
     }
 
@@ -121,15 +125,25 @@ public class ProjectItemController {
             @PathVariable Long id,
             @Valid @ModelAttribute ProjectItem projectItem,
             BindingResult result,
+            @RequestParam(defaultValue = "false") boolean mergeConfirmed,
             Model model,
             RedirectAttributes redirect) {
+        projectItem.setId(id);
         if (result.hasErrors()) {
-            projectItem.setId(id);
             formData(projectId, model, "Редактирование позиции");
             return "project-items/form";
         }
         try {
-            service.update(projectId, id, projectItem);
+            ProjectItem saved = service.update(projectId, id, projectItem, mergeConfirmed);
+            if (!saved.getId().equals(id)) {
+                redirect.addFlashAttribute("successMessage", "Позиции объединены, количество и распределения суммированы");
+                return "redirect:/projects/" + projectId + "/configuration";
+            }
+        } catch (ProjectItemService.MergeConfirmationRequiredException exception) {
+            result.reject("mergeConfirmation", exception.getMessage());
+            model.addAttribute("mergeConfirmationRequired", true);
+            formData(projectId, model, "Редактирование позиции");
+            return "project-items/form";
         } catch (IllegalArgumentException exception) {
             result.reject("invalidReferences", exception.getMessage());
             formData(projectId, model, "Редактирование позиции");
@@ -155,6 +169,7 @@ public class ProjectItemController {
         model.addAttribute("assemblies", assemblyService.findByProject(projectId));
         model.addAttribute("pageTitle", title);
         ProjectItem item = (ProjectItem) model.getAttribute("projectItem");
+        model.addAttribute("editing", item != null && item.getId() != null);
         model.addAttribute("hasAnalogs", item != null && item.getId() != null && item.getCatalogItem() != null
                 && !analogs.analogs(item.getCatalogItem().getId()).isEmpty());
     }

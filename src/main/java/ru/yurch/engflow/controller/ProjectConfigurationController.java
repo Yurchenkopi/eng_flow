@@ -59,6 +59,7 @@ public class ProjectConfigurationController {
         model.addAttribute("suppliers", organizations.findSuppliers());
         var transferred = transferActs.transferredByProject(projectId);
         model.addAttribute("transferred", transferred);
+        model.addAttribute("draftActs", transferActs.findDraftsByProject(projectId));
         var procurementProgress = procurements.progressFor(items);
         model.addAttribute("procurementProgress", procurementProgress);
         model.addAttribute("plannedDeliveries", costs.plannedDeliveries(projectId, items, procurementProgress));

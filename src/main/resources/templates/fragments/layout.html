@@ -17,6 +17,8 @@
 <nav th:fragment="projectNavigation(project, active)" class="nav nav-tabs project-navigation" aria-label="Разделы проекта">
     <a class="nav-link" th:classappend="${active == 'configuration'} ? ' active'" th:attr="aria-current=${active == 'configuration' ? 'page' : null}" th:href="@{/projects/{id}/configuration(id=${project.id})}">Комплектация</a>
     <a class="nav-link" th:classappend="${active == 'procurements'} ? ' active'" th:attr="aria-current=${active == 'procurements' ? 'page' : null}" th:href="@{/projects/{id}/procurements(id=${project.id})}">Закупки</a>
+    <a class="nav-link" th:classappend="${active == 'material-transfers'} ? ' active'" th:attr="aria-current=${active == 'material-transfers' ? 'page' : null}" th:href="@{/material-transfers/projects/{id}(id=${project.id})}">Накладные</a>
+    <a class="nav-link" th:classappend="${active == 'laser-cutting'} ? ' active'" th:attr="aria-current=${active == 'laser-cutting' ? 'page' : null}" th:href="@{/projects/{id}/laser-cutting(id=${project.id})}">Лазерная резка</a>
     <a class="nav-link" th:classappend="${active == 'acts'} ? ' active'" th:attr="aria-current=${active == 'acts' ? 'page' : null}" th:href="@{/projects/{id}/transfer-acts(id=${project.id})}">Акты</a>
 </nav>
 
