@@ -224,7 +224,7 @@ public class ProcurementService {
     @Transactional
     public Procurement update(Long projectId, Long id, Procurement value) {
         Procurement current = find(projectId, id);
-        Organization supplier = requireSupplier(value.getSupplier());
+        Organization supplier = requireSupplier(value.getSupplier(), current.getSupplier());
         if (!supplier.getId().equals(current.getSupplier().getId()) && !invoiceLines.findByProcurementId(id).isEmpty()) {
             throw new IllegalStateException("Нельзя изменить поставщика закупки, пока ее позиции входят в счета");
         }
@@ -389,10 +389,17 @@ public class ProcurementService {
     }
 
     private Organization requireSupplier(Organization reference) {
+        return requireSupplier(reference, null);
+    }
+
+    private Organization requireSupplier(Organization reference, Organization current) {
         if (reference == null || reference.getId() == null) {
             throw new IllegalArgumentException("Выберите поставщика");
         }
         Organization supplier = organizations.findById(reference.getId());
+        if (supplier.getArchivedAt() != null && (current == null || !supplier.getId().equals(current.getId()))) {
+            throw new IllegalArgumentException("Поставщик в архиве. Сначала восстановите его");
+        }
         if (!supplier.getRoles().contains(OrganizationRole.SUPPLIER)) {
             throw new IllegalArgumentException("Организация не имеет роли поставщика");
         }

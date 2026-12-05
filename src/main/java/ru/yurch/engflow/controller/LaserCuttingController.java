@@ -158,7 +158,8 @@ public class LaserCuttingController {
     }
 
     private void formData(Model model, boolean editing) {
-        model.addAttribute("organizations", organizations.findAll());
+        LaserCuttingOrder order = (LaserCuttingOrder) model.getAttribute("order");
+        model.addAttribute("organizations", organizations.choices(order == null ? null : order.getManufacturerOrganization()));
         model.addAttribute("statuses", LaserCuttingStatus.values());
         model.addAttribute("editing", editing);
     }

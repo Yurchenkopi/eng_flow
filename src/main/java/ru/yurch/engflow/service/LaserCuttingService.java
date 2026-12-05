@@ -60,6 +60,7 @@ public class LaserCuttingService {
     public LaserCuttingOrder create(LaserCuttingOrder order) {
         order.setId(null);
         attachAndValidate(order);
+        organizations.selectable(order.getManufacturerOrganization().getId(), null);
         return orders.save(order);
     }
 
@@ -68,6 +69,9 @@ public class LaserCuttingService {
         LaserCuttingOrder order = findById(id);
         if (input.getProject() == null || !order.getProject().getId().equals(input.getProject().getId())) {
             throw new IllegalArgumentException("Проект заказа нельзя изменить");
+        }
+        if (input.getManufacturerOrganization() != null && input.getManufacturerOrganization().getId() != null) {
+            organizations.selectable(input.getManufacturerOrganization().getId(), order.getManufacturerOrganization());
         }
         order.setManufacturerOrganization(input.getManufacturerOrganization());
         order.setStatus(input.getStatus());

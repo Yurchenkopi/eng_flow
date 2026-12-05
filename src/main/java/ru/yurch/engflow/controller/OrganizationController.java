@@ -33,8 +33,15 @@ public class OrganizationController {
     }
 
     @GetMapping
-    public String list(Model model) {
-        model.addAttribute("organizations", organizationService.findAll());
+    public String list(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) OrganizationRole role,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "active") String archive,
+            Model model) {
+        model.addAttribute("organizations", organizationService.findAll().stream()
+                .filter(o -> "all".equals(archive) || ("archived".equals(archive) ? o.getArchivedAt() != null : o.getArchivedAt() == null))
+                .filter(organization -> role == null || organization.getRoles().contains(role)).toList());
+        model.addAttribute("role", role);
+        model.addAttribute("archive", archive);
         return "organizations/list";
     }
 
@@ -81,7 +88,15 @@ public class OrganizationController {
             model.addAttribute("pageTitle", "Редактирование организации");
             return "organizations/form";
         }
-        organizationService.update(id, organization);
+        try {
+            organizationService.update(id, organization);
+        } catch (IllegalArgumentException exception) {
+            bindingResult.reject("organization", exception.getMessage());
+            organization.setId(id);
+            model.addAttribute("contacts", contactService.findByOrganization(id));
+            model.addAttribute("pageTitle", "Редактирование организации");
+            return "organizations/form";
+        }
         redirectAttributes.addFlashAttribute("successMessage", "Организация обновлена");
         return "redirect:/organizations";
     }

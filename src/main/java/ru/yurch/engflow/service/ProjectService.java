@@ -12,8 +12,10 @@ import ru.yurch.engflow.repository.ProjectRepository;
 public class ProjectService {
 
     private final ProjectRepository projectRepository;
+    private final OrganizationService organizations;
 
-    public ProjectService(ProjectRepository projectRepository) {
+    public ProjectService(ProjectRepository projectRepository, OrganizationService organizations) {
+        this.organizations = organizations;
         this.projectRepository = projectRepository;
     }
 
@@ -44,6 +46,9 @@ public class ProjectService {
         if (projectRepository.existsByDesignation(project.getDesignation())) {
             throw new DuplicateProjectDesignationException(project.getDesignation());
         }
+        if (project.getCustomer() != null && project.getCustomer().getId() != null) {
+            project.setCustomer(organizations.selectable(project.getCustomer().getId(), null));
+        }
         project.setId(null);
         return projectRepository.save(project);
     }
@@ -59,7 +64,9 @@ public class ProjectService {
         project.setDesignation(values.getDesignation());
         project.setName(values.getName());
         project.setModificationName(values.getModificationName());
-        project.setCustomer(values.getCustomer());
+        project.setCustomer(values.getCustomer() == null || values.getCustomer().getId() == null
+                ? null
+                : organizations.selectable(values.getCustomer().getId(), project.getCustomer()));
         project.setStatus(values.getStatus());
         project.setQuantity(values.getQuantity());
         project.setCompletionDate(values.getCompletionDate());

@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="ru" xmlns:th="http://www.thymeleaf.org"><body>
+<form th:fragment="bulk(kind)" method="post" class="d-flex gap-2 align-items-center mb-2 directory-bulk"
+ th:action="@{/directories/{kind}/preview(kind=${#strings.toLowerCase(kind)})}" data-copy-selection=".directory-select">
+<span data-directory-count>Выбрано: 0</span>
+<button class="btn btn-sm btn-outline-danger" name="action" value="delete" data-enable-selection=".directory-select">Удалить</button>
+<button class="btn btn-sm btn-outline-secondary" name="action" value="archive" data-enable-selection=".directory-select">Архивировать</button>
+<button class="btn btn-sm btn-outline-primary" name="action" value="restore" data-enable-selection=".directory-select"
+ data-require-archived disabled title="Выберите только архивные записи">Восстановить</button>
+<button class="btn btn-sm btn-primary" name="action" value="merge" data-enable-selection=".directory-select">Объединить</button>
+<input type="hidden" name="returnTo" data-directory-return>
+</form>
+<form th:fragment="single(kind,record)" th:if="${record.id!=null}" method="post" class="d-flex gap-2 my-3 directory-bulk"
+ th:action="@{/directories/{kind}/preview(kind=${#strings.toLowerCase(kind)})}">
+<input type="hidden" name="ids" th:value="${record.id}"><input type="hidden" name="returnTo" data-directory-return>
+<span class="text-muted align-self-center" th:if="${record.archivedAt!=null}">В архиве</span>
+<button class="btn btn-sm btn-outline-danger" name="action" value="delete">Удалить</button>
+<button class="btn btn-sm btn-outline-secondary" name="action" th:value="${record.archivedAt==null?'archive':'restore'}"
+ th:text="${record.archivedAt==null?'Архивировать':'Восстановить'}"></button>
+</form>
+</body></html>

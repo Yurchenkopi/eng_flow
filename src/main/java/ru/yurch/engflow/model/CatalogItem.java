@@ -29,6 +29,17 @@ public class CatalogItem {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name = "archived_at")
+    private java.time.Instant archivedAt;
+
+    public java.time.Instant getArchivedAt() {
+        return archivedAt;
+    }
+
+    public void setArchivedAt(java.time.Instant value) {
+        archivedAt = value;
+    }
+
     @Size(max = 255)
     private String designation;
     @NotBlank(message = "Укажите наименование изделия")
@@ -37,6 +48,9 @@ public class CatalogItem {
     private String name;
     @Size(max = 255)
     private String manufacturer;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "manufacturer_id")
+    private Organization manufacturerOrganization;
     @NotNull(message = "Укажите единицу измерения")
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "measurement_unit_id", nullable = false)
@@ -88,11 +102,23 @@ public class CatalogItem {
     }
 
     public String getManufacturer() {
-        return manufacturer;
+        if (manufacturerOrganization == null) {
+            return manufacturer;
+        }
+        String shortName = manufacturerOrganization.getShortName();
+        return shortName == null || shortName.isBlank() ? manufacturerOrganization.getName() : shortName;
     }
 
     public void setManufacturer(String manufacturer) {
         this.manufacturer = manufacturer;
+    }
+
+    public Organization getManufacturerOrganization() {
+        return manufacturerOrganization;
+    }
+
+    public void setManufacturerOrganization(Organization value) {
+        manufacturerOrganization = value;
     }
 
     public MeasurementUnit getMeasurementUnit() {

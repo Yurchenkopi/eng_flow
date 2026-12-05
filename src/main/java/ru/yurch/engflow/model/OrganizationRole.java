@@ -2,7 +2,7 @@ package ru.yurch.engflow.model;
 
 public enum OrganizationRole {
 
-    CUSTOMER("Заказчик"), SUPPLIER("Поставщик");
+    CUSTOMER("Заказчик"), SUPPLIER("Поставщик"), MANUFACTURER("Производитель");
 
     private final String displayName;
 

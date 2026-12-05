@@ -28,7 +28,9 @@ function updateTableActions() {
         all.disabled = boxes.length === 0;
     });
     document.querySelectorAll('[data-enable-selection]').forEach(button => {
-        button.disabled = !selectedBoxes(button.dataset.enableSelection).some(box => box.checked);
+        const selected = selectedBoxes(button.dataset.enableSelection).filter(box => box.checked);
+        button.disabled = selected.length === 0
+            || (button.hasAttribute('data-require-archived') && !selected.every(box => box.dataset.archived === 'true'));
     });
 }
 document.querySelectorAll('[data-select-all]').forEach(all => {
@@ -67,3 +69,14 @@ document.querySelectorAll('form[data-confirm],form[data-copy-selection]').forEac
     });
 });
 updateTableActions();
+
+document.querySelectorAll('[data-directory-return]').forEach(input => {
+    const path = location.pathname.startsWith('/catalog-items') ? '/catalog-items' : '/organizations';
+    input.value = location.pathname === path ? location.pathname + location.search : path;
+});
+function directoryCount() {
+    const count = document.querySelectorAll('.directory-select:checked').length;
+    document.querySelectorAll('[data-directory-count]').forEach(label => label.textContent = 'Выбрано: ' + count);
+}
+document.addEventListener('change', directoryCount);
+directoryCount();

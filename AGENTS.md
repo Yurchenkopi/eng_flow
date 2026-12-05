@@ -70,3 +70,14 @@ Typical package names include `ru.yurch.engflow.controller`, `ru.yurch.engflow.s
 ## Documentation maintenance
 
 - Update this file when the project gains stable conventions, architecture, or standard development commands.
+
+## Catalog editing
+
+- The catalog form saves item properties, suppliers, analogs and manufacturer changes through CatalogItemFormService in one transaction.
+- Manufacturer migration keeps legacy manufacturer text for ambiguous organization matches. Preserve this data until manual resolution.
+
+## Directory lifecycle
+
+- CatalogItem and Organization archive state is archivedAt. Historical reads retain archived references; new assignments must validate availability on the server.
+- DirectoryLifecycleService owns dependency checks, deletion and merges. Keep its explicit reference list aligned with model foreign keys.
+- Configuration allocation graphs must not join organization role collections. Such joins multiply allocation rows for organizations with several roles.

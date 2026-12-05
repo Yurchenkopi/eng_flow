@@ -282,7 +282,7 @@ public class TransferActController {
 
     private void formData(TransferAct act, boolean editing, Model model) {
         model.addAttribute("editing", editing);
-        model.addAttribute("organizations", organizations.findAll());
+        model.addAttribute("organizations", organizations.choices(act.getManufacturerOrganization()));
         model.addAttribute("available",
                 act.getItems().stream().filter(line -> line.getProjectItemAllocation() != null)
                         .collect(java.util.stream.Collectors.toMap(line -> line.getProjectItemAllocation().getId(),

@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Подтверждение операции')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation(${directory.name()=='ITEMS'?'catalog-items':'organizations'})}"></nav>
+<main class="app-container-wide">
+<div class="page-heading mb-3"><h1 th:text="${action=='merge'?'Объединение записей':'Подтверждение операции'}"></h1></div>
+<div class="alert alert-danger" th:if="${error!=null}" th:text="${error}"></div>
+<section class="content-card p-3" th:if="${preview!=null}">
+<p th:text="|Выбрано записей: ${preview.entries.size()}. Доступно для удаления: ${preview.deletable}.|"></p>
+<div th:each="e:${preview.entries}" class="mb-2"><strong th:text="|${e.name} (ID ${e.id})|"></strong>
+<ul class="mb-1"><li th:each="d:${e.dependencies}"><a th:href="@{${d.path}}" th:text="|${d.label}: ${d.count}|"></a></li></ul>
+<span th:if="${!e.deletable and action=='delete'}" class="text-muted">Удаление запрещено. Доступно архивирование из справочника.</span>
+</div>
+<div class="alert alert-warning" th:each="conflict:${preview.conflicts}" th:text="${conflict}"></div>
+<form th:if="${action=='merge'}" method="post" th:action="@{/directories/{kind}/preview(kind=${#strings.toLowerCase(directory.name())})}" class="d-flex gap-2 my-3">
+<input type="hidden" name="ids" th:each="id:${ids}" th:value="${id}"><input type="hidden" name="action" value="merge">
+<input type="hidden" name="returnTo" th:value="${returnTo}">
+<label class="form-label align-self-center m-0">Основная запись</label><select name="primary" class="form-select w-auto">
+<option th:each="e:${preview.entries}" th:value="${e.id}" th:selected="${e.id==primary}" th:text="|${e.name} (ID ${e.id})|"></option>
+</select><button class="btn btn-outline-primary">Обновить предварительный результат</button></form>
+<form method="post" th:action="@{/directories/{kind}/execute(kind=${#strings.toLowerCase(directory.name())})}" onsubmit="return confirm('Подтвердить операцию над перечисленными записями?')">
+<input type="hidden" name="ids" th:each="id:${ids}" th:value="${id}"><input type="hidden" name="action" th:value="${action}">
+<input type="hidden" name="returnTo" th:value="${returnTo}"><input type="hidden" name="primary" th:value="${primary}">
+<th:block th:if="${action=='merge'}">
+<p>Сохраняется ID основной записи и её состояние архива. Выберите источники свойств. Выбор производителя переносит его связь и исходное название вместе.
+Контакты, роли и история документов будут перенесены. Различающиеся примечания связей поставщиков будут сохранены вместе.</p>
+<div class="row g-2 mb-3"><div class="col-md-6" th:each="field:${fields}"><label class="form-label" th:text="${field.value}"></label>
+<select class="form-select" th:name="${field.key}"><option th:each="p:${properties}" th:value="${p.id}" th:selected="${p.id==primary}"
+ th:text="|ID ${p.id}: ${field.key=='manufacturer_id'?(p.maker_name?:'—'):(p[field.key]?:'—')}|"></option></select></div></div></th:block>
+<div class="d-flex gap-2 mt-3">
+<button class="btn" th:classappend="${action=='delete'?'btn-outline-danger':'btn-primary'}"
+ th:disabled="${!preview.conflicts.empty or (action=='delete' and preview.deletable==0)}"
+ th:text="${action=='delete'?'Удалить только доступные записи':action=='merge'?'Подтвердить объединение':action=='archive'?'Архивировать':'Восстановить'}"></button>
+<a class="btn btn-outline-secondary" th:href="@{${returnTo}}">Отмена</a></div>
+</form></section><a th:if="${preview==null}" th:href="@{${returnTo}}">Назад</a>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block></body></html>

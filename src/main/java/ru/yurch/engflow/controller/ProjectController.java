@@ -73,6 +73,10 @@ public class ProjectController {
             bindingResult.rejectValue("designation", "duplicate", "Проект с таким обозначением уже существует");
             model.addAttribute("pageTitle", "Новый проект");
             return "projects/form";
+        } catch (IllegalArgumentException exception) {
+            bindingResult.rejectValue("customer", "archived", exception.getMessage());
+            model.addAttribute("pageTitle", "Новый проект");
+            return "projects/form";
         }
     }
 
@@ -88,7 +92,13 @@ public class ProjectController {
 
     @GetMapping("/{id}/edit")
     public String editForm(@PathVariable Long id, Model model) {
-        model.addAttribute("project", projectService.findById(id));
+        Project current = projectService.findById(id);
+        model.addAttribute("project", current);
+        var choices = new java.util.ArrayList<>(organizationService.findCustomers());
+        if (current.getCustomer() != null && choices.stream().noneMatch(o -> o.getId().equals(current.getCustomer().getId()))) {
+            choices.add(current.getCustomer());
+        }
+        model.addAttribute("organizations", choices);
         model.addAttribute("pageTitle", "Редактирование проекта");
         return "projects/form";
     }
@@ -100,6 +110,12 @@ public class ProjectController {
             BindingResult bindingResult,
             Model model,
             RedirectAttributes redirectAttributes) {
+        var current = projectService.findById(id);
+        var choices = new java.util.ArrayList<>(organizationService.findCustomers());
+        if (current.getCustomer() != null && choices.stream().noneMatch(o -> o.getId().equals(current.getCustomer().getId()))) {
+            choices.add(current.getCustomer());
+        }
+        model.addAttribute("organizations", choices);
         if (bindingResult.hasErrors()) {
             project.setId(id);
             model.addAttribute("pageTitle", "Редактирование проекта");
@@ -112,6 +128,11 @@ public class ProjectController {
         } catch (DuplicateProjectDesignationException | DataIntegrityViolationException exception) {
             project.setId(id);
             bindingResult.rejectValue("designation", "duplicate", "Проект с таким обозначением уже существует");
+            model.addAttribute("pageTitle", "Редактирование проекта");
+            return "projects/form";
+        } catch (IllegalArgumentException exception) {
+            project.setId(id);
+            bindingResult.rejectValue("customer", "archived", exception.getMessage());
             model.addAttribute("pageTitle", "Редактирование проекта");
             return "projects/form";
         }

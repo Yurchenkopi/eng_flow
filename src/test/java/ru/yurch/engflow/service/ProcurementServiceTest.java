@@ -685,7 +685,7 @@ class ProcurementServiceTest {
             assertThat(p.percent()).isEqualTo(20);
             assertThat(p.states()).containsEntry(ProcurementStatus.PARTIALLY_RECEIVED, 1).containsEntry(ProcurementStatus.NOT_PLANNED, 1);
         });
-        assertThat(result.counts()).containsEntry(Category.REQUEST, 1L).containsEntry(Category.OVERDUE, 1L)
+        assertThat(result.counts()).containsEntry(Category.OVERDUE, 1L)
                 .containsEntry(Category.DEMAND, 2L).containsEntry(Category.WORKSHOP, 0L);
         assertThat(result.issues()).filteredOn(i -> i.category() == Category.OVERDUE).singleElement()
                 .satisfies(i -> assertThat(i.reason()).contains("3 дн."));
@@ -740,6 +740,26 @@ class ProcurementServiceTest {
         entityManager.flush();
         assertThat(dashboard.load(Category.OVERDUE, 1).issues()).singleElement()
                 .satisfies(issue -> assertThat(issue.reason()).contains("1 дн.", "7"));
+    }
+
+    @Test
+    void dashboardDemandUsesSubmittedInvoicesRatherThanPlannedOrRequestedQuantity() {
+        Project project = project("NOT-ORDERED");
+        Procurement order = procurement(project, supplier("Demand supplier"));
+        ProcurementLine line = addLine(order, item(project, "Demand item", "10"), "8");
+        SupplierInvoice invoice = invoice(project, order, "DEMAND");
+        SupplierInvoiceLine billed = addInvoiceLine(project, order, invoice, line, "4");
+        entityManager.flush();
+        assertThat(dashboard.load(Category.DEMAND, 1).issues()).singleElement()
+                .satisfies(issue -> assertThat(issue.reason()).contains("Осталось заказать: 10"));
+        invoices.submitForPayment(project.getId(), order.getId(), invoice.getId());
+        entityManager.flush();
+        assertThat(dashboard.load(Category.DEMAND, 1).issues()).singleElement()
+                .satisfies(issue -> assertThat(issue.reason()).contains("Осталось заказать: 6"));
+        billed.setQuantity(new BigDecimal("10"));
+        entityManager.flush();
+        assertThat(dashboard.load(Category.DEMAND, 1).issues()).isEmpty();
+        assertThat(Dashboard.Category.values()).hasSize(4);
     }
 
     private void receive(Project project, Procurement order, ProcurementLine line, String quantity) {

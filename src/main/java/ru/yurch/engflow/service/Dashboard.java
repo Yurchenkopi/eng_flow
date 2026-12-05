@@ -10,8 +10,7 @@ public record Dashboard(List<ProjectRow> projects, Map<Category, Long> counts, L
 
     public enum Category {
 
-        OVERDUE("Просроченные поставки"), PAYMENT("Счета к передаче на оплату"), REQUEST("Запросы без полного покрытия счетами"), DEMAND(
-                "Позиции с незапланированной потребностью"), WORKSHOP("Позиции с остатком к передаче в цех");
+        OVERDUE("Просроченные поставки"), PAYMENT("Счета к передаче на оплату"), DEMAND("Не заказано"), WORKSHOP("Осталось передать в цех");
 
         private final String label;
 

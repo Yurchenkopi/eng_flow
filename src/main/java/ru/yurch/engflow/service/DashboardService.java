@@ -33,13 +33,13 @@ public class DashboardService {
     private static final String LINES = """
             select l.project_item_id, p.id, p.project_id, p.sequence_number, p.rfq_sent_at, o.name supplier,
                    pr.designation project, coalesce(c.designation,c.name) product, u.name unit, l.requested_quantity,
-                   coalesce(i.covered,0) covered, coalesce(i.ordered,0) ordered, coalesce(i.dated,0) dated,
+                   coalesce(i.ordered,0) ordered, coalesce(i.dated,0) dated,
                    i.deadline, coalesce(d.received,0) received, d.last_receipt
             from procurement_lines l join procurements p on p.id=l.procurement_id
             join projects pr on pr.id=p.project_id join organizations o on o.id=p.supplier_id
             join project_items pi on pi.id=l.project_item_id join catalog_items c on c.id=pi.catalog_item_id
             join measurement_units u on u.id=c.measurement_unit_id
-            left join (select il.procurement_line_id, sum(il.quantity) covered,
+            left join (select il.procurement_line_id,
                 sum(case when i.payment_submitted_date is not null then il.quantity else 0 end) ordered,
                 sum(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
                     then il.quantity else 0 end) dated,
@@ -90,9 +90,7 @@ public class DashboardService {
         LocalDate today = LocalDate.now();
         List<Issue> issues = new ArrayList<>();
         Map<Long, Quantities> quantities = new HashMap<>();
-        Map<Long, Issue> requests = new LinkedHashMap<>();
-        jdbc.query(LINES, (RowCallbackHandler) row -> readLine(row, today, quantities, requests, issues), today, today);
-        issues.addAll(requests.values());
+        jdbc.query(LINES, (RowCallbackHandler) row -> readLine(row, today, quantities, issues), today, today);
         Map<Long, ProjectSummary> projects = new LinkedHashMap<>();
         jdbc.query(ITEMS, (RowCallbackHandler) row -> {
             long id = row.getLong("id");
@@ -146,7 +144,6 @@ public class DashboardService {
             ResultSet row,
             LocalDate today,
             Map<Long, Quantities> quantities,
-            Map<Long, Issue> requests,
             List<Issue> issues) throws SQLException {
         Quantities q = quantities.computeIfAbsent(row.getLong("project_item_id"), ignored -> new Quantities());
         BigDecimal planned = row.getBigDecimal("requested_quantity");
@@ -167,11 +164,8 @@ public class DashboardService {
         String path = "/projects/" + row.getLong("project_id") + "/procurements/" + id;
         if (row.getDate("rfq_sent_at") != null) {
             q.sent = q.sent.add(planned);
-            if (planned.compareTo(row.getBigDecimal("covered")) > 0) {
-                requests.putIfAbsent(id, new Issue(Category.REQUEST, project, supplier, "Запрос № " + row.getInt("sequence_number"),
-                        row.getDate("rfq_sent_at").toLocalDate(), "Запрошенный объём частично или полностью не покрыт счетами", path));
-            }
         }
+
         BigDecimal overdue = row.getBigDecimal("dated").subtract(received);
         if (overdue.signum() > 0) {
             LocalDate deadline = row.getDate("deadline").toLocalDate();
@@ -223,10 +217,10 @@ public class DashboardService {
             }
             String product = row.getString("product");
             String path = "/projects/" + id + "/items/" + row.getLong("item_id") + "/edit";
-            BigDecimal missing = required.subtract(q.planned);
+            BigDecimal missing = required.subtract(q.ordered).max(BigDecimal.ZERO);
             if (missing.signum() > 0) {
                 issues.add(new Issue(Category.DEMAND, designation, "", product, row.getDate("created_at").toLocalDate(),
-                        "Осталось включить в закупку: " + number(missing) + " " + row.getString("unit"), path));
+                        "Осталось заказать: " + number(missing) + " " + row.getString("unit"), path));
             }
             BigDecimal available = q.received.min(required).subtract(required.subtract(row.getBigDecimal("detailed")))
                     .subtract(row.getBigDecimal("transferred"));

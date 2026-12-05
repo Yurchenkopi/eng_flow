@@ -14,8 +14,10 @@ public class CatalogItemService {
 
     private final CatalogItemRepository repository;
     private final MeasurementUnitService units;
+    private final OrganizationService organizations;
 
-    public CatalogItemService(CatalogItemRepository repository, MeasurementUnitService units) {
+    public CatalogItemService(CatalogItemRepository repository, MeasurementUnitService units, OrganizationService organizations) {
+        this.organizations = organizations;
         this.repository = repository;
         this.units = units;
     }
@@ -25,8 +27,21 @@ public class CatalogItemService {
     }
 
     public List<CatalogItem> findAll(String query, String sort, String direction) {
-        Sort order = Sort.by(Sort.Direction.fromOptionalString(direction).orElse(Sort.Direction.ASC), catalogSortProperty(sort));
-        return query == null || query.isBlank() ? repository.findAll(order) : repository.search(query.trim(), order);
+        return findAllIncludingArchived(query, sort, direction).stream().filter(item -> item.getArchivedAt() == null).toList();
+    }
+
+    public List<CatalogItem> findAllIncludingArchived(String query, String sort, String direction) {
+        Sort order = Sort.by(Sort.Direction.fromOptionalString(direction).orElse(Sort.Direction.ASC),
+                "manufacturer".equals(sort) ? "name" : catalogSortProperty(sort));
+        List<CatalogItem> items = new java.util.ArrayList<>(query == null || query.isBlank()
+                ? repository.findAll(order)
+                : repository.search(query.trim(), order));
+        if ("manufacturer".equals(sort)) {
+            java.util.Comparator<CatalogItem> comparator = java.util.Comparator.comparing(
+                    item -> java.util.Objects.toString(item.getManufacturer(), ""), String.CASE_INSENSITIVE_ORDER);
+            items.sort("desc".equalsIgnoreCase(direction) ? comparator.reversed() : comparator);
+        }
+        return items;
     }
 
     public List<CatalogItem> autocomplete(String query) {
@@ -37,9 +52,18 @@ public class CatalogItemService {
         return repository.findById(id).orElseThrow(() -> new IllegalArgumentException("Изделие не найдено: " + id));
     }
 
+    public void initializeSuppliers(java.util.Collection<Long> ids) {
+        if (!ids.isEmpty()) {
+            repository.findByIdIn(ids);
+        }
+    }
+
     @Transactional
     public CatalogItem create(CatalogItem item) {
         item.setId(null);
+        if (item.getManufacturerOrganization() != null && item.getManufacturerOrganization().getId() != null) {
+            item.setManufacturerOrganization(organizations.selectable(item.getManufacturerOrganization().getId(), null));
+        }
         normalize(item);
         return repository.save(item);
     }
@@ -50,6 +74,7 @@ public class CatalogItemService {
         copy.setDesignation(source.getDesignation());
         copy.setName(source.getName());
         copy.setManufacturer(source.getManufacturer());
+        copy.setManufacturerOrganization(source.getManufacturerOrganization());
         copy.setMeasurementUnit(source.getMeasurementUnit());
         copy.setNotes(source.getNotes());
         return copy;
@@ -58,10 +83,15 @@ public class CatalogItemService {
     @Transactional
     public CatalogItem update(Long id, CatalogItem values) {
         CatalogItem item = findById(id);
+        if (values.getManufacturerOrganization() != null && values.getManufacturerOrganization().getId() != null) {
+            values.setManufacturerOrganization(
+                    organizations.selectable(values.getManufacturerOrganization().getId(), item.getManufacturerOrganization()));
+        }
         normalize(values);
         item.setDesignation(values.getDesignation());
         item.setName(values.getName());
         item.setManufacturer(values.getManufacturer());
+        item.setManufacturerOrganization(values.getManufacturerOrganization());
         item.setMeasurementUnit(values.getMeasurementUnit());
         item.setNotes(values.getNotes());
         return repository.save(item);

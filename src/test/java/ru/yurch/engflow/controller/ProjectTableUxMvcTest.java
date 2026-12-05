@@ -119,6 +119,86 @@ class ProjectTableUxMvcTest {
         assertThat(catalog.existsById(item.getCatalogItem().getId())).isTrue();
     }
 
+    @Test
+    void catalogFormRetainsCollectionsAfterValidationAndReturnsNewItemToProject() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        Project project = new Project();
+        project.setName("Form project");
+        project.setDesignation("CATALOG-FORM");
+        project = projects.save(project);
+        ProjectItem analog = item(project, "Analog");
+        Organization supplier = new Organization();
+        supplier.setName("Form supplier");
+        supplier.getRoles().add(OrganizationRole.SUPPLIER);
+        supplier = organizations.save(supplier);
+        String create = mvc.perform(get("/catalog-items/new").param("projectId", project.getId().toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(create).contains("supplier-template", "analog-search", "maker-modal");
+        var invalid = mvc.perform(post("/catalog-items").param("projectId", project.getId().toString())
+                .param("name", "").param("suppliers[0].supplier.id", supplier.getId().toString())
+                .param("suppliers[0].supplierArticle", "UNSAVED")
+                .param("analogIds", analog.getCatalogItem().getId().toString())
+                .param("newManufacturerName", "Local manufacturer"))
+                .andExpect(status().isOk()).andReturn();
+        var form = (ru.yurch.engflow.dto.CatalogItemForm) invalid.getModelAndView().getModel().get("catalogItem");
+        assertThat(form.getSuppliers()).singleElement().satisfies(r -> assertThat(r.getSupplierArticle()).isEqualTo("UNSAVED"));
+        assertThat(form.getAnalogIds()).containsExactly(analog.getCatalogItem().getId());
+        String unit = units.findByName("шт.").orElseThrow().getId().toString();
+        var saved = mvc.perform(post("/catalog-items").param("projectId", project.getId().toString())
+                .param("name", "Catalog from project").param("measurementUnit.id", unit)
+                .param("suppliers[0].supplier.id", supplier.getId().toString())
+                .param("analogIds", analog.getCatalogItem().getId().toString())
+                .param("newManufacturerName", "Local manufacturer"))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        assertThat(saved.getResponse().getRedirectedUrl()).startsWith("/projects/" + project.getId() + "/items/new?catalogItemId=");
+    }
+
+    @Test
+    void configurationSupportsManufacturerWithSeveralRolesWithoutDuplicatingAllocations() throws Exception {
+        Project project = new Project();
+        project.setName("Multiple manufacturer roles");
+        project.setDesignation("MULTI-ROLE-MAKER");
+        project = projects.save(project);
+        Organization maker = new Organization();
+        maker.setName("Multirole");
+        maker.getRoles().addAll(java.util.Set.of(OrganizationRole.MANUFACTURER, OrganizationRole.SUPPLIER, OrganizationRole.CUSTOMER));
+        maker = organizations.save(maker);
+        ProjectItem row = item(project, "Role regression");
+        row.getCatalogItem().setManufacturerOrganization(maker);
+        catalog.save(row.getCatalogItem());
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        mvc.perform(get("/projects/" + project.getId() + "/configuration")).andExpect(status().isOk());
+    }
+
+    @Test
+    void directoryBulkPreviewRendersDependenciesAndMergePropertyChoices() throws Exception {
+        CatalogItem first = new CatalogItem();
+        first.setName("Lifecycle first");
+        first.setMeasurementUnit(units.findByName("шт.").orElseThrow());
+        first = catalog.save(first);
+        CatalogItem second = new CatalogItem();
+        second.setName("Lifecycle second");
+        second.setMeasurementUnit(units.findByName("шт.").orElseThrow());
+        second = catalog.save(second);
+        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        String list = mvc.perform(get("/catalog-items").param("archive", "all"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(list).contains("directory-select", "Восстановить", "Объединить");
+        String deletion = mvc.perform(post("/directories/ITEMS/preview").param("ids", first.getId().toString(), second.getId().toString())
+                .param("action", "delete")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(deletion).contains("Lifecycle first", "Lifecycle second", "Удалить только доступные записи");
+        String merge = mvc.perform(post("/directories/ITEMS/preview").param("ids", first.getId().toString(), second.getId().toString())
+                .param("action", "merge").param("primary", first.getId().toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(merge).contains("Подтвердить объединение", "manufacturer_id");
+        mvc.perform(post("/directories/ITEMS/execute").param("ids", first.getId().toString())
+                .param("action", "archive")).andExpect(status().is3xxRedirection());
+        String archived = mvc.perform(get("/catalog-items").param("archive", "archived"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(archived).contains("Lifecycle first", "В архиве").doesNotContain("Lifecycle second");
+        mvc.perform(get("/catalog-items/" + first.getId() + "/edit")).andExpect(status().isOk());
+    }
+
     private ProjectItem item(Project project, String name) {
         CatalogItem product = new CatalogItem();
         product.setName(name);

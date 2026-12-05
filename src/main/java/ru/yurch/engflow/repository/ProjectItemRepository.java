@@ -11,10 +11,23 @@ import ru.yurch.engflow.model.ProjectItem;
 
 public interface ProjectItemRepository extends JpaRepository<ProjectItem, Long> {
 
+    @Query("select item.catalogItem.id,count(distinct item.project.id) from ProjectItem item group by item.catalogItem.id")
+    List<Object[]> catalogUsageCounts();
+
+    @EntityGraph(
+            attributePaths = {
+                    "project",
+                    "catalogItem.measurementUnit",
+                    "allocations",
+                    "allocations.projectAssembly",
+                    "allocations.projectSubsection"})
+    List<ProjectItem> findByCatalogItemId(Long catalogItemId);
+
     @EntityGraph(
             attributePaths = {
                     "catalogItem",
                     "catalogItem.measurementUnit",
+                    "catalogItem.manufacturerOrganization",
                     "allocations",
                     "allocations.projectAssembly",
                     "allocations.projectSubsection"})
@@ -24,6 +37,7 @@ public interface ProjectItemRepository extends JpaRepository<ProjectItem, Long> 
             attributePaths = {
                     "catalogItem",
                     "catalogItem.measurementUnit",
+                    "catalogItem.manufacturerOrganization",
                     "allocations",
                     "allocations.projectAssembly",
                     "allocations.projectSubsection"})
@@ -33,11 +47,12 @@ public interface ProjectItemRepository extends JpaRepository<ProjectItem, Long> 
             attributePaths = {
                     "catalogItem",
                     "catalogItem.measurementUnit",
+                    "catalogItem.manufacturerOrganization",
                     "allocations",
                     "allocations.projectAssembly",
                     "allocations.projectSubsection"})
     @Query("""
-            select distinct item from ProjectItem item
+            select distinct item from ProjectItem item left join item.catalogItem.manufacturerOrganization maker
             where item.project.id = :projectId
               and (:assemblyId is null or exists (
                    select allocation.id from ProjectItemAllocation allocation
@@ -49,6 +64,8 @@ public interface ProjectItemRepository extends JpaRepository<ProjectItem, Long> 
                    or lower(coalesce(item.catalogItem.designation, '')) like lower(concat('%', :query, '%'))
                    or lower(item.catalogItem.name) like lower(concat('%', :query, '%'))
                    or lower(coalesce(item.catalogItem.manufacturer, '')) like lower(concat('%', :query, '%'))
+               or lower(coalesce(maker.name, '')) like lower(concat('%', :query, '%'))
+               or lower(coalesce(maker.shortName, '')) like lower(concat('%', :query, '%'))
                    or lower(coalesce(item.notes, '')) like lower(concat('%', :query, '%'))
                    or exists (select allocation.id from ProjectItemAllocation allocation
                               left join allocation.projectAssembly assembly

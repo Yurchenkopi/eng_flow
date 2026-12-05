@@ -8,7 +8,7 @@
     <div class="dashboard-metrics mb-3">
         <a class="metric-card" href="#projects"><span>Активные проекты</span><strong th:text="${desk.projects.size()}"></strong></a>
         <a class="metric-card" th:each="metric : ${desk.counts}" th:href="@{/#attention(category=${metric.key})}">
-            <span th:text="${metric.key.label}"></span><strong th:text="${metric.value}"></strong>
+            <span th:title="${metric.key.name() == 'WORKSHOP' ? 'Учитываются уже полученные изделия, доступные для передачи в цех' : metric.key.label}" th:text="${metric.key.label}"></span><strong th:text="${metric.value}"></strong>
         </a>
     </div>
     <section class="content-card mb-3" id="projects">

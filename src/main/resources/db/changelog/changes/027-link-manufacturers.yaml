@@ -1,0 +1,21 @@
+databaseChangeLog:
+  - changeSet:
+      id: 027-link-manufacturers
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: catalog_items
+            columns:
+              - column: { name: manufacturer_id, type: BIGINT }
+        - addForeignKeyConstraint:
+            baseTableName: catalog_items
+            baseColumnNames: manufacturer_id
+            referencedTableName: organizations
+            referencedColumnNames: id
+            constraintName: fk_catalog_items_manufacturer
+        - createIndex:
+            tableName: catalog_items
+            indexName: idx_catalog_items_manufacturer_id
+            columns: [{ column: { name: manufacturer_id } }]
+        - customChange:
+            class: ru.yurch.engflow.migration.ManufacturerMigration

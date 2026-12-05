@@ -178,7 +178,7 @@ public class MaterialTransferController {
 
     private void formData(MaterialTransfer transfer, boolean editing, Model model) {
         service.hydrateForForm(transfer);
-        model.addAttribute("organizations", organizations.findAll());
+        model.addAttribute("organizations", organizations.choices(transfer.getRecipientOrganization()));
         model.addAttribute("editing", editing);
         if (editing && transfer.getId() != null) {
             model.addAttribute("availableProjectItems", service.availableProjectItems(transfer.getId()));

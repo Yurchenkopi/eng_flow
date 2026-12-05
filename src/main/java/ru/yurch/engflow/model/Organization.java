@@ -24,6 +24,16 @@ public class Organization {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
+    @Column(name = "archived_at")
+    private java.time.Instant archivedAt;
+
+    public java.time.Instant getArchivedAt() {
+        return archivedAt;
+    }
+
+    public void setArchivedAt(java.time.Instant value) {
+        archivedAt = value;
+    }
 
     @NotBlank(message = "Укажите наименование организации")
     @Size(max = 255, message = "Наименование должно содержать не более 255 символов")
@@ -41,6 +51,7 @@ public class Organization {
     @Column(name = "notes", columnDefinition = "text")
     private String notes;
 
+    @org.hibernate.annotations.BatchSize(size = 100)
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "organization_roles", joinColumns = @JoinColumn(name = "organization_id"))
     @Enumerated(EnumType.STRING)

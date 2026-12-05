@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - changeSet:
+      id: 028-directory-lifecycle
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: catalog_items
+            columns:
+              - column: { name: archived_at, type: TIMESTAMP WITH TIME ZONE }
+        - addColumn:
+            tableName: organizations
+            columns:
+              - column: { name: archived_at, type: TIMESTAMP WITH TIME ZONE }

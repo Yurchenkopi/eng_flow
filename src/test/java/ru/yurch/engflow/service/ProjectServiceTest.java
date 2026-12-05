@@ -27,7 +27,7 @@ class ProjectServiceTest {
 
     @BeforeEach
     void setUp() {
-        projectService = new ProjectService(projectRepository);
+        projectService = new ProjectService(projectRepository, org.mockito.Mockito.mock(OrganizationService.class));
     }
 
     @Test

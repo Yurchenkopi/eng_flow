@@ -50,6 +50,9 @@ public class CatalogItemAnalogService {
         if (repository.existsByFirstCatalogItemIdAndSecondCatalogItemId(low, high)) {
             throw new IllegalArgumentException("Связь аналогов уже существует");
         }
+        if (catalogItems.findById(analogId).getArchivedAt() != null || catalogItems.findById(itemId).getArchivedAt() != null) {
+            throw new IllegalArgumentException("Аналог в архиве. Сначала восстановите его");
+        }
         CatalogItemAnalog relation = new CatalogItemAnalog();
         relation.setFirstCatalogItem(catalogItems.findById(low));
         relation.setSecondCatalogItem(catalogItems.findById(high));

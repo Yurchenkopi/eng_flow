@@ -129,7 +129,7 @@ public class TransferActService {
         Project project = requireProject(act, false);
         act.setId(null);
         act.setProject(project);
-        act.setManufacturerOrganization(requireManufacturer(act));
+        act.setManufacturerOrganization(organizations.selectable(requireManufacturer(act).getId(), null));
         act.setTransferred(false);
         int year = act.getActDate().getYear();
         act.setYear(year);
@@ -152,7 +152,7 @@ public class TransferActService {
         act.setDeliveredBy(input.getDeliveredBy());
         act.setReceivedBy(input.getReceivedBy());
         act.setNotes(input.getNotes());
-        act.setManufacturerOrganization(requireManufacturer(input));
+        act.setManufacturerOrganization(organizations.selectable(requireManufacturer(input).getId(), act.getManufacturerOrganization()));
         Map<Long, TransferActItem> existingById = act.getItems().stream()
                 .filter(line -> line.getId() != null)
                 .collect(Collectors.toMap(TransferActItem::getId, line -> line));

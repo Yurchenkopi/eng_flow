@@ -35,12 +35,20 @@ public class ItemSupplierService {
 
     @Transactional
     public ItemSupplier create(Long catalogItemId, ItemSupplier value) {
+        return create(catalogItemId, value, false);
+    }
+
+    @Transactional
+    ItemSupplier create(Long catalogItemId, ItemSupplier value, boolean retained) {
         CatalogItem item = catalogItems.findById(catalogItemId);
         if (value.getSupplier() == null || value.getSupplier().getId() == null) {
             throw new IllegalArgumentException("Выберите поставщика");
         }
         Organization supplier = organizations.findById(value.getSupplier().getId())
                 .orElseThrow(() -> new IllegalArgumentException("Организация не найдена"));
+        if (supplier.getArchivedAt() != null && !retained) {
+            throw new IllegalArgumentException("Поставщик в архиве. Сначала восстановите его");
+        }
         if (!supplier.getRoles().contains(OrganizationRole.SUPPLIER)) {
             throw new IllegalArgumentException("Организация не имеет роли поставщика");
         }
@@ -68,6 +76,10 @@ public class ItemSupplierService {
         relation.setSupplierArticle(trim(values.getSupplierArticle()));
         relation.setNotes(trim(values.getNotes()));
         return repository.save(relation);
+    }
+
+    public void flush() {
+        repository.flush();
     }
 
     private String trim(String value) {

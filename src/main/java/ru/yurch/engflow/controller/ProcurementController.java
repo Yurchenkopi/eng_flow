@@ -293,7 +293,15 @@ public class ProcurementController {
 
     private void formData(Long projectId, String title, Model model) {
         model.addAttribute("project", projects.findById(projectId));
-        model.addAttribute("suppliers", organizations.findSuppliers());
+        var current = (ru.yurch.engflow.model.Procurement) model.getAttribute("procurement");
+        var choices = new java.util.ArrayList<>(organizations.findSuppliers());
+        if (current != null && current.getId() != null) {
+            var supplier = service.find(projectId, current.getId()).getSupplier();
+            if (choices.stream().noneMatch(o -> o.getId().equals(supplier.getId()))) {
+                choices.add(supplier);
+            }
+        }
+        model.addAttribute("suppliers", choices);
         model.addAttribute("pageTitle", title);
     }
 

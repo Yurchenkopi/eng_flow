@@ -110,7 +110,7 @@ public class MaterialTransferService {
         Project project = requireProject(input);
         input.setId(null);
         input.setProject(project);
-        input.setRecipientOrganization(requireRecipient(input));
+        input.setRecipientOrganization(organizations.selectable(requireRecipient(input).getId(), null));
         validateAndAttach(input, null);
         MaterialTransfer saved = transfers.saveAndFlush(input);
         saveSnapshot(saved);
@@ -126,7 +126,7 @@ public class MaterialTransferService {
         }
         input.setId(id);
         input.setProject(project);
-        input.setRecipientOrganization(requireRecipient(input));
+        input.setRecipientOrganization(organizations.selectable(requireRecipient(input).getId(), current.getRecipientOrganization()));
         validateAndAttach(input, id);
         current.setTransferDate(input.getTransferDate());
         current.setRecipientOrganization(input.getRecipientOrganization());

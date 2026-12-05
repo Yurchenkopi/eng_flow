@@ -84,6 +84,11 @@ public class ProjectItemService {
         return result;
     }
 
+    public java.util.Map<Long, Long> catalogUsageCounts() {
+        return repository.catalogUsageCounts().stream().collect(java.util.stream.Collectors.toMap(
+                row -> (Long) row[0], row -> (Long) row[1]));
+    }
+
     public long countProjectsUsingCatalogItem(Long catalogItemId) {
         return repository.countProjectsUsingCatalogItem(catalogItemId);
     }
@@ -109,6 +114,9 @@ public class ProjectItemService {
         item.setId(null);
         item.setProject(projectService.findById(projectId));
         resolveReferences(projectId, item);
+        if (item.getCatalogItem().getArchivedAt() != null) {
+            throw new IllegalArgumentException("Изделие в архиве. Сначала восстановите его");
+        }
         findExisting(projectId, item.getCatalogItem().getId()).ifPresent(existing -> {
             throw new DuplicateProjectItemException(existing.getId());
         });
@@ -124,6 +132,10 @@ public class ProjectItemService {
     public ProjectItem update(Long projectId, Long id, ProjectItem values, boolean mergeConfirmed) {
         ProjectItem item = findByProjectAndId(projectId, id);
         resolveReferences(projectId, values);
+        if (values.getCatalogItem().getArchivedAt() != null
+                && !values.getCatalogItem().getId().equals(item.getCatalogItem().getId())) {
+            throw new IllegalArgumentException("Изделие в архиве. Сначала восстановите его");
+        }
         if (!item.getCatalogItem().getId().equals(values.getCatalogItem().getId())) {
             validateSameMeasurementUnit(item, values);
         }
@@ -188,6 +200,24 @@ public class ProjectItemService {
             throw new IllegalArgumentException("Нельзя объединить позиции: обе позиции уже добавлены в закупку «"
                     + collision.get().getProcurement().getDisplayNumber() + "»");
         }
+    }
+
+    @Transactional
+    public void moveCatalogReferences(Long sourceCatalogId, Long targetCatalogId) {
+        var sourceItems = repository.findByCatalogItemId(sourceCatalogId);
+        var targets = repository.findByCatalogItemId(targetCatalogId).stream()
+                .collect(java.util.stream.Collectors.toMap(item -> item.getProject().getId(), item -> item));
+        for (ProjectItem source : sourceItems) {
+            var target = Optional.ofNullable(targets.get(source.getProject().getId()));
+            if (target.isPresent()) {
+                validateSameMeasurementUnit(source, target.get());
+                validateMergeDependencies(source, target.get());
+                merge(source, target.get());
+            } else {
+                source.setCatalogItem(catalogItemService.findById(targetCatalogId));
+            }
+        }
+        repository.flush();
     }
 
     private ProjectItem merge(ProjectItem source, ProjectItem target) {
@@ -365,11 +395,7 @@ public class ProjectItemService {
     }
 
     private void initializeSuppliers(Collection<ProjectItem> items) {
-        for (ProjectItem item : items) {
-            for (ItemSupplier relation : item.getCatalogItem().getItemSuppliers()) {
-                relation.getSupplier().getName();
-            }
-        }
+        catalogItemService.initializeSuppliers(items.stream().map(item -> item.getCatalogItem().getId()).distinct().toList());
     }
 
     private String assemblyNames(ProjectItem item) {

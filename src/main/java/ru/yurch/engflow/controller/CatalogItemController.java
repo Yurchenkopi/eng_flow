@@ -3,7 +3,6 @@ package ru.yurch.engflow.controller;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.Collectors;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -16,7 +15,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import ru.yurch.engflow.model.CatalogItem;
-import ru.yurch.engflow.model.ItemSupplier;
+import ru.yurch.engflow.dto.CatalogItemForm;
+import ru.yurch.engflow.service.CatalogItemFormService;
 import ru.yurch.engflow.service.CatalogItemService;
 import ru.yurch.engflow.service.ItemSupplierService;
 import ru.yurch.engflow.service.MeasurementUnitService;
@@ -28,6 +28,7 @@ import ru.yurch.engflow.service.ProjectItemService;
 public class CatalogItemController {
 
     private final CatalogItemService service;
+    private final CatalogItemFormService forms;
     private final ProjectItemService projectItemService;
     private final ItemSupplierService itemSuppliers;
     private final OrganizationService organizations;
@@ -36,12 +37,14 @@ public class CatalogItemController {
 
     public CatalogItemController(
             CatalogItemService service,
+            CatalogItemFormService forms,
             ProjectItemService projectItemService,
             ItemSupplierService itemSuppliers,
             OrganizationService organizations,
             MeasurementUnitService units,
             ru.yurch.engflow.service.CatalogItemAnalogService analogs) {
         this.service = service;
+        this.forms = forms;
         this.projectItemService = projectItemService;
         this.itemSuppliers = itemSuppliers;
         this.organizations = organizations;
@@ -53,12 +56,17 @@ public class CatalogItemController {
     public String list(
             @RequestParam(required = false) String query,
             @RequestParam(defaultValue = "name") String sort,
+            @RequestParam(defaultValue = "active") String archive,
             @RequestParam(defaultValue = "asc") String direction,
             Model model) {
-        List<CatalogItem> items = service.findAll(query, sort, direction);
+        List<CatalogItem> items = service.findAllIncludingArchived(query, sort, direction).stream()
+                .filter(item -> "all".equals(archive) || ("archived".equals(archive)
+                        ? item.getArchivedAt() != null
+                        : item.getArchivedAt() == null))
+                .toList();
+        model.addAttribute("archive", archive);
         model.addAttribute("items", items);
-        model.addAttribute("usageCounts", items.stream()
-                .collect(Collectors.toMap(CatalogItem::getId, item -> projectItemService.countProjectsUsingCatalogItem(item.getId()))));
+        model.addAttribute("usageCounts", projectItemService.catalogUsageCounts());
         model.addAttribute("query", query);
         model.addAttribute("sort", sort);
         model.addAttribute("direction", direction);
@@ -75,9 +83,23 @@ public class CatalogItemController {
                 .toList();
     }
 
+    @GetMapping("/manufacturers")
+    @ResponseBody
+    public List<Map<String, Object>> manufacturers(@RequestParam String query, @RequestParam(defaultValue = "false") boolean all) {
+        String normalized = ru.yurch.engflow.migration.ManufacturerMigration.normalize(query);
+        return organizations.findAll().stream()
+                .filter(o -> o.getArchivedAt() == null)
+                .filter(o -> all || o.getRoles().contains(ru.yurch.engflow.model.OrganizationRole.MANUFACTURER))
+                .filter(o -> ru.yurch.engflow.migration.ManufacturerMigration.normalize(o.getName()).contains(normalized)
+                        || ru.yurch.engflow.migration.ManufacturerMigration.normalize(o.getShortName()).contains(normalized))
+                .limit(30).map(o -> Map.<String, Object>of("id", o.getId(), "name", o.getName(),
+                        "shortName", o.getShortName() == null ? "" : o.getShortName()))
+                .toList();
+    }
+
     @GetMapping("/new")
     public String createForm(@RequestParam(required = false) Long projectId, Model model) {
-        CatalogItem item = new CatalogItem();
+        CatalogItemForm item = new CatalogItemForm();
         model.addAttribute("catalogItem", item);
         formData(model, "Новое изделие", projectId);
         return "catalog-items/form";
@@ -85,7 +107,7 @@ public class CatalogItemController {
 
     @PostMapping
     public String create(
-            @Valid @ModelAttribute CatalogItem catalogItem,
+            @Valid @ModelAttribute("catalogItem") CatalogItemForm catalogItem,
             BindingResult result,
             @RequestParam(required = false) Long projectId,
             Model model,
@@ -94,7 +116,14 @@ public class CatalogItemController {
             formData(model, "Новое изделие", projectId);
             return "catalog-items/form";
         }
-        CatalogItem saved = service.create(catalogItem);
+        CatalogItem saved;
+        try {
+            saved = forms.save(null, catalogItem);
+        } catch (IllegalArgumentException exception) {
+            result.reject("catalogItem", exception.getMessage());
+            formData(model, "Новое изделие", projectId);
+            return "catalog-items/form";
+        }
         redirect.addFlashAttribute("successMessage", "Изделие создано");
         return projectId == null
                 ? "redirect:/catalog-items"
@@ -103,14 +132,14 @@ public class CatalogItemController {
 
     @GetMapping("/{id}/edit")
     public String editForm(@PathVariable Long id, Model model) {
-        model.addAttribute("catalogItem", service.findById(id));
+        model.addAttribute("catalogItem", forms.prepare(service.findById(id)));
         formData(model, "Редактирование изделия", null);
         return "catalog-items/form";
     }
 
     @GetMapping("/{id}/copy")
     public String copyForm(@PathVariable Long id, Model model) {
-        model.addAttribute("catalogItem", service.prepareCopy(id));
+        model.addAttribute("catalogItem", forms.prepare(service.prepareCopy(id)));
         formData(model, "Копия изделия", null);
         return "catalog-items/form";
     }
@@ -118,7 +147,7 @@ public class CatalogItemController {
     @PostMapping("/{id}")
     public String update(
             @PathVariable Long id,
-            @Valid @ModelAttribute CatalogItem catalogItem,
+            @Valid @ModelAttribute("catalogItem") CatalogItemForm catalogItem,
             BindingResult result,
             Model model,
             RedirectAttributes redirect) {
@@ -127,7 +156,14 @@ public class CatalogItemController {
             formData(model, "Редактирование изделия", null);
             return "catalog-items/form";
         }
-        service.update(id, catalogItem);
+        try {
+            forms.save(id, catalogItem);
+        } catch (IllegalArgumentException exception) {
+            result.reject("catalogItem", exception.getMessage());
+            catalogItem.setId(id);
+            formData(model, "Редактирование изделия", null);
+            return "catalog-items/form";
+        }
         redirect.addFlashAttribute("successMessage", "Изделие обновлено");
         return "redirect:/catalog-items";
     }
@@ -136,13 +172,17 @@ public class CatalogItemController {
         model.addAttribute("pageTitle", title);
         model.addAttribute("projectId", projectId);
         model.addAttribute("measurementUnits", units.findAll());
-        CatalogItem item = (CatalogItem) model.getAttribute("catalogItem");
-        if (item != null && item.getId() != null) {
-            model.addAttribute("itemSuppliers", itemSuppliers.findByCatalogItem(item.getId()));
-            model.addAttribute("availableSuppliers", organizations.findSuppliers());
-            model.addAttribute("newItemSupplier", new ItemSupplier());
-            model.addAttribute("analogRelations", analogs.relations(item.getId()));
-            model.addAttribute("analogCandidates", service.findAll(null));
+        var current = (CatalogItemForm) model.getAttribute("catalogItem");
+        var supplierChoices = new java.util.LinkedHashMap<Long, ru.yurch.engflow.model.Organization>();
+        organizations.findSuppliers().forEach(o -> supplierChoices.put(o.getId(), o));
+        if (current.getId() != null) {
+            itemSuppliers.findByCatalogItem(current.getId()).forEach(r -> supplierChoices.put(r.getSupplier().getId(), r.getSupplier()));
+        }
+        model.addAttribute("availableSuppliers", supplierChoices.values());
+        CatalogItemForm form = (CatalogItemForm) model.getAttribute("catalogItem");
+        model.addAttribute("selectedAnalogs", form.getAnalogIds().stream().map(service::findById).toList());
+        if (form.getManufacturerId() != null) {
+            model.addAttribute("selectedManufacturer", organizations.findById(form.getManufacturerId()));
         }
     }
 }
