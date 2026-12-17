@@ -391,6 +391,10 @@ public class SupplierInvoiceService {
         }
     }
 
+    public List<Object[]> outstandingDates(Long projectId, Collection<Long> ids) {
+        return lines.outstandingDates(projectId, ids);
+    }
+
     public List<SupplierInvoiceLine> linesForProjectItems(Long projectId, Collection<Long> itemIds) {
         if (itemIds == null || itemIds.isEmpty()) {
             return List.of();
@@ -609,9 +613,7 @@ public class SupplierInvoiceService {
         if (invoice.getPaymentSubmittedDate() == null) {
             return;
         }
-        BigDecimal otherOrdered = lines.orderedByProcurementLineExcludingInvoice(line.getProcurementLine().getId(), invoice.getId());
-        BigDecimal received = deliveryLines.receivedByProcurementLine(line.getProcurementLine().getId());
-        if (otherOrdered.add(replacementQuantity).compareTo(received) < 0) {
+        if (replacementQuantity.compareTo(deliveryLines.receivedByInvoiceLine(line.getId())) < 0) {
             throw new IllegalStateException("Нельзя уменьшить заказанное количество ниже уже полученного");
         }
     }
@@ -620,15 +622,16 @@ public class SupplierInvoiceService {
         if (invoice.getPaymentSubmittedDate() == null || paymentSubmittedDate != null) {
             return;
         }
-        for (SupplierInvoiceLine line : lines.findBySupplierInvoiceIdOrderByIdAsc(invoice.getId())) {
-            BigDecimal received = deliveryLines.receivedByProcurementLine(line.getProcurementLine().getId());
-            BigDecimal orderedWithoutInvoice = lines.orderedByProcurementLineExcludingInvoice(
-                    line.getProcurementLine().getId(), invoice.getId());
-            if (received.compareTo(orderedWithoutInvoice) > 0) {
-                throw new IllegalStateException(
-                        "Нельзя отменить передачу в оплату или удалить счет: полученное количество превысит заказанное");
-            }
+        if (!deliveryLines.totals(Set.of(invoice.getId())).isEmpty()) {
+            throw new IllegalStateException("По счёту есть приходы. Нельзя отменить передачу в оплату или удалить счёт");
         }
+    }
+
+    public Set<Long> receivable(List<SupplierInvoice> values, Long scope) {
+        return values.isEmpty()
+                ? Set.of()
+                : deliveryLines.openInvoices(
+                        values.stream().map(SupplierInvoice::getId).collect(java.util.stream.Collectors.toSet()), scope);
     }
 
     private StoredFile storeInvoiceFile(SupplierInvoice invoice, MultipartFile file) {

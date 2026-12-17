@@ -24,7 +24,7 @@
             <tbody>
             <tr th:each="invoice:${invoices}">
                 <td th:text="${#temporals.format(invoice.invoiceDate,'dd.MM.yyyy')}"></td>
-                <td><a th:href="@{/invoices/{id}(id=${invoice.id})}" th:text="${invoice.invoiceNumber}"></a></td>
+                <td><a th:href="@{/invoices/{id}(id=${invoice.id})}" th:text="${invoice.invoiceNumber}"></a> <a class="btn btn-sm btn-outline-primary" th:if="${receivable.contains(invoice.id)}" th:href="@{/invoices/{i}/deliveries/new(i=${invoice.id})}">Добавить приход</a></td>
                 <td th:text="${invoice.supplier.shortName?:invoice.supplier.name}"></td>
                 <td><span th:each="project,stat:${invoiceProjects[invoice.id]}" th:text="${project.designation+(stat.last?'':', ')}"></span><span th:if="${#lists.isEmpty(invoiceProjects[invoice.id])}">—</span></td>
                 <td class="text-end money-value"><span th:text="${@money.format(invoiceSummaries[invoice.id].knownTotal,invoice.currencyCode)}"></span><small class="cell-meta text-warning" th:if="${invoiceSummaries[invoice.id].missingPriceLines>0}" th:text="${'+'+invoiceSummaries[invoice.id].missingPriceLines+' без цены'}"></small></td>

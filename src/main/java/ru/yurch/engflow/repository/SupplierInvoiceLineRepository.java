@@ -40,6 +40,7 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
                     "supplierInvoice.supplier",
                     "procurementLine",
                     "procurementLine.procurement",
+                    "procurementLine.procurement.supplier",
                     "procurementLine.procurement.project",
                     "procurementLine.projectItem",
                     "procurementLine.projectItem.catalogItem",
@@ -130,4 +131,13 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
     List<SupplierInvoiceLine> findForProjectItems(
             @Param("projectId") Long projectId,
             @Param("projectItemIds") Collection<Long> projectItemIds);
+
+    @Query("""
+            select l.procurementLine.projectItem.id, l.plannedDeliveryDate, l.supplierInvoice.paidDate, l.deliveryTermType
+            from SupplierInvoiceLine l
+            where l.procurementLine.procurement.project.id=:projectId and l.procurementLine.projectItem.id in :ids
+              and l.plannedDeliveryDate is not null and l.supplierInvoice.paymentSubmittedDate is not null
+              and l.quantity>(select coalesce(sum(d.quantity),0) from SupplierDeliveryLine d where d.supplierInvoiceLine=l)
+            """)
+    List<Object[]> outstandingDates(Long projectId, java.util.Collection<Long> ids);
 }

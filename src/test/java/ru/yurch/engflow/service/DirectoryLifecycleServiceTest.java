@@ -329,7 +329,8 @@ class DirectoryLifecycleServiceTest {
                 Map.of("supplier_invoice_id", invoice, "procurement_line_id", orderLine, "quantity", 1));
         long receipt = insert("supplier_deliveries", Map.of("procurement_id", order, "received_date", LocalDate.now(),
                 "created_at", Instant.now(), "updated_at", Instant.now()));
-        insert("supplier_delivery_lines", Map.of("supplier_delivery_id", receipt, "procurement_line_id", orderLine, "quantity", 1));
+        insert("supplier_delivery_lines", Map.of("supplier_delivery_id", receipt, "supplier_invoice_line_id", invoiceLine,
+                "procurement_line_id", orderLine, "quantity", 1));
         long act = insert("transfer_acts",
                 Map.of("project_id", project.getId(), "manufacturer_organization_id", supplier.getId(), "number", 1,
                         "act_year", 2026, "act_date", LocalDate.now(), "delivered_date", LocalDate.now(), "received_date", LocalDate.now(),

@@ -28,6 +28,7 @@ import ru.yurch.engflow.repository.TransferActRepository;
 @Transactional(readOnly = true)
 public class TransferActService {
 
+    private final ProductionBalance production;
     private final TransferActRepository acts;
     private final TransferActItemRepository items;
     private final TransferActNumberSequenceRepository sequences;
@@ -38,6 +39,7 @@ public class TransferActService {
     private final OrganizationService organizations;
 
     public TransferActService(
+            ProductionBalance production,
             TransferActRepository acts,
             TransferActItemRepository items,
             TransferActNumberSequenceRepository sequences,
@@ -46,6 +48,7 @@ public class TransferActService {
             ru.yurch.engflow.repository.LaserCuttingItemRepository laserItems,
             LaserCuttingService laserCutting,
             OrganizationService organizations) {
+        this.production = production;
         this.acts = acts;
         this.items = items;
         this.sequences = sequences;
@@ -187,6 +190,10 @@ public class TransferActService {
             throw new IllegalArgumentException("Пустой акт нельзя отметить как переданный");
         }
         attachAndValidate(act, act.getProject());
+        Map<Long, BigDecimal> quantities = new java.util.TreeMap<>();
+        act.getItems().stream().filter(row -> row.getProjectItemAllocation() != null).forEach(
+                row -> quantities.merge(row.getProjectItemAllocation().getProjectItem().getId(), row.getQuantity(), BigDecimal::add));
+        production.check(quantities);
         act.setTransferred(true);
     }
 

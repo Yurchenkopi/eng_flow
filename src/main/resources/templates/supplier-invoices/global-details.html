@@ -40,6 +40,8 @@
         </table></div>
     </section>
     <th:block th:with="postUrl=@{/invoices/{id}/delete(id=${invoice.id})}"><th:block th:if="${invoice.paidDate==null and permissions.canPost(postUrl)}"><form method="post" th:action="@{/invoices/{id}/delete(id=${invoice.id})}" onsubmit="return confirm('Полностью удалить счет, все его строки во всех проектах и managed file?')"><button class="btn btn-outline-danger">Удалить счет полностью</button></form></th:block></th:block>
+    <section th:replace="~{supplier-deliveries/history :: invoice}"></section>
+    <section th:replace="~{supplier-deliveries/history :: history}"></section>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 </body>

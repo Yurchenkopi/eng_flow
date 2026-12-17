@@ -41,8 +41,6 @@
                 <td><span th:text="${#temporals.format(r.submitted,'dd.MM.yyyy')}"></span><small class="cell-meta" th:text="${r.sender?:'Не указан'}"></small></td>
                 <td><span th:classappend="${r.paid!=null and r.delivery.name()=='OVERDUE'}?'late'" th:text="${r.paid==null and r.delivery.name()=='OVERDUE' ? 'Ожидает оплаты' : r.delivery.label}"></span>
                     <small class="cell-meta" th:text="${r.dates}"></small>
-                    <small class="cell-meta" th:if="${r.preliminaryOverdue}">Предварительная просрочка</small>
-                    <small class="cell-meta" th:if="${r.uncertain}">Частичный приход по позиции закупки. Распределение по счетам неизвестно</small>
                     <small class="cell-meta" th:if="${r.partial and r.delivery.name()!='RECEIVED'}">Получено частично</small></td>
                 <td><span class="pay-state" th:classappend="${r.paid!=null}?'paid'" th:text="${r.paid==null?'К оплате':'Оплачен'}"></span>
                     <small class="cell-meta" th:if="${r.paid!=null}" th:text="${#temporals.format(r.paid,'dd.MM.yyyy')+' · '+r.author}"></small></td>
@@ -51,6 +49,7 @@
                         <svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6m-6 4h6"/></svg></a>
                     <button class="btn btn-sm btn-outline-primary" type="button" th:if="${r.paid==null}" data-pay
                         th:attr="data-url=@{/invoices/{id}/confirm-payment(id=${r.id})},data-number=${r.number},data-supplier=${r.supplier},data-amount=${amount}">Оплачено</button>
+                     <a class="btn btn-sm btn-outline-primary" th:if="${r.receivable}" th:href="@{/invoices/{i}/deliveries/new(i=${r.id})}">Добавить приход</a>
                 </div></td>
             </tr><tr th:if="${desk.total==0}"><td th:colspan="${desk.hasActions ? 7 : 6}" class="empty-state">По выбранным условиям счетов нет</td></tr></tbody>
         </table></div>

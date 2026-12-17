@@ -375,10 +375,9 @@ public class ProcurementService {
                     "Закупку нельзя удалить: позиции ее счетов используются в накладной. "
                             + "Сначала измените распределение по счетам в накладной");
         }
-        deliveryLines.deleteByDeliveryProcurementId(id);
-        deliveryLines.flush();
-        deliveries.deleteByProcurementId(id);
-        deliveries.flush();
+        if (deliveryLines.receivedByProcurement(id).signum() > 0) {
+            throw new IllegalStateException("Нельзя удалить закупку с приходами");
+        }
         invoiceLines.deleteAll(invoiceLines.findByProcurementId(id));
         invoiceLines.flush();
         lines.deleteByProcurementId(id);

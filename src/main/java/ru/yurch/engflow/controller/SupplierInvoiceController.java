@@ -30,10 +30,16 @@ import ru.yurch.engflow.service.SupplierInvoiceService;
 @RequestMapping("/projects/{projectId}/procurements/{procurementId}/invoices")
 public class SupplierInvoiceController {
 
+    private final ru.yurch.engflow.service.SupplierDeliveryService receipts;
+
     private final SupplierInvoiceService service;
     private final ProcurementService procurements;
 
-    public SupplierInvoiceController(SupplierInvoiceService service, ProcurementService procurements) {
+    public SupplierInvoiceController(
+            SupplierInvoiceService service,
+            ProcurementService procurements,
+            ru.yurch.engflow.service.SupplierDeliveryService receipts) {
+        this.receipts = receipts;
         this.service = service;
         this.procurements = procurements;
     }
@@ -79,6 +85,10 @@ public class SupplierInvoiceController {
         model.addAttribute("procurement", procurement);
         model.addAttribute("invoice", invoice);
         model.addAttribute("invoiceLines", service.lines(id, procurementId));
+        model.addAttribute("positions", receipts.positions(id, procurementId, null));
+        model.addAttribute("deliveries",
+                receipts.history(id).stream().filter(d -> procurementId.equals(d.getProcurement().getId())).toList());
+        model.addAttribute("scope", procurementId);
         model.addAttribute("invoiceSummary", service.invoiceSummary(id));
         model.addAttribute("invoiceProjects", service.projectsForInvoices(java.util.List.of(invoice)).get(invoice.getId()));
         var availableLines = service.availableProcurementLines(projectId, procurementId, id);

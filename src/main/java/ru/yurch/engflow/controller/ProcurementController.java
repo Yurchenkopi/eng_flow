@@ -156,6 +156,7 @@ public class ProcurementController {
         model.addAttribute("procurement", procurement);
         model.addAttribute("procurementLines", procurementLines);
         var procurementInvoices = service.invoices(id);
+        model.addAttribute("receivable", invoices.receivable(procurementInvoices, id));
         model.addAttribute("invoices", procurementInvoices);
         model.addAttribute("invoiceSummaries", invoices.invoiceSummaries(procurementInvoices));
         var invoiceCandidates = invoices.candidatesForProcurement(projectId, id);

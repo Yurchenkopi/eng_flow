@@ -1,23 +1,54 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments/layout :: head(${pageTitle})}"></head>
+<head th:replace="~{fragments/layout :: head('Приход по счёту')}"></head>
 <body>
-<nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
-<main class="app-container-wide">
-    <a class="back-link" th:href="@{/projects/{p}/procurements/{id}(p=${project.id},id=${procurement.id})}">← К закупке</a>
-    <header class="page-header"><div><h1 class="page-title" th:text="${pageTitle}"></h1><p class="page-subtitle" th:text="${procurement.displayNumber}"></p></div></header>
+<nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
+<main class="app-container-wide" th:with="edit=${current!=null},back=${scope==null ? '/invoices/'+invoice.id : '/projects/'+positions[0].line.procurementLine.procurement.project.id+'/procurements/'+scope}">
+    <a class="back-link" th:href="${back}" th:text="${scope==null?'← К счёту':'← К закупке'}"></a>
+    <header class="page-header">
+        <div><h1 class="page-title" th:text="${edit?'Редактирование прихода':'Регистрация прихода'}"></h1>
+            <p class="page-subtitle" th:text="${invoice.supplier.name}"></p>
+            <small th:if="${edit}" th:insert="~{supplier-deliveries/history :: audit(${current})}"></small>
+        </div>
+        <a class="btn btn-secondary btn-sm" th:if="${!edit and scope!=null}" th:href="@{/invoices/{i}/deliveries/new(i=${invoice.id})}">Перейти ко всему счёту</a>
+    </header>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <th:block th:with="postUrl=${delivery.id == null} ? @{/projects/{p}/procurements/{id}/deliveries(p=${project.id},id=${procurement.id})} : @{/projects/{p}/procurements/{pr}/deliveries/{id}(p=${project.id},pr=${procurement.id},id=${delivery.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card" method="post" th:object="${delivery}" th:action="${delivery.id == null} ? @{/projects/{p}/procurements/{id}/deliveries(p=${project.id},id=${procurement.id})} : @{/projects/{p}/procurements/{pr}/deliveries/{id}(p=${project.id},pr=${procurement.id},id=${delivery.id})}">
-<p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
-        <input type="hidden" th:field="*{id}">
-        <div class="row g-3 mb-3"><div class="col-md-4"><label class="form-label">Дата прихода</label><input class="form-control" type="date" th:field="*{receivedDate}" required></div><div class="col-md-8"><label class="form-label">Примечание</label><input class="form-control" th:field="*{notes}"></div></div>
-        <div class="table-responsive"><table class="table data-table"><thead><tr><th>Изделие</th><th>Заказано</th><th>Уже получено</th><th>Осталось</th><th>Получено сейчас</th><th>Ед.</th></tr></thead><tbody>
-            <tr th:each="line,stat:${procurementLines}"><td><strong th:text="${line.projectItem.catalogItem.designation?:'—'}"></strong><small class="cell-meta" th:text="${line.projectItem.catalogItem.name}"></small><input type="hidden" th:field="*{lines[__${stat.index}__].id}"><input type="hidden" th:field="*{lines[__${stat.index}__].procurementLine.id}"></td><td th:text="${lineProgress[line.id].orderedQuantity.stripTrailingZeros().toPlainString()}"></td><td th:text="${lineProgress[line.id].receivedQuantity.stripTrailingZeros().toPlainString()}"></td><td th:text="${lineProgress[line.id].remainingToReceive.stripTrailingZeros().toPlainString()}"></td><td><input class="form-control form-control-sm" type="number" min="0" th:max="${lineMaximum[line.id]}" th:step="${line.projectItem.catalogItem.quantityStep}" th:field="*{lines[__${stat.index}__].quantity}"></td><td th:text="${line.projectItem.catalogItem.unit}"></td></tr>
-            <tr th:if="${#lists.isEmpty(procurementLines)}"><td colspan="6"><div class="empty-state">В закупке нет позиций</div></td></tr>
-        </tbody></table></div>
-        <div class="form-actions"><a class="btn btn-secondary" th:href="@{/projects/{p}/procurements/{id}(p=${project.id},id=${procurement.id})}">Отмена</a><th:block th:if="${writeAllowed}"><button class="btn btn-primary">Сохранить приход</button></th:block></div>
-    </fieldset></form></th:block></th:block>
+    <form class="content-card" method="post" th:object="${delivery}" th:action="${edit ? back+'/deliveries/'+current.id : '/invoices/'+invoice.id+'/deliveries'}">
+        <input th:if="${edit}" type="hidden" th:field="*{revision}">
+        <input th:if="${!edit and scope!=null}" type="hidden" name="procurementId" th:value="${scope}">
+        <div class="d-flex flex-wrap gap-3 p-3 align-items-end">
+            <div th:if="${!edit}"><strong th:text="${'Счёт № '+invoice.invoiceNumber+' от '+#temporals.format(invoice.invoiceDate,'dd.MM.yyyy')}"></strong>
+                <small class="cell-meta" th:text="${invoice.paidDate==null?'Нет отметки об оплате':'Оплачен '+#temporals.format(invoice.paidDate,'dd.MM.yyyy')}"></small></div>
+            <label>Дата прихода<input class="form-control form-control-sm" type="date" th:field="*{receivedDate}" required
+                th:min="${edit?null:invoice.paidDate}" th:max="${edit?null:#temporals.createToday()}"></label>
+            <label class="flex-grow-1">Примечание<input class="form-control form-control-sm" th:field="*{notes}"></label>
+        </div>
+        <div th:replace="~{supplier-deliveries/history :: balances(true)}"></div>
+        <div class="d-flex flex-wrap gap-2 align-items-center p-3">
+            <th:block th:if="${available}">
+                <button type="button" class="btn btn-sm btn-outline-primary" id="fill">Получен весь остаток</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="clear">Сбросить</button>
+                <span class="text-muted small me-auto" aria-live="polite">Выбрано позиций · <b id="count"></b></span>
+                <button class="btn btn-primary btn-sm" th:text="${edit?'Сохранить приход':'Зарегистрировать приход'}"></button>
+            </th:block>
+            <span class="text-muted me-auto" th:unless="${available}">Нет доступных позиций. Проверьте оплату и остатки.</span>
+            <a class="btn btn-secondary btn-sm" th:href="${back}">Отмена</a>
+        </div>
+    </form>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
-</body>
-</html>
+<script th:if="${available}">
+    const fields = [...document.querySelectorAll('[data-receipt]')];
+    function recount() {
+        document.querySelector('#count').textContent = fields.filter(field => field.valueAsNumber > 0).length;
+    }
+    function fillReceipt(all) {
+        fields.forEach(field => field.value = all ? field.max : '0');
+        recount();
+    }
+    fields.forEach(field => field.addEventListener('input', recount));
+    document.querySelector('#fill').onclick = () => fillReceipt(true);
+    document.querySelector('#clear').onclick = () => fillReceipt(false);
+    recount();
+</script>
+</body></html>

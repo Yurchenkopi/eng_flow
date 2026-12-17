@@ -86,31 +86,32 @@ public class ProjectCostCalculationService {
             return Map.of();
         }
         List<Long> ids = items.stream().map(ProjectItem::getId).toList();
-        Map<Long, Boolean> estimates = new LinkedHashMap<>();
-        Map<Long, LocalDate> latest = new LinkedHashMap<>();
-        for (SupplierInvoiceLine line : invoices.linesForProjectItems(projectId, ids)) {
-            if (line.getPlannedDeliveryDate() != null) {
-                Long id = line.getProcurementLine().getProjectItem().getId();
-                LocalDate previous = latest.get(id);
-                if (previous == null || previous.isBefore(line.getPlannedDeliveryDate())) {
-                    latest.put(id, line.getPlannedDeliveryDate());
-                    estimates.put(id, line.isPreliminary());
-                } else if (previous.equals(line.getPlannedDeliveryDate()) && !line.isPreliminary()) {
-                    estimates.put(id, false);
-                }
-            }
-        }
         LocalDate today = LocalDate.now(clock);
         Map<Long, PlannedDeliveryInfo> result = new LinkedHashMap<>();
-        items.forEach(item -> {
-            ProcurementProgress itemProgress = progress.get(item.getId());
-            LocalDate date = latest.get(item.getId());
-            boolean complete = itemProgress != null
-                    && itemProgress.receivedQuantity().compareTo(itemProgress.requiredQuantity()) >= 0;
-            if (date != null && !complete) {
-                result.put(item.getId(), new PlannedDeliveryInfo(date, date.isBefore(today), estimates.get(item.getId())));
+        for (var row : invoices.outstandingDates(projectId, ids)) {
+            Long id = (Long) row[0];
+            LocalDate date = (LocalDate) row[1];
+            boolean paid = row[2] != null;
+            boolean preliminary = !paid && row[3] != ru.yurch.engflow.model.DeliveryTermType.FIXED_DATE;
+            var state = progress.get(id);
+            if (state != null && state.receivedQuantity().compareTo(state.requiredQuantity()) >= 0) {
+                continue;
             }
-        });
+            var next = new PlannedDeliveryInfo(date, paid && date.isBefore(today), preliminary);
+            result.merge(id, next, (old, value) -> {
+                if (old.overdue() != value.overdue()) {
+                    return old.overdue() ? old : value;
+                }
+                if (old.date().equals(value.date())) {
+                    return old.preliminary() ? value : old;
+                }
+                // Show the earliest missed deadline, otherwise the final expected delivery.
+                if (old.overdue()) {
+                    return old.date().isBefore(value.date()) ? old : value;
+                }
+                return old.date().isAfter(value.date()) ? old : value;
+            });
+        }
         return result;
     }
 }

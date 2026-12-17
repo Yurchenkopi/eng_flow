@@ -2,7 +2,9 @@ package ru.yurch.engflow.service;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.ArrayList;
+import java.time.Instant;
+import java.util.TreeMap;
+import ru.yurch.engflow.model.SupplierInvoiceLine;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -14,7 +16,6 @@ import ru.yurch.engflow.model.Procurement;
 import ru.yurch.engflow.model.ProcurementLine;
 import ru.yurch.engflow.model.SupplierDelivery;
 import ru.yurch.engflow.model.SupplierDeliveryLine;
-import ru.yurch.engflow.repository.ProcurementLineRepository;
 import ru.yurch.engflow.repository.ProcurementRepository;
 import ru.yurch.engflow.repository.SupplierDeliveryLineRepository;
 import ru.yurch.engflow.repository.SupplierDeliveryRepository;
@@ -30,7 +31,7 @@ public class SupplierDeliveryService {
     private final SupplierDeliveryRepository deliveries;
     private final SupplierDeliveryLineRepository deliveryLines;
     private final ProcurementRepository procurements;
-    private final ProcurementLineRepository procurementLines;
+    private final ProductionBalance production;
     private final SupplierInvoiceLineRepository invoiceLines;
 
     public SupplierDeliveryService(
@@ -39,14 +40,14 @@ public class SupplierDeliveryService {
             SupplierDeliveryRepository deliveries,
             SupplierDeliveryLineRepository deliveryLines,
             ProcurementRepository procurements,
-            ProcurementLineRepository procurementLines,
+            ProductionBalance production,
             SupplierInvoiceLineRepository invoiceLines) {
         this.currentUser = currentUser;
         this.jdbc = jdbc;
         this.deliveries = deliveries;
         this.deliveryLines = deliveryLines;
         this.procurements = procurements;
-        this.procurementLines = procurementLines;
+        this.production = production;
         this.invoiceLines = invoiceLines;
     }
 
@@ -60,29 +61,65 @@ public class SupplierDeliveryService {
         return deliveries.findByIdAndProcurementId(id, procurementId).orElseThrow(() -> new IllegalArgumentException("Приход не найден"));
     }
 
-    public SupplierDelivery prepare(Long projectId, Long procurementId) {
-        SupplierDelivery delivery = new SupplierDelivery();
-        delivery.setReceivedDate(LocalDate.now());
-        delivery.setProcurement(findProcurement(projectId, procurementId));
-        procurementLines.findByProcurementIdOrderByIdAsc(procurementId).forEach(line -> delivery.getLines().add(blankLine(line)));
-        return delivery;
+    public List<SupplierDelivery> history(Long invoiceId) {
+        return deliveries.history(invoiceId);
+    }
+
+    public record Position(SupplierInvoiceLine line, BigDecimal received, BigDecimal remaining, BigDecimal maximum, BigDecimal previous) {
+    }
+
+    public List<Position> positions(Long invoiceId, Long scope, SupplierDelivery current) {
+        Map<Long, BigDecimal> own = new LinkedHashMap<>();
+        Set<Long> ids = new HashSet<>();
+        if (current == null) {
+            ids.add(invoiceId);
+        } else {
+            for (var entry : current.getLines()) {
+                ids.add(entry.getSupplierInvoiceLine().getSupplierInvoice().getId());
+                own.put(entry.getSupplierInvoiceLine().getId(), entry.getQuantity());
+            }
+        }
+        Map<Long, BigDecimal> totals = new LinkedHashMap<>();
+        deliveryLines.totals(ids).forEach(row -> totals.put((Long) row[0], (BigDecimal) row[1]));
+        return invoiceLines.findForInvoices(ids).stream()
+                .filter(line -> scope == null || scope.equals(line.getProcurementLine().getProcurement().getId()))
+                .filter(line -> current == null || own.containsKey(line.getId()))
+                .map(line -> {
+                    BigDecimal previous = own.getOrDefault(line.getId(), BigDecimal.ZERO);
+                    BigDecimal other = totals.getOrDefault(line.getId(), BigDecimal.ZERO).subtract(previous);
+                    BigDecimal remaining = line.getQuantity().subtract(other);
+                    var invoice = line.getSupplierInvoice();
+                    BigDecimal maximum = invoice.getPaidDate() == null || invoice.getPaymentSubmittedDate() == null ? previous : remaining;
+                    return new Position(line, other, remaining, maximum, previous);
+                }).toList();
+    }
+
+    public SupplierDelivery prepare(Long invoiceId, Long scope) {
+        SupplierDelivery result = new SupplierDelivery();
+        result.setReceivedDate(LocalDate.now());
+        for (var position : positions(invoiceId, scope, null)) {
+            if (position.maximum().signum() > 0) {
+                var line = new SupplierDeliveryLine();
+                line.setSupplierInvoiceLine(position.line());
+                line.setQuantity(BigDecimal.ZERO);
+                result.getLines().add(line);
+            }
+        }
+        return result;
     }
 
     public SupplierDelivery prepareForEdit(Long projectId, Long procurementId, Long id) {
         SupplierDelivery current = find(projectId, procurementId, id);
         SupplierDelivery input = new SupplierDelivery();
-        input.setId(current.getId());
-        input.setProcurement(current.getProcurement());
+        input.setId(id);
+        input.setRevision(current.getRevision());
         input.setReceivedDate(current.getReceivedDate());
         input.setNotes(current.getNotes());
-        for (ProcurementLine procurementLine : procurementLines.findByProcurementIdOrderByIdAsc(procurementId)) {
-            SupplierDeliveryLine formLine = blankLine(procurementLine);
-            current.getLines().stream().filter(line -> line.getProcurementLine().getId().equals(procurementLine.getId())).findFirst()
-                    .ifPresent(existing -> {
-                        formLine.setId(existing.getId());
-                        formLine.setQuantity(existing.getQuantity());
-                    });
-            input.getLines().add(formLine);
+        for (var entry : current.getLines()) {
+            var line = new SupplierDeliveryLine();
+            line.setSupplierInvoiceLine(entry.getSupplierInvoiceLine());
+            line.setQuantity(entry.getQuantity());
+            input.getLines().add(line);
         }
         return input;
     }
@@ -94,117 +131,169 @@ public class SupplierDeliveryService {
     }
 
     @Transactional
-    public SupplierDelivery create(Long projectId, Long procurementId, SupplierDelivery input) {
-        return save(projectId, procurementId, null, input);
+    public List<SupplierDelivery> create(Long invoiceId, Long scope, SupplierDelivery input) {
+        lockInvoice(invoiceId);
+        var available = positions(invoiceId, scope, null);
+        var groups = validate(input, available, null);
+        groups.keySet().forEach(this::lockProcurement);
+        checkRequested(groups, null);
+        var actor = currentUser.require();
+        Instant registered = Instant.now();
+        List<SupplierDelivery> result = new java.util.ArrayList<>();
+        for (var rows : groups.values()) {
+            SupplierDelivery target = new SupplierDelivery();
+            target.setProcurement(rows.getFirst().getProcurementLine().getProcurement());
+            target.registerAt(registered);
+            target.setCreatedById(actor.id());
+            target.setCreatedByName(actor.fullName());
+            rows.forEach(row -> row.setDelivery(target));
+            target.getLines().addAll(rows);
+            setHeader(target, input);
+            result.add(deliveries.save(target));
+        }
+        return result;
+    }
+
+    private void setHeader(SupplierDelivery target, SupplierDelivery input) {
+        target.setReceivedDate(input.getReceivedDate());
+        target.setNotes(trim(input.getNotes()));
+    }
+
+    private void lockInvoice(Long id) {
+        if (jdbc.queryForList("select id from supplier_invoices where id=? for update", id).isEmpty()) {
+            throw new IllegalArgumentException("Счёт не найден");
+        }
+    }
+
+    private void lockProcurement(Long id) {
+        if (jdbc.queryForList("select id from procurements where id=? and deleted_at is null for update", id).isEmpty()) {
+            throw new IllegalArgumentException("Закупка недоступна");
+        }
+    }
+
+    private SupplierDelivery locked(Long projectId, Long procurementId, Long id, Long revision) {
+        jdbc.queryForList("""
+                select distinct l.supplier_invoice_id from supplier_delivery_lines d
+                join supplier_invoice_lines l on l.id=d.supplier_invoice_line_id
+                where d.supplier_delivery_id=? order by l.supplier_invoice_id
+                """, Long.class, id).forEach(this::lockInvoice);
+        lockProcurement(procurementId);
+        if (revision == null || jdbc.queryForList("""
+                select id from supplier_deliveries where id=? and revision=? and procurement_id=? for update
+                """, id, revision, procurementId).isEmpty()) {
+            throw new IllegalStateException("Приход изменён или удалён. Обновите страницу");
+        }
+        return find(projectId, procurementId, id);
     }
 
     @Transactional
     public SupplierDelivery update(Long projectId, Long procurementId, Long id, SupplierDelivery input) {
-        return save(projectId, procurementId, find(projectId, procurementId, id), input);
+        var target = locked(projectId, procurementId, id, input.getRevision());
+        var groups = validate(input, positions(null, procurementId, target), target);
+        Map<Long, BigDecimal> replacement = new LinkedHashMap<>();
+        groups.get(procurementId).forEach(row -> replacement.put(row.getSupplierInvoiceLine().getId(), row.getQuantity()));
+        checkRequested(groups, id);
+        checkProduction(target, replacement);
+        target.getLines().removeIf(row -> !replacement.containsKey(row.getSupplierInvoiceLine().getId()));
+        target.getLines().forEach(row -> row.setQuantity(replacement.get(row.getSupplierInvoiceLine().getId())));
+        var actor = currentUser.require();
+        target.setEditedById(actor.id());
+        target.setEditedByName(actor.fullName());
+        target.setEditedAt(Instant.now());
+        setHeader(target, input);
+        deliveries.flush();
+        return target;
     }
 
     @Transactional
-    public void delete(Long projectId, Long procurementId, Long id) {
-        jdbc.queryForList("select id from procurements where id=? order by id for update", procurementId);
-        deliveries.delete(find(projectId, procurementId, id));
+    public void delete(Long projectId, Long procurementId, Long id, Long revision) {
+        var target = locked(projectId, procurementId, id, revision);
+        checkProduction(target, Map.of());
+        var actor = currentUser.require();
+        jdbc.update("""
+                insert into receipt_deletions(delivery_id,line_id,deleted_at,deleted_by_id,deleted_by_name,
+                    created_by_id,created_by_name,received_date,procurement_id,invoice_id,invoice_line_id,quantity)
+                select d.id,r.id,current_timestamp,?,?,d.created_by_id,d.created_by_name,d.received_date,
+                    d.procurement_id,l.supplier_invoice_id,l.id,r.quantity
+                from supplier_deliveries d join supplier_delivery_lines r on r.supplier_delivery_id=d.id
+                join supplier_invoice_lines l on l.id=r.supplier_invoice_line_id where d.id=?
+                """, actor.id(), actor.fullName(), id);
+        deliveries.delete(target);
+        deliveries.flush();
     }
 
-    private SupplierDelivery save(Long projectId, Long procurementId, SupplierDelivery current, SupplierDelivery input) {
-        jdbc.queryForList("select id from procurements where id=? order by id for update", procurementId);
-        Procurement procurement = findProcurement(projectId, procurementId);
-        if (input.getReceivedDate() == null) {
+    private void checkProduction(SupplierDelivery target, Map<Long, BigDecimal> replacement) {
+        Map<Long, BigDecimal> reductions = new TreeMap<>();
+        for (var row : target.getLines()) {
+            BigDecimal next = replacement.getOrDefault(row.getSupplierInvoiceLine().getId(), BigDecimal.ZERO);
+            reductions.merge(row.getProcurementLine().getProjectItem().getId(), row.getQuantity().subtract(next), BigDecimal::add);
+        }
+        reductions.values().removeIf(value -> value.signum() <= 0);
+        production.check(reductions);
+    }
+
+    private void checkRequested(Map<Long, List<SupplierDeliveryLine>> groups, Long excluded) {
+        Map<Long, BigDecimal> limits = new LinkedHashMap<>();
+        for (var rows : groups.values()) {
+            for (var row : rows) {
+                var line = row.getProcurementLine();
+                limits.putIfAbsent(line.getId(), line.getRequestedQuantity());
+                limits.compute(line.getId(), (id, value) -> value.subtract(row.getQuantity()));
+            }
+        }
+        deliveryLines.receivedTotals(limits.keySet(), excluded)
+                .forEach(row -> limits.compute((Long) row[0], (id, value) -> value.subtract((BigDecimal) row[1])));
+        if (limits.values().stream().anyMatch(value -> value.signum() < 0)) {
+            throw new IllegalArgumentException("Превышено количество в закупке");
+        }
+    }
+
+    private Map<Long, List<SupplierDeliveryLine>> validate(SupplierDelivery input, List<Position> available, SupplierDelivery current) {
+        LocalDate date = input.getReceivedDate();
+        if (date == null) {
             throw new IllegalArgumentException("Укажите дату прихода");
         }
-        List<SupplierDeliveryLine> validLines = validLines(procurementId, current == null ? null : current.getId(), input.getLines());
-        if (validLines.isEmpty()) {
-            throw new IllegalArgumentException("Укажите полученное количество хотя бы по одной позиции");
-        }
-        SupplierDelivery target = current == null ? new SupplierDelivery() : current;
-        var actor = currentUser.require();
-        if (current == null) {
-            target.setCreatedById(actor.id());
-            target.setCreatedByName(actor.fullName());
-        } else {
-            target.setEditedById(actor.id());
-            target.setEditedByName(actor.fullName());
-            target.setEditedAt(java.time.Instant.now());
-        }
-        target.setProcurement(procurement);
-        target.setReceivedDate(input.getReceivedDate());
-        target.setNotes(trim(input.getNotes()));
-        Map<Long, SupplierDeliveryLine> existing = new LinkedHashMap<>();
-        target.getLines().forEach(line -> existing.put(line.getProcurementLine().getId(), line));
-        Set<Long> retained = new HashSet<>();
-        List<SupplierDeliveryLine> additions = new ArrayList<>();
-        validLines.forEach(candidate -> {
-            Long procurementLineId = candidate.getProcurementLine().getId();
-            SupplierDeliveryLine line = existing.getOrDefault(procurementLineId, candidate);
-            line.setProcurementLine(candidate.getProcurementLine());
-            line.setQuantity(candidate.getQuantity());
-            line.setDelivery(target);
-            retained.add(procurementLineId);
-            if (line.getId() == null) {
-                additions.add(line);
-            }
-        });
-        target.getLines().removeIf(line -> !retained.contains(line.getProcurementLine().getId()));
-        target.getLines().addAll(additions);
-        return deliveries.save(target);
-    }
-
-    private List<SupplierDeliveryLine> validLines(Long procurementId, Long currentDeliveryId, List<SupplierDeliveryLine> inputLines) {
-        List<SupplierDeliveryLine> result = new ArrayList<>();
+        Map<Long, Position> byId = new LinkedHashMap<>();
+        available.forEach(p -> byId.put(p.line().getId(), p));
+        Map<Long, List<SupplierDeliveryLine>> groups = new TreeMap<>();
         Set<Long> selected = new HashSet<>();
-        if (inputLines == null) {
-            return result;
-        }
-        for (SupplierDeliveryLine input : inputLines) {
-            if (input.getQuantity() == null || input.getQuantity().signum() == 0) {
+        for (var value : input.getLines()) {
+            var ref = value == null ? null : value.getSupplierInvoiceLine();
+            Position position = ref == null ? null : byId.get(ref.getId());
+            if (position == null || !selected.add(ref.getId())) {
+                throw new IllegalArgumentException("Проверьте принадлежность и уникальность строк счёта");
+            }
+            BigDecimal quantity = value.getQuantity();
+            if (quantity == null || quantity.signum() == 0) {
                 continue;
             }
-            if (input.getQuantity().signum() < 0) {
-                throw new IllegalArgumentException("Полученное количество не может быть отрицательным");
+            var line = position.line();
+            var source = line.getProcurementLine();
+            var invoice = line.getSupplierInvoice();
+            if (quantity.signum() < 0 || quantity.remainder(source.getProjectItem().getCatalogItem().getQuantityStep()).signum() != 0) {
+                throw new IllegalArgumentException("Количество должно быть положительным и соответствовать шагу единицы измерения");
             }
-            if (input.getProcurementLine() == null || input.getProcurementLine().getId() == null) {
-                throw new IllegalArgumentException("Не указана позиция закупки");
+            boolean increase = quantity.compareTo(position.previous()) > 0;
+            if (increase && (invoice.getPaymentSubmittedDate() == null || invoice.getPaidDate() == null)) {
+                throw new IllegalArgumentException("Для регистрации прихода требуется оплата счёта");
             }
-            ProcurementLine procurementLine = procurementLines.findByIdAndProcurementId(input.getProcurementLine().getId(), procurementId)
-                    .orElseThrow(() -> new IllegalArgumentException("Позиция не принадлежит этой закупке"));
-            if (!selected.add(procurementLine.getId())) {
-                throw new IllegalArgumentException("Позиция может присутствовать в приходе только один раз");
+            if ((current == null || increase || !date.equals(current.getReceivedDate())) && (date.isAfter(LocalDate.now())
+                    || invoice.getPaidDate() != null && date.isBefore(invoice.getPaidDate()))) {
+                throw new IllegalArgumentException("Проверьте дату прихода. Допустим период от даты оплаты до сегодняшнего дня");
             }
-            validateQuantity(input.getQuantity(), procurementLine, currentDeliveryId);
-            SupplierDeliveryLine line = new SupplierDeliveryLine();
-            line.setProcurementLine(procurementLine);
-            line.setQuantity(input.getQuantity());
-            result.add(line);
+            if (quantity.compareTo(position.maximum()) > 0) {
+                throw new IllegalArgumentException("Остаток изменился или превышен. Обновите данные и проверьте количество");
+            }
+            SupplierDeliveryLine row = new SupplierDeliveryLine();
+            row.setSupplierInvoiceLine(line);
+            row.setProcurementLine(source);
+            row.setQuantity(quantity.setScale(4));
+            groups.computeIfAbsent(source.getProcurement().getId(), key -> new java.util.ArrayList<>()).add(row);
         }
-        return result;
-    }
-
-    private void validateQuantity(BigDecimal quantity, ProcurementLine procurementLine, Long currentDeliveryId) {
-        BigDecimal ordered = ordered(procurementLine.getId());
-        if (ordered.signum() == 0) {
-            throw new IllegalArgumentException("Нельзя зарегистрировать приход: позиция еще не заказана");
+        if (groups.isEmpty()) {
+            throw new IllegalArgumentException("Укажите полученное количество хотя бы по одной позиции");
         }
-        BigDecimal alreadyReceived = currentDeliveryId == null
-                ? received(procurementLine.getId())
-                : deliveryLines.receivedByProcurementLineExcludingDelivery(procurementLine.getId(), currentDeliveryId);
-        BigDecimal maximum = ordered.subtract(alreadyReceived).max(BigDecimal.ZERO);
-        if (quantity.compareTo(maximum) > 0) {
-            throw new IllegalArgumentException(
-                    "Полученное количество превышает доступный остаток: " + maximum.stripTrailingZeros().toPlainString());
-        }
-        if (quantity.remainder(procurementLine.getProjectItem().getCatalogItem().getQuantityStep()).signum() != 0) {
-            throw new IllegalArgumentException("Количество должно соответствовать шагу единицы измерения");
-        }
-    }
-
-    private SupplierDeliveryLine blankLine(ProcurementLine line) {
-        SupplierDeliveryLine result = new SupplierDeliveryLine();
-        result.setProcurementLine(line);
-        result.setQuantity(BigDecimal.ZERO);
-        return result;
+        return groups;
     }
 
     private Procurement findProcurement(Long projectId, Long procurementId) {

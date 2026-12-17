@@ -28,6 +28,8 @@ import ru.yurch.engflow.service.SupplierInvoiceService;
 @RequestMapping("/invoices")
 public class InvoiceRegistryController {
 
+    private final ru.yurch.engflow.service.SupplierDeliveryService receipts;
+
     private final SupplierInvoiceService invoices;
     private final OrganizationService organizations;
     private final ProjectService projects;
@@ -35,7 +37,9 @@ public class InvoiceRegistryController {
     public InvoiceRegistryController(
             SupplierInvoiceService invoices,
             OrganizationService organizations,
-            ProjectService projects) {
+            ProjectService projects,
+            ru.yurch.engflow.service.SupplierDeliveryService receipts) {
+        this.receipts = receipts;
         this.invoices = invoices;
         this.organizations = organizations;
         this.projects = projects;
@@ -66,6 +70,7 @@ public class InvoiceRegistryController {
         sort = java.util.Set.of("date", "number", "supplier").contains(sort) ? sort : "date";
         direction = "asc".equals(direction) ? "asc" : "desc";
         var result = invoices.search(query, supplierId, projectId, sort, direction);
+        model.addAttribute("receivable", invoices.receivable(result, null));
         model.addAttribute("invoices", result);
         model.addAttribute("invoiceSummaries", invoices.invoiceSummaries(result));
         model.addAttribute("invoiceProjects", invoices.projectsForInvoices(result));
@@ -83,6 +88,9 @@ public class InvoiceRegistryController {
     public String details(@PathVariable Long id, Model model) {
         SupplierInvoice invoice = invoices.find(id);
         model.addAttribute("invoice", invoice);
+        model.addAttribute("positions", receipts.positions(id, null, null));
+        model.addAttribute("deliveries", receipts.history(id));
+        model.addAttribute("scope", null);
         model.addAttribute("invoiceSummary", invoices.invoiceSummary(id));
         model.addAttribute("projectGroups", invoices.projectGroups(id));
         model.addAttribute("fileAvailable", invoices.fileExists(invoice));

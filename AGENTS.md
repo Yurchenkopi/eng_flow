@@ -91,7 +91,7 @@ Typical package names include `ru.yurch.engflow.controller`, `ru.yurch.engflow.s
 - Multiple roles grant a union of permissions without bypassing project ownership. Only ADMIN assigns project engineers. Shared invoice headers require access to every affected project; row permissions use the actual row's project.
 - Initial catalog creation may establish supplier/analog links only inside CatalogItemFormService's scoped transaction. This does not authorize later reference edits by engineers.
 - SessionRevisionFilter checks account activation and securityVersion on each request. Password, role and account changes invalidate prior sessions on their next request.
-- Receipt writes and invoice quantity mutations lock the procurement before calculating remaining quantities. Common invoice mutations also lock the invoice, then affected procurements in ID order, and recheck all-project access after locking.
+- Receipts must reference an invoice line. Derive the procurement line from it. Lock invoices then procurements in ID order, verify the receipt revision on edits/deletes, and lock project items before reductions or workshop confirmation. All enabled users can register paid receipts. Only the original author or ADMIN can correct or delete them. Common invoice mutations also lock the invoice, then affected procurements in ID order, and recheck all-project access after locking.
 - MVC integration tests use the real security chain and CSRF tokens; test-only bootstrap credentials belong in src/test/resources, never production configuration.
 
 ## Payments and shared UI

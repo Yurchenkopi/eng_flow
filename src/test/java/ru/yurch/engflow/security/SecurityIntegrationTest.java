@@ -245,7 +245,6 @@ class SecurityIntegrationTest {
         assertThat(procurement).contains("Позиции закупки", "Security part", ">2<")
                 .doesNotContain("Добавить позицию", "Добавить приход", "Присоединить позиции", "Удалить закупку", path + "/edit");
         mvc.perform(get(path + "/edit").with(user(AppPrincipal.from(accountant)))).andExpect(status().isForbidden());
-        mvc.perform(get(path + "/deliveries/new").with(user(AppPrincipal.from(accountant)))).andExpect(status().isForbidden());
         String foreign = "/projects/" + fixture.second.getId();
         String configuration = mvc.perform(get(foreign + "/configuration").with(user(AppPrincipal.from(fixture.lead))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -261,8 +260,8 @@ class SecurityIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.view().name("organizations/details"));
         mvc.perform(projectPost(fixture.first, "Denied").with(user(AppPrincipal.from(accountant)))).andExpect(status().isForbidden());
-        mvc.perform(receiptPost(fixture.first, fixture.firstOrder, fixture.firstLine, "1").with(user(AppPrincipal.from(accountant))))
-                .andExpect(status().isForbidden());
+        mvc.perform(receiptPost(fixture.firstBilled, "1").with(user(AppPrincipal.from(accountant))))
+                .andExpect(status().isOk());
         mvc.perform(post("/projects/" + fixture.first.getId() + "/procurements/" + fixture.firstOrder.getId() + "/rfq-sent")
                 .with(csrf()).with(user(AppPrincipal.from(accountant)))).andExpect(status().isForbidden());
     }
@@ -270,8 +269,9 @@ class SecurityIntegrationTest {
     @Test
     void receiptAuthorIsServerControlledAndOriginalAuthorSurvivesEdits() throws Exception {
         Fixture fixture = fixture();
+        invoices.confirmPayment(fixture.invoice.getId(), LocalDate.now());
         AppUser registrar = account("registrar", UserRole.USER);
-        mvc.perform(receiptPost(fixture.first, fixture.firstOrder, fixture.firstLine, "1")
+        mvc.perform(receiptPost(fixture.firstBilled, "1")
                 .param("createdById", users.findByUsername("test-admin").orElseThrow().getId().toString())
                 .param("createdByName", "Forged").with(user(AppPrincipal.from(registrar)))).andExpect(status().is3xxRedirection());
         admin();
@@ -280,25 +280,25 @@ class SecurityIntegrationTest {
         assertThat(receipt.getCreatedByName()).isEqualTo(registrar.getFullName());
         assertThat(receipt.getCreatedAt()).isNotNull();
         String path = deliveryPath(fixture.first, fixture.firstOrder) + "/" + receipt.getId();
-        mvc.perform(post(path).with(csrf()).with(user(AppPrincipal.from(registrar)))
-                .param("receivedDate", LocalDate.now().toString())).andExpect(status().isForbidden());
-        mvc.perform(post(path + "/delete").with(csrf()).with(user(AppPrincipal.from(registrar)))).andExpect(status().isForbidden());
         mvc.perform(post(path).with(csrf()).with(user(AppPrincipal.from(fixture.lead)))
+                .param("receivedDate", LocalDate.now().toString())).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/delete").with(csrf()).with(user(AppPrincipal.from(fixture.lead)))).andExpect(status().isForbidden());
+        mvc.perform(post(path).with(csrf()).with(user(AppPrincipal.from(registrar))).param("revision", "0")
                 .param("receivedDate", LocalDate.now().toString())
-                .param("lines[0].procurementLine.id", fixture.firstLine.getId().toString())
+                .param("lines[0].supplierInvoiceLine.id", fixture.firstBilled.getId().toString())
                 .param("lines[0].quantity", "1").param("createdByName", "Forged on edit")).andExpect(status().is3xxRedirection());
         admin();
         SupplierDelivery updated = deliveries.find(fixture.first.getId(), fixture.firstOrder.getId(), receipt.getId());
         assertThat(updated.getCreatedById()).isEqualTo(registrar.getId());
         assertThat(updated.getCreatedByName()).isEqualTo(registrar.getFullName());
-        assertThat(updated.getEditedById()).isEqualTo(fixture.lead.getId());
+        assertThat(updated.getEditedById()).isEqualTo(registrar.getId());
         assertThat(updated.getEditedAt()).isNotNull();
-        mvc.perform(receiptPost(fixture.second, fixture.secondOrder, fixture.secondLine, "1")
+        mvc.perform(receiptPost(fixture.secondBilled, "1")
                 .with(user(AppPrincipal.from(fixture.lead)))).andExpect(status().is3xxRedirection());
         admin();
         SupplierDelivery foreign = deliveries.findByProcurement(fixture.second.getId(), fixture.secondOrder.getId()).getFirst();
         mvc.perform(post(deliveryPath(fixture.second, fixture.secondOrder) + "/" + foreign.getId() + "/delete")
-                .with(csrf()).with(user(AppPrincipal.from(fixture.lead)))).andExpect(status().isForbidden());
+                .with(csrf()).with(user(AppPrincipal.from(registrar)))).andExpect(status().isForbidden());
     }
 
     @Test
@@ -441,7 +441,9 @@ class SecurityIntegrationTest {
         TransactionTemplate transaction = new TransactionTemplate(transactionManager);
         Fixture fixture = transaction.execute(status -> {
             admin();
-            return fixture();
+            var f = fixture();
+            invoices.confirmPayment(f.invoice.getId(), LocalDate.now());
+            return f;
         });
         AppUser registrar = transaction.execute(status -> account("race-registrar", UserRole.USER));
         CountDownLatch start = new CountDownLatch(1);
@@ -450,7 +452,7 @@ class SecurityIntegrationTest {
                 authenticate(registrar);
                 start.await();
                 try {
-                    deliveries.create(fixture.first.getId(), fixture.firstOrder.getId(), delivery(fixture.firstLine, "2"));
+                    deliveries.create(fixture.invoice.getId(), null, delivery(fixture.firstBilled, "2"));
                     return true;
                 } catch (IllegalArgumentException exception) {
                     return false;
@@ -465,6 +467,187 @@ class SecurityIntegrationTest {
         }
         assertThat(jdbc.queryForObject("select sum(quantity) from supplier_delivery_lines where procurement_line_id=?",
                 BigDecimal.class, fixture.firstLine.getId())).isEqualByComparingTo("2");
+    }
+
+    @Test
+    void receiptValidationIsAtomicAcrossProjectsAndRejectsWrongScope() {
+        var f = fixture();
+        Long id = f.invoice.getId();
+        var input = delivery(f.firstBilled, "1");
+        assertThatThrownBy(() -> deliveries.create(id, null, input)).hasMessageContaining("оплата");
+        invoices.confirmPayment(id, LocalDate.now());
+        assertThatThrownBy(() -> deliveries.create(id, f.secondOrder.getId(), input)).hasMessageContaining("принадлежность");
+        for (var date : List.of(LocalDate.now().minusDays(1), LocalDate.now().plusDays(1))) {
+            input.setReceivedDate(date);
+            assertThatThrownBy(() -> deliveries.create(id, null, input)).hasMessageContaining("дату");
+        }
+        input.setReceivedDate(LocalDate.now());
+        for (String q : List.of("-1", "0", "3")) {
+            assertThatThrownBy(() -> deliveries.create(id, null, delivery(f.firstBilled, q))).isInstanceOf(IllegalArgumentException.class);
+        }
+        input.getLines().addAll(delivery(f.secondBilled, "3").getLines());
+        assertThatThrownBy(() -> deliveries.create(id, null, input)).hasMessageContaining("Остаток");
+        assertThat(deliveries.history(id)).isEmpty();
+    }
+
+    @Test
+    void accountantCanCorrectOwnReceiptAndAdminCanDeleteItWithAudit() throws Exception {
+        var f = fixture();
+        Long id = f.invoice.getId();
+        invoices.confirmPayment(id, LocalDate.now());
+        var actor = account("receiver", UserRole.ACCOUNTANT);
+        authenticate(actor);
+        var receipt = deliveries.create(id, null, delivery(f.secondBilled, "1")).getFirst();
+        entities.flush();
+        Long order = f.secondOrder.getId();
+        Long project = f.second.getId();
+        var input = deliveries.prepareForEdit(project, order, receipt.getId());
+        input.getLines().getFirst().setQuantity(BigDecimal.valueOf(2));
+        deliveries.update(project, order, receipt.getId(), input);
+        assertThat(deliveries.positions(id, order, null).getFirst().remaining()).isEqualByComparingTo("0");
+        assertThatThrownBy(() -> deliveries.update(project, order, receipt.getId(), input)).hasMessageContaining("изменён");
+        admin();
+        deliveries.delete(project, order, receipt.getId(), receipt.getRevision());
+        assertThat(jdbc.queryForObject("select created_by_id from receipt_deletions where delivery_id=? and quantity=2 "
+                + "and deleted_by_id<>created_by_id and invoice_id=?", Long.class, receipt.getId(), id)).isEqualTo(actor.getId());
+        assertThat(deliveries.positions(id, order, null).getFirst().remaining()).isEqualByComparingTo("2");
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentEditRemovalRegistrationAndWorkshopConfirmationRespectBalances() throws Exception {
+        var tx = new TransactionTemplate(transactionManager);
+        var f = tx.execute(status -> {
+            admin();
+            var data = fixture();
+            invoices.confirmPayment(data.invoice.getId(), LocalDate.now());
+            return data;
+        });
+        Long invoice = f.invoice.getId();
+        Long project = f.first.getId();
+        Long order = f.firstOrder.getId();
+        Long receipt = deliveries.create(invoice, null, delivery(f.firstBilled, "1")).getFirst().getId();
+        Runnable edit = () -> {
+            var input = delivery(f.firstBilled, "2");
+            input.setRevision(0L);
+            deliveries.update(project, order, receipt, input);
+        };
+        assertThat(race(edit, edit)).containsExactlyInAnyOrder(true, false);
+        assertThat(deliveries.find(project, order, receipt).getRevision()).isOne();
+        Runnable register = () -> deliveries.create(invoice, null, delivery(f.firstBilled, "2"));
+        assertThat(race(register, () -> deliveries.delete(project, order, receipt, 1L))).endsWith(true);
+        var saved = deliveries.findByProcurement(project, order);
+        if (saved.isEmpty()) {
+            register.run();
+        }
+        var current = deliveries.findByProcurement(project, order).getFirst();
+        assertThat(current.getLines().getFirst().getQuantity()).isEqualByComparingTo("2");
+        Long actId = tx.execute(status -> {
+            var act = new ru.yurch.engflow.model.TransferAct();
+            act.setNumber(999);
+            act.setYear(2099);
+            act.setProject(f.first);
+            act.setDeliveredBy("A");
+            act.setReceivedBy("B");
+            var row = new ru.yurch.engflow.model.TransferActItem();
+            row.setTransferAct(act);
+            row.setQuantity(BigDecimal.ONE);
+            row.setProjectItemAllocation(
+                    entities.find(ProjectItem.class, f.firstLine.getProjectItem().getId()).getAllocations().getFirst());
+            act.getItems().add(row);
+            entities.persist(act);
+            return act.getId();
+        });
+        var acts = context.getBean(ru.yurch.engflow.service.TransferActService.class);
+        assertThat(race(() -> acts.finalizeAct(actId), () -> deliveries.delete(project, order, current.getId(), current.getRevision())))
+                .containsExactlyInAnyOrder(true, false);
+        assertThat(deliveries.findByProcurement(project, order).isEmpty()).isNotEqualTo(acts.findById(actId).isTransferred());
+    }
+
+    private List<Boolean> race(Runnable left, Runnable right) throws Exception {
+        var start = new java.util.concurrent.CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var results = List.of(left, right).stream().map(action -> pool.submit(() -> {
+                admin();
+                try {
+                    start.await(10, java.util.concurrent.TimeUnit.SECONDS);
+                    action.run();
+                    return true;
+                } catch (IllegalArgumentException | IllegalStateException rejected) {
+                    return false;
+                } finally {
+                    org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
+                }
+            })).toList();
+            return List.of(results.getFirst().get(), results.getLast().get());
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(UserRole.class)
+    void everyRoleCanReceiveEditAndDeleteOwnRowsOutsideAssignedProjects(UserRole role) throws Exception {
+        var f = fixture();
+        invoices.confirmPayment(f.invoice.getId(), LocalDate.now());
+        var actor = account("receiver-" + role.name().toLowerCase(java.util.Locale.ROOT), role);
+        var principal = AppPrincipal.from(actor);
+        String url = "/invoices/" + f.invoice.getId();
+        mvc.perform(get(url + "/deliveries/new").with(user(principal))).andExpect(status().isOk());
+        mvc.perform(receiptPost(f.secondBilled, "1").with(user(principal))).andExpect(status().is3xxRedirection());
+        admin();
+        var receipt = deliveries.history(f.invoice.getId()).getFirst();
+        assertThat(receipt.getCreatedById()).isEqualTo(actor.getId());
+        String entry = deliveryPath(f.second, f.secondOrder) + "/" + receipt.getId();
+        String history = mvc.perform(get(url).with(user(principal))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(history).contains(entry + "/edit", entry + "/delete");
+        mvc.perform(post(entry).with(csrf()).with(user(principal)).param("receivedDate", LocalDate.now().toString())
+                .param("revision", "0").param("lines[0].supplierInvoiceLine.id", f.secondBilled.getId().toString())
+                .param("lines[0].quantity", "2")).andExpect(status().is3xxRedirection());
+        mvc.perform(post(entry + "/delete").with(csrf()).with(user(principal)).param("revision", "1"))
+                .andExpect(status().is3xxRedirection());
+        admin();
+        assertThat(deliveries.history(f.invoice.getId())).isEmpty();
+    }
+
+    @Test
+    void historicalUnpaidAnonymousReceiptCanOnlyBeReducedAndRemovedByAdmin() {
+        var f = fixture();
+        var existing = delivery(f.firstBilled, "2");
+        existing.setReceivedDate(LocalDate.now().minusMonths(1));
+        existing.setProcurement(f.firstOrder);
+        var line = existing.getLines().getFirst();
+        line.setDelivery(existing);
+        line.setProcurementLine(f.firstLine);
+        entities.persist(existing);
+        entities.flush();
+        Long project = f.first.getId();
+        Long order = f.firstOrder.getId();
+        Long id = existing.getId();
+        var input = deliveries.prepareForEdit(project, order, id);
+        input.getLines().getFirst().setQuantity(BigDecimal.ONE);
+        authenticate(f.lead);
+        assertThatThrownBy(() -> deliveries.delete(project, order, id, 0L))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        admin();
+        deliveries.update(project, order, id, input);
+        assertThat(existing.getCreatedById()).isNull();
+        assertThat(existing.getReceivedDate()).isEqualTo(LocalDate.now().minusMonths(1));
+        input.setRevision(existing.getRevision());
+        input.getLines().getFirst().setQuantity(BigDecimal.valueOf(2));
+        assertThatThrownBy(() -> deliveries.update(project, order, id, input)).hasMessageContaining("оплата");
+        deliveries.delete(project, order, id, existing.getRevision());
+        assertThat(f.invoice.getPaidDate()).isNull();
+    }
+
+    @Test
+    void fractionsRespectUnitStepAndOwnQuantityIsAvailableOnEdit() {
+        var f = fixture();
+        f.firstLine.getProjectItem().getCatalogItem().setMeasurementUnit(units.findByName("м").orElseThrow());
+        invoices.confirmPayment(f.invoice.getId(), LocalDate.now());
+        var first = deliveries.create(f.invoice.getId(), null, delivery(f.firstBilled, "0.8")).getFirst();
+        deliveries.create(f.invoice.getId(), null, delivery(f.firstBilled, "0.5"));
+        assertThat(deliveries.positions(null, null, first).getFirst().maximum()).isEqualByComparingTo("1.5");
+        assertThatThrownBy(() -> deliveries.create(f.invoice.getId(), null, delivery(f.firstBilled, "0.05"))).hasMessageContaining("шагу");
     }
 
     @Test
@@ -525,8 +708,8 @@ class SecurityIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(details).contains("Оплачен", "Employee ledger").doesNotContain("Редактировать счет");
         admin();
-        deliveries.create(f.first.getId(), f.firstOrder.getId(), delivery(f.firstLine, "2"));
-        deliveries.create(f.second.getId(), f.secondOrder.getId(), delivery(f.secondLine, "2"));
+        deliveries.create(f.invoice.getId(), null, delivery(f.firstBilled, "2"));
+        deliveries.create(f.invoice.getId(), null, delivery(f.secondBilled, "2"));
         entities.flush();
         assertThat(ledger(f, "ALL").total()).isOne();
         assertThat(ledger(f, "COMPLETED").total()).isOne();
@@ -563,7 +746,7 @@ class SecurityIntegrationTest {
     }
 
     @Test
-    void partialReceiptsAreNotAssignedToOneOfTwoInvoices() {
+    void splitInvoicesHaveIndependentReceipts() {
         var f = fixture();
         f.firstBilled.setQuantity(BigDecimal.ONE);
         f.firstBilled.setDeliveryTermType(ru.yurch.engflow.model.DeliveryTermType.CALENDAR_DAYS);
@@ -581,18 +764,19 @@ class SecurityIntegrationTest {
         invoices.addLine(f.first.getId(), f.firstOrder.getId(), second.getId(), line);
         entities.flush();
         assertThat(ledger(f, "DUE").total()).isEqualTo(2);
-        assertThat(ledger(f, "ALL").rows()).anyMatch(r -> r.preliminaryOverdue());
-        deliveries.create(f.first.getId(), f.firstOrder.getId(), delivery(f.firstLine, "1"));
-        deliveries.create(f.second.getId(), f.secondOrder.getId(), delivery(f.secondLine, "2"));
-        entities.flush();
-        assertThat(ledger(f, "DUE").total()).isEqualTo(2);
         assertThat(ledger(f, "OVERDUE").total()).isZero();
         invoices.confirmPayment(f.invoice.getId(), LocalDate.now());
-        assertThat(ledger(f, "WAITING").rows()).singleElement().satisfies(row -> assertThat(row.uncertain()).isTrue());
-        deliveries.create(f.first.getId(), f.firstOrder.getId(), delivery(f.firstLine, "1"));
+        var input = delivery(f.firstBilled, "1");
+        input.getLines().addAll(delivery(f.secondBilled, "2").getLines());
+        var receipts = deliveries.create(f.invoice.getId(), null, input);
         entities.flush();
+        assertThat(receipts).hasSize(2);
+        assertThat(receipts.getFirst().getCreatedAt()).isEqualTo(receipts.getLast().getCreatedAt());
         assertThat(ledger(f, "COMPLETED").total()).isOne();
         invoices.confirmPayment(second.getId(), LocalDate.now());
+        assertThat(ledger(f, "WAITING").total()).isOne();
+        deliveries.create(second.getId(), null, delivery(invoices.lines(second.getId()).getFirst(), "1"));
+        entities.flush();
         assertThat(ledger(f, "COMPLETED").total()).isEqualTo(2);
         assertThat(second.getPaymentConfirmedByName()).isEqualTo("Test administrator");
         assertThat(line.getPlannedDeliveryDate()).isNull();
@@ -721,11 +905,11 @@ class SecurityIntegrationTest {
         return invoices.addLine(project.getId(), order.getId(), invoice.getId(), billed);
     }
 
-    private SupplierDelivery delivery(ProcurementLine line, String quantity) {
+    private SupplierDelivery delivery(SupplierInvoiceLine line, String quantity) {
         SupplierDelivery delivery = new SupplierDelivery();
         delivery.setReceivedDate(LocalDate.now());
         SupplierDeliveryLine received = new SupplierDeliveryLine();
-        received.setProcurementLine(line);
+        received.setSupplierInvoiceLine(line);
         received.setQuantity(new BigDecimal(quantity));
         delivery.getLines().add(received);
         return delivery;
@@ -735,9 +919,10 @@ class SecurityIntegrationTest {
         return post("/projects/" + project.getId()).with(csrf()).param("designation", project.getDesignation()).param("name", name);
     }
 
-    private MockHttpServletRequestBuilder receiptPost(Project project, Procurement order, ProcurementLine line, String quantity) {
-        return post(deliveryPath(project, order)).with(csrf()).param("receivedDate", LocalDate.now().toString())
-                .param("lines[0].procurementLine.id", line.getId().toString()).param("lines[0].quantity", quantity);
+    private MockHttpServletRequestBuilder receiptPost(SupplierInvoiceLine line, String quantity) {
+        return post("/invoices/" + line.getSupplierInvoice().getId() + "/deliveries").with(csrf())
+                .param("receivedDate", LocalDate.now().toString())
+                .param("lines[0].supplierInvoiceLine.id", line.getId().toString()).param("lines[0].quantity", quantity);
     }
 
     private String deliveryPath(Project project, Procurement order) {

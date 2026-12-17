@@ -22,10 +22,11 @@ public class AccountingService {
             from supplier_invoices i join organizations o on o.id=i.supplier_id
             left join (
               select l.supplier_invoice_id,l.procurement_line_id,l.quantity,l.unit_price,l.planned_delivery_date,l.delivery_term_type,
-                     sum(l.quantity) over(partition by l.procurement_line_id) ordered_qty,coalesce(r.received,0) received_qty
+                     coalesce(r.received,0) received_qty
               from supplier_invoice_lines l join supplier_invoices s on s.id=l.supplier_invoice_id
-              left join (select procurement_line_id,sum(quantity) received from supplier_delivery_lines group by procurement_line_id) r
-                on r.procurement_line_id=l.procurement_line_id
+              left join (select supplier_invoice_line_id,sum(quantity) received from supplier_delivery_lines
+                         group by supplier_invoice_line_id) r
+                on r.supplier_invoice_line_id=l.id
               where s.payment_submitted_date is not null
             ) a on a.supplier_invoice_id=i.id
             left join procurement_lines pl on pl.id=a.procurement_line_id
@@ -40,7 +41,7 @@ public class AccountingService {
 
     public enum Delivery {
 
-        WAITING("Ожидается поставка"), OVERDUE("Просрочено"), RECEIVED("Получено"), UNCERTAIN("Требует уточнения");
+        WAITING("Ожидается поставка"), OVERDUE("Просрочено"), RECEIVED("Получено"), UNCERTAIN("Нет позиций");
 
         private final String label;
 
@@ -93,7 +94,7 @@ public class AccountingService {
     public record Row(long id, String number, String supplier, LocalDate date, String projects, BigDecimal total, int missing,
             String currency,
             LocalDate submitted, String sender, LocalDate paid, String author, boolean file, Delivery delivery, String dates,
-            boolean preliminaryOverdue, boolean uncertain, boolean partial) {
+            boolean receivable, boolean partial) {
     }
 
     public Desk load(Filter filter) {
@@ -142,9 +143,9 @@ public class AccountingService {
                         } else {
                             total = total.add(quantity.multiply(price));
                         }
-                        supply.add(quantity, rs.getBigDecimal("ordered_qty"), rs.getBigDecimal("received_qty"),
+                        supply.add(quantity, rs.getBigDecimal("received_qty"),
                                 rs.getObject("planned_delivery_date", LocalDate.class),
-                                paid == null && !"FIXED_DATE".equals(rs.getString("delivery_term_type")), today);
+                                paid == null && !"FIXED_DATE".equals(rs.getString("delivery_term_type")), today, paid != null);
                     }
                     more = rs.next();
                 } while (more && rs.getLong("id") == id);
@@ -169,11 +170,11 @@ public class AccountingService {
                     matches.clear();
                 }
                 matches.add(new Row(id, number, supplier, date, codes, total, missing, currency, submitted, sender, paid, author, file,
-                        state, supply.dates(), supply.estimateLate, supply.uncertain, supply.partial));
+                        state, supply.dates(), paid != null && supply.incomplete, supply.partial));
             }
             int pages = Math.max(1, (matched + PAGE_SIZE - 1) / PAGE_SIZE);
             return new Desk(List.copyOf(matches), java.util.Map.copyOf(counts), Math.min(requested, pages), pages, matched,
-                    matches.stream().anyMatch(row -> row.file() || row.paid() == null));
+                    matches.stream().anyMatch(row -> row.receivable() || row.file() || row.paid() == null));
         });
     }
 
@@ -185,12 +186,10 @@ public class AccountingService {
         private boolean noDate;
         private boolean hasLines;
         private boolean incomplete;
-        private boolean uncertain;
         private boolean late;
-        private boolean estimateLate;
         private boolean partial;
 
-        void add(BigDecimal quantity, BigDecimal ordered, BigDecimal received, LocalDate date, boolean estimate, LocalDate today) {
+        void add(BigDecimal quantity, BigDecimal received, LocalDate date, boolean estimate, LocalDate today, boolean paid) {
             hasLines = true;
             if (date == null) {
                 noDate = true;
@@ -203,22 +202,10 @@ public class AccountingService {
                     last = date;
                 }
             }
-            if (received.compareTo(ordered) >= 0) {
-                partial = true;
-                return;
-            }
-            // Even assigning the entire receipt to this invoice cannot close a line larger
-            // than that receipt.
-            uncertain |= received.signum() > 0 && ordered.compareTo(quantity) > 0;
-            if (received.compareTo(quantity) >= 0) {
-                uncertain = true;
-                return;
-            }
-            incomplete = true;
-            partial |= received.signum() > 0 && ordered.compareTo(quantity) == 0;
-            if (date != null && date.isBefore(today)) {
-                late |= !estimate;
-                estimateLate |= estimate;
+            partial |= received.signum() > 0;
+            if (received.compareTo(quantity) < 0) {
+                incomplete = true;
+                late |= paid && date != null && date.isBefore(today);
             }
         }
 
@@ -229,7 +216,7 @@ public class AccountingService {
             if (incomplete) {
                 return Delivery.WAITING;
             }
-            return !hasLines || uncertain ? Delivery.UNCERTAIN : Delivery.RECEIVED;
+            return !hasLines ? Delivery.UNCERTAIN : Delivery.RECEIVED;
         }
 
         String dates() {

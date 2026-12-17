@@ -78,7 +78,7 @@
                 <td><div th:replace="~{fragments/layout :: payment(${invoice})}"></div><small class="cell-meta" th:text="${invoiceSummaries[invoice.id].dates}"></small></td>
                 <td class="money-value"><span th:text="${@money.format(invoiceSummaries[invoice.id].knownTotal,invoice.currencyCode)}"></span><small class="cell-meta text-warning" th:if="${invoiceSummaries[invoice.id].missingPriceLines>0}" th:text="${'+'+invoiceSummaries[invoice.id].missingPriceLines+' без цены'}"></small></td>
                 <td class="summary-notes-cell"><span th:text="${invoice.fileOriginalName?:'—'}"></span><small class="cell-meta" th:text="${invoice.notes?:'—'}"></small></td>
-                <td class="summary-actions-cell"><div class="row-actions"><a class="btn btn-secondary btn-sm" th:href="@{/projects/{p}/procurements/{pr}/invoices/{id}(p=${project.id},pr=${procurement.id},id=${invoice.id})}">Открыть</a><th:block th:with="postUrl=@{/projects/{p}/procurements/{pr}/invoices/{id}/delete(p=${project.id},pr=${procurement.id},id=${invoice.id})}"><th:block th:if="${invoice.paidDate==null and permissions.canPost(postUrl)}"><form method="post" th:action="@{/projects/{p}/procurements/{pr}/invoices/{id}/delete(p=${project.id},pr=${procurement.id},id=${invoice.id})}" onsubmit="return confirm('Убрать из этой закупки только ее строки счета? Сам счет и строки других проектов останутся.')"><button class="btn btn-outline-danger btn-sm">Убрать из закупки</button></form></th:block></th:block></div></td>
+                <td class="summary-actions-cell"><div class="row-actions"><a class="btn btn-secondary btn-sm" th:href="@{/projects/{p}/procurements/{pr}/invoices/{id}(p=${project.id},pr=${procurement.id},id=${invoice.id})}">Открыть</a> <a class="btn btn-sm btn-outline-primary" th:if="${receivable.contains(invoice.id)}" th:href="@{/invoices/{i}/deliveries/new(i=${invoice.id},procurementId=${procurement.id})}">Добавить приход</a><th:block th:with="postUrl=@{/projects/{p}/procurements/{pr}/invoices/{id}/delete(p=${project.id},pr=${procurement.id},id=${invoice.id})}"><th:block th:if="${invoice.paidDate==null and permissions.canPost(postUrl)}"><form method="post" th:action="@{/projects/{p}/procurements/{pr}/invoices/{id}/delete(p=${project.id},pr=${procurement.id},id=${invoice.id})}" onsubmit="return confirm('Убрать из этой закупки только ее строки счета? Сам счет и строки других проектов останутся.')"><button class="btn btn-outline-danger btn-sm">Убрать из закупки</button></form></th:block></th:block></div></td>
             </tr>
             <tr th:if="${#lists.isEmpty(invoices)}"><td colspan="6"><div class="empty-state">Счета пока не добавлены</div></td></tr>
             </tbody>
@@ -97,23 +97,7 @@
             </table></div>
         </details>
     </section>
-    <section class="content-card">
-        <div class="content-card-header"><h2>Приходы</h2><th:block th:with="createUrl=@{/projects/{p}/procurements/{id}/deliveries/new(p=${project.id},id=${procurement.id})}"><th:block th:if="${permissions.canCreateAt(createUrl)}"><a class="btn btn-primary btn-sm" th:href="@{/projects/{p}/procurements/{id}/deliveries/new(p=${project.id},id=${procurement.id})}">+ Добавить приход</a></th:block></th:block></div>
-        <div class="table-responsive"><table class="table data-table procurement-summary-table mb-0">
-            <thead><tr><th>Дата</th><th colspan="3">Позиции</th><th>Примечание</th><th th:if="${permissions.project(project.id)}" class="text-end">Действия</th></tr></thead>
-            <tbody>
-            <tr th:each="delivery:${deliveries}">
-                <td><span th:text="${#temporals.format(delivery.receivedDate,'dd.MM.yyyy')}"></span>
-<small class="d-block text-muted" th:text="${(delivery.createdByName?:'Не указан')+' · '+#temporals.format(delivery.createdAt,'dd.MM.yyyy HH:mm')}"></small>
-<small class="d-block text-muted" th:if="${delivery.editedByName!=null}" th:text="${'Изменил: '+delivery.editedByName+' · '+#temporals.format(delivery.editedAt,'dd.MM.yyyy HH:mm')}"></small></td>
-                <td colspan="3"><div th:each="line:${delivery.lines}" th:text="${line.procurementLine.projectItem.catalogItem.name+' — '+line.quantity.stripTrailingZeros().toPlainString()+' '+line.procurementLine.projectItem.catalogItem.unit}"></div></td>
-                <td class="summary-notes-cell" th:text="${delivery.notes?:'—'}"></td>
-                <td class="summary-actions-cell" th:if="${permissions.project(project.id)}"><div class="row-actions"><a th:if="${permissions.project(project.id)}" class="btn btn-secondary btn-sm" th:href="@{/projects/{p}/procurements/{pr}/deliveries/{id}/edit(p=${project.id},pr=${procurement.id},id=${delivery.id})}">Редактировать</a><th:block th:with="postUrl=@{/projects/{p}/procurements/{pr}/deliveries/{id}/delete(p=${project.id},pr=${procurement.id},id=${delivery.id})}"><th:block th:if="${permissions.canPost(postUrl)}"><form method="post" th:action="@{/projects/{p}/procurements/{pr}/deliveries/{id}/delete(p=${project.id},pr=${procurement.id},id=${delivery.id})}" onsubmit="return confirm('Удалить приход?')"><button class="btn btn-outline-danger btn-sm">Удалить</button></form></th:block></th:block></div></td>
-            </tr>
-            <tr th:if="${#lists.isEmpty(deliveries)}"><td th:colspan="${permissions.project(project.id) ? 6 : 5}"><div class="empty-state">Приходы пока не зарегистрированы</div></td></tr>
-            </tbody>
-        </table></div>
-    </section>
+    <section th:replace="~{supplier-deliveries/history :: history}"></section>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 <script>document.querySelectorAll('.procurement-quantity-editor input').forEach(input=>{const step=input.dataset.step;input.step=step;input.min=step});const itemSelect=document.getElementById('new-procurement-item'),quantityInput=document.getElementById('new-procurement-quantity');itemSelect?.addEventListener('change',()=>{const option=itemSelect.selectedOptions[0],remaining=option?.dataset.remaining||'',step=option?.dataset.step||'0.0001';quantityInput.value=remaining;quantityInput.max=remaining;quantityInput.step=step;quantityInput.min=step});</script>

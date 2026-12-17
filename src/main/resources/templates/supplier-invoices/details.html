@@ -73,6 +73,8 @@
         <div class="supplier-empty" th:if="${editLines and #lists.isEmpty(procurementLines)}">Все позиции закупки уже добавлены в счет.</div>
         <div class="financial-summary px-3 pb-3" th:if="${!#lists.isEmpty(invoiceLines)}"><strong th:text="${invoiceSummary.complete()?'Итого:':'Итого по известным ценам:'}"></strong><span class="money-value" th:text="${@money.format(invoiceSummary.knownTotal,invoiceSummary.currencyCode)}"></span><span class="text-warning" th:if="${invoiceSummary.missingPriceLines>0}" th:text="${'Без цены: '+invoiceSummary.missingPriceLines+' поз.'}"></span></div>
     </section>
+    <section th:replace="~{supplier-deliveries/history :: invoice}"></section>
+    <section th:replace="~{supplier-deliveries/history :: history}"></section>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 <script>

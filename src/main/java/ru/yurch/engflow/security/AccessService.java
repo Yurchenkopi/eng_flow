@@ -55,9 +55,16 @@ public class AccessService {
     }
 
     public boolean receive() {
-        var actor = current.find();
-        return actor != null && (actor.has(UserRole.ADMIN)
-                || actor.has(UserRole.LEAD_ENGINEER) || actor.has(UserRole.USER));
+        return current.find() != null;
+    }
+
+    public boolean editReceipt(Long author) {
+        return admin() || author != null && author.equals(userId());
+    }
+
+    private boolean ownsReceipt(Long id) {
+        return admin() || jdbc.queryForObject(
+                "select count(*) from supplier_deliveries where id=? and created_by_id=?", Long.class, id, userId()) > 0;
     }
 
     public Long userId() {
@@ -178,6 +185,14 @@ public class AccessService {
                 || path.startsWith("/admin/")) {
             return false;
         }
+        if (path.matches("/invoices/[0-9]+/deliveries")) {
+            return receive();
+        }
+        var receipt = java.util.regex.Pattern.compile(
+                "/projects/[0-9]+/procurements/[0-9]+/deliveries/([0-9]+)(?:/delete)?").matcher(path);
+        if (receipt.matches()) {
+            return ownsReceipt(Long.valueOf(receipt.group(1)));
+        }
         var invoices = java.util.regex.Pattern.compile("^/invoices/(\\d+)(?:/.*)?$").matcher(path);
         if (invoices.matches()) {
             return invoice(Long.valueOf(invoices.group(1)));
@@ -188,9 +203,6 @@ public class AccessService {
             String rest = projectPath.group(2);
             if (rest.equals("/configuration/cost")) {
                 return true;
-            }
-            if (rest.matches("/procurements/\\d+/deliveries")) {
-                return receive();
             }
             var commonInvoice = java.util.regex.Pattern.compile("/procurements/\\d+/invoices/(\\d+)(.*)").matcher(rest);
             if (commonInvoice.matches()) {
@@ -367,14 +379,7 @@ public class AccessService {
     }
 
     private boolean delivery(String method, Object[] args) {
-        Long project = projectOf("procurement", (Long) args[1]);
-        if (project == null || !project.equals(args[0])) {
-            return false;
-        }
-        if (method.equals("create")) {
-            return receive();
-        }
-        return project(project) && project.equals(projectOf("delivery", (Long) args[2]));
+        return method.equals("create") ? receive() : ownsReceipt((Long) args[2]);
     }
 
     private boolean invoiceOperation(String method, Object[] args) {

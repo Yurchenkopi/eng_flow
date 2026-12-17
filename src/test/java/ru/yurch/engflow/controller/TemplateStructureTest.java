@@ -89,7 +89,7 @@ class TemplateStructureTest {
                         ">+ Добавить новый счет</a>", "class=\"record-actions mb-3\"", "class=\"btn btn-secondary\"")
                 .doesNotContain(">+ Создать новый счет</a>");
         assertThat(template.indexOf("<h2>Счета поставщика</h2>"))
-                .isLessThan(template.indexOf("<h2>Приходы</h2>"));
+                .isLessThan(template.indexOf("supplier-deliveries/history :: history"));
         assertThat(template).contains("<th>Примечание</th>", "invoice.notes", "class=\"row-actions\"");
         assertThat(template).doesNotContain("<td class=\"table-actions");
     }
@@ -129,7 +129,8 @@ class TemplateStructureTest {
         assertThat(resource("templates/supplier-invoices/form.html"))
                 .contains("th:field=\"*{invoiceDate}\"", "th:field=\"*{paymentSubmittedDate}\"");
         assertThat(resource("templates/supplier-deliveries/form.html"))
-                .contains("th:field=\"*{receivedDate}\"", "lines[__${stat.index}__].id");
+                .contains("th:field=\"*{receivedDate}\"", "*{revision}");
+        assertThat(resource("templates/supplier-deliveries/history.html")).contains("lines[${s.index}].supplierInvoiceLine.id");
         assertThat(resource("templates/transfer-acts/form.html"))
                 .contains("items[__${stat.index}__].id");
     }

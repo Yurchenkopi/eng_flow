@@ -12,6 +12,8 @@ public interface SupplierDeliveryRepository extends JpaRepository<SupplierDelive
             attributePaths = {
                     "procurement",
                     "procurement.project",
+                    "procurement.supplier",
+                    "lines.supplierInvoiceLine.supplierInvoice",
                     "lines",
                     "lines.procurementLine",
                     "lines.procurementLine.projectItem",
@@ -23,6 +25,8 @@ public interface SupplierDeliveryRepository extends JpaRepository<SupplierDelive
             attributePaths = {
                     "procurement",
                     "procurement.project",
+                    "procurement.supplier",
+                    "lines.supplierInvoiceLine.supplierInvoice",
                     "lines",
                     "lines.procurementLine",
                     "lines.procurementLine.projectItem",
@@ -30,5 +34,21 @@ public interface SupplierDeliveryRepository extends JpaRepository<SupplierDelive
                     "lines.procurementLine.projectItem.catalogItem.measurementUnit"})
     Optional<SupplierDelivery> findByIdAndProcurementId(Long id, Long procurementId);
 
-    void deleteByProcurementId(Long procurementId);
+    @EntityGraph(
+            attributePaths = {
+                    "procurement",
+                    "procurement.project",
+                    "procurement.supplier",
+                    "lines.supplierInvoiceLine.supplierInvoice",
+                    "lines",
+                    "lines.procurementLine",
+                    "lines.procurementLine.projectItem",
+                    "lines.procurementLine.projectItem.catalogItem",
+                    "lines.procurementLine.projectItem.catalogItem.measurementUnit"})
+    @org.springframework.data.jpa.repository.Query("""
+            select d from SupplierDelivery d where exists
+            (select l.id from SupplierDeliveryLine l where l.delivery=d and l.supplierInvoiceLine.supplierInvoice.id=:invoice)
+            order by d.procurement.id,d.receivedDate desc,d.id desc
+            """)
+    List<SupplierDelivery> history(Long invoice);
 }

@@ -25,6 +25,21 @@ import org.springframework.format.annotation.DateTimeFormat;
 @Table(name = "supplier_deliveries")
 public class SupplierDelivery {
 
+    @jakarta.persistence.Version
+    private Long revision;
+
+    public Long getRevision() {
+        return revision;
+    }
+
+    public void setRevision(Long value) {
+        revision = value;
+    }
+
+    public void registerAt(Instant value) {
+        createdAt = value;
+    }
+
     private Long createdById;
 
     public Long getCreatedById() {
@@ -97,7 +112,7 @@ public class SupplierDelivery {
     @PrePersist
     void onCreate() {
         Instant now = Instant.now();
-        createdAt = now;
+        createdAt = createdAt == null ? now : createdAt;
         updatedAt = now;
     }
 

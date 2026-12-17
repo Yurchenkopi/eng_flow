@@ -32,6 +32,18 @@ public class SupplierDeliveryLine {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "procurement_line_id", nullable = false)
     private ProcurementLine procurementLine;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "supplier_invoice_line_id", nullable = false)
+    private SupplierInvoiceLine supplierInvoiceLine;
+
+    public SupplierInvoiceLine getSupplierInvoiceLine() {
+        return supplierInvoiceLine;
+    }
+
+    public void setSupplierInvoiceLine(SupplierInvoiceLine value) {
+        supplierInvoiceLine = value;
+    }
+
     @NotNull
     @DecimalMin("0.0001")
     @Digits(integer = 15, fraction = 4)

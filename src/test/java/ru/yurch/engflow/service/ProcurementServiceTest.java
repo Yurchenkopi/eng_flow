@@ -448,21 +448,22 @@ class ProcurementServiceTest {
         addInvoiceLine(project, procurement, invoice, second, "2");
         invoices.submitForPayment(project.getId(), procurement.getId(), invoice.getId());
 
-        SupplierDelivery prepared = deliveries.prepare(project.getId(), procurement.getId());
+        invoices.confirmPayment(invoice.getId(), LocalDate.now());
+        SupplierDelivery prepared = deliveries.prepare(invoice.getId(), procurement.getId());
         assertThat(prepared.getReceivedDate()).isEqualTo(LocalDate.now());
         prepared.getLines().get(0).setQuantity(BigDecimal.ONE);
         prepared.getLines().get(1).setQuantity(BigDecimal.ONE);
-        SupplierDelivery saved = deliveries.create(project.getId(), procurement.getId(), prepared);
+        SupplierDelivery saved = deliveries.create(invoice.getId(), procurement.getId(), prepared).getFirst();
         List<Long> lineIds = saved.getLines().stream().map(SupplierDeliveryLine::getId).toList();
 
         SupplierDelivery edit = deliveries.prepareForEdit(project.getId(), procurement.getId(), saved.getId());
         assertThat(edit.getReceivedDate()).isEqualTo(saved.getReceivedDate());
-        edit.setReceivedDate(LocalDate.of(2026, 9, 15));
+        edit.setReceivedDate(LocalDate.now());
         edit.getLines().get(0).setQuantity(new BigDecimal("2"));
         edit.getLines().get(1).setQuantity(BigDecimal.ONE);
         SupplierDelivery updated = deliveries.update(project.getId(), procurement.getId(), saved.getId(), edit);
 
-        assertThat(updated.getReceivedDate()).isEqualTo(LocalDate.of(2026, 9, 15));
+        assertThat(updated.getReceivedDate()).isEqualTo(LocalDate.now());
         assertThat(updated.getLines()).extracting(SupplierDeliveryLine::getId).containsExactlyElementsOf(lineIds);
         assertThat(updated.getLines()).extracting(SupplierDeliveryLine::getQuantity)
                 .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
@@ -619,7 +620,11 @@ class ProcurementServiceTest {
         received.setProcurementLine(procurementLine);
         received.setQuantity(new BigDecimal("3"));
         delivery.getLines().add(received);
-        deliveries.create(project.getId(), procurement.getId(), delivery);
+        delivery.setProcurement(procurement);
+        received.setDelivery(delivery);
+        received.setSupplierInvoiceLine(invoiceLine);
+        entityManager.persist(delivery);
+        entityManager.flush();
 
         assertThatThrownBy(() -> invoices.updateLineQuantity(
                 project.getId(), procurement.getId(), invoice.getId(), invoiceLine.getId(), new BigDecimal("2")))
@@ -629,7 +634,7 @@ class ProcurementServiceTest {
                 .hasMessageContaining("ниже уже полученного");
         assertThatThrownBy(() -> invoices.unlink(project.getId(), procurement.getId(), invoice.getId()))
                 .hasMessageContaining("ниже уже полученного");
-        assertThatThrownBy(() -> invoices.delete(invoice.getId())).hasMessageContaining("полученное количество");
+        assertThatThrownBy(() -> invoices.delete(invoice.getId())).hasMessageContaining("приходы");
         assertThat(invoiceRepository.existsById(invoice.getId())).isTrue();
         assertThat(invoiceLineRepository.existsById(invoiceLine.getId())).isTrue();
     }
@@ -677,8 +682,9 @@ class ProcurementServiceTest {
         SupplierInvoice invoice = invoice(active, order, "123");
         SupplierInvoiceLine billed = addInvoiceLine(active, order, invoice, line, "6");
         invoices.submitForPayment(active.getId(), order.getId(), invoice.getId());
+        invoices.confirmPayment(invoice.getId(), LocalDate.now());
         billed.setPlannedDeliveryDate(LocalDate.now().minusDays(3));
-        receive(active, order, line, "4");
+        receive(active, order, billed, "4");
         entityManager.flush();
         Dashboard result = dashboard.load(null, 1);
         assertThat(result.projects()).singleElement().satisfies(p -> {
@@ -690,7 +696,7 @@ class ProcurementServiceTest {
                 .containsEntry(Category.DEMAND, 2L).containsEntry(Category.WORKSHOP, 0L);
         assertThat(result.issues()).filteredOn(i -> i.category() == Category.OVERDUE).singleElement()
                 .satisfies(i -> assertThat(i.reason()).contains("3 дн."));
-        receive(active, order, line, "2");
+        receive(active, order, billed, "2");
         ProjectAssembly assembly = new ProjectAssembly();
         assembly.setName("A");
         assembly.setProject(active);
@@ -719,6 +725,9 @@ class ProcurementServiceTest {
         act.setTransferred(true);
         entityManager.flush();
         assertThat(dashboard.load(null, 1).counts()).containsEntry(Category.WORKSHOP, 0L);
+        var receipt = deliveries.history(invoice.getId()).getFirst();
+        assertThatThrownBy(() -> deliveries.delete(active.getId(), order.getId(), receipt.getId(), receipt.getRevision()))
+                .hasMessageContaining("передач");
     }
 
     @Test
@@ -732,9 +741,11 @@ class ProcurementServiceTest {
         SupplierInvoiceLine lateLine = addInvoiceLine(active, order, late, line, "7");
         invoices.submitForPayment(active.getId(), order.getId(), early.getId());
         invoices.submitForPayment(active.getId(), order.getId(), late.getId());
+        invoices.confirmPayment(early.getId(), LocalDate.now());
+        invoices.confirmPayment(late.getId(), LocalDate.now());
         earlyLine.setPlannedDeliveryDate(LocalDate.now().minusDays(2));
         lateLine.setPlannedDeliveryDate(LocalDate.now().plusDays(1));
-        receive(active, order, line, "3");
+        receive(active, order, earlyLine, "3");
         entityManager.flush();
         assertThat(dashboard.load(null, 1).counts()).containsEntry(Category.OVERDUE, 0L);
         lateLine.setPlannedDeliveryDate(LocalDate.now().minusDays(1));
@@ -763,14 +774,14 @@ class ProcurementServiceTest {
         assertThat(Dashboard.Category.values()).hasSize(5);
     }
 
-    private void receive(Project project, Procurement order, ProcurementLine line, String quantity) {
+    private void receive(Project project, Procurement order, SupplierInvoiceLine line, String quantity) {
         SupplierDelivery delivery = new SupplierDelivery();
         delivery.setReceivedDate(LocalDate.now());
         SupplierDeliveryLine received = new SupplierDeliveryLine();
-        received.setProcurementLine(line);
+        received.setSupplierInvoiceLine(line);
         received.setQuantity(new BigDecimal(quantity));
         delivery.getLines().add(received);
-        deliveries.create(project.getId(), order.getId(), delivery);
+        deliveries.create(line.getSupplierInvoice().getId(), order.getId(), delivery);
     }
 
     private Project project(String designation) {

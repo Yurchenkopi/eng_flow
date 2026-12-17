@@ -24,7 +24,8 @@ class InvoiceRegistryControllerTest {
         when(invoices.find(7L)).thenReturn(invoice);
         when(invoices.file(7L)).thenThrow(new SupplierInvoiceService.InvoiceFileMissingException("Файл не найден"));
         InvoiceRegistryController controller = new InvoiceRegistryController(
-                invoices, mock(OrganizationService.class), mock(ProjectService.class));
+                invoices, mock(OrganizationService.class), mock(ProjectService.class),
+                mock(ru.yurch.engflow.service.SupplierDeliveryService.class));
 
         ResponseStatusException exception = catchThrowableOfType(() -> controller.open(7L), ResponseStatusException.class);
 

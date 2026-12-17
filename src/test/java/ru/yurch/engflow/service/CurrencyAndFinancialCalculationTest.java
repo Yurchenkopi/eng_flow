@@ -164,10 +164,12 @@ class CurrencyAndFinancialCalculationTest {
         SupplierDelivery delivery = new SupplierDelivery();
         delivery.setReceivedDate(LocalDate.now());
         SupplierDeliveryLine received = new SupplierDeliveryLine();
-        received.setProcurementLine(mixedLine);
+        invoices.confirmPayment(usd.getId(), LocalDate.now());
+        received.setSupplierInvoiceLine(invoices.lines(usd.getId()).stream()
+                .filter(l -> l.getProcurementLine().getId().equals(mixedLine.getId())).findFirst().orElseThrow());
         received.setQuantity(new BigDecimal("2"));
         delivery.getLines().add(received);
-        deliveries.create(project.getId(), procurement.getId(), delivery);
+        deliveries.create(usd.getId(), null, delivery);
         assertTotals(invoices.financialSummary(procurement.getId()).totals(),
                 Map.of("USD", "400", "RUB", "70000", "EUR", "600", "CNY", "200"));
 

@@ -34,23 +34,20 @@ public class DashboardService {
             select l.project_item_id, p.id, p.project_id, p.sequence_number, p.rfq_sent_at, o.name supplier,
                    pr.designation project, coalesce(c.designation,c.name) product, u.name unit, l.requested_quantity,
                    coalesce(i.ordered,0) ordered, coalesce(i.dated,0) dated,
-                   i.deadline, i.confirmed_deadline, i.confirmed, coalesce(d.received,0) received, d.last_receipt
+                   i.deadline, coalesce(d.received,0) received, d.last_receipt
             from procurement_lines l join procurements p on p.id=l.procurement_id
             join projects pr on pr.id=p.project_id join organizations o on o.id=p.supplier_id
             join project_items pi on pi.id=l.project_item_id join catalog_items c on c.id=pi.catalog_item_id
             join measurement_units u on u.id=c.measurement_unit_id
             left join (select il.procurement_line_id,
                 sum(case when i.payment_submitted_date is not null then il.quantity else 0 end) ordered,
-                sum(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
-                    then il.quantity else 0 end) dated,
-                max(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
-                    then il.planned_delivery_date end) deadline,
-                sum(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
-                    and (i.paid_date is not null or il.delivery_term_type='FIXED_DATE') then il.quantity else 0 end) confirmed,
-                max(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
-                    and (i.paid_date is not null or il.delivery_term_type='FIXED_DATE')
-                    then il.planned_delivery_date end) confirmed_deadline
+                sum(case when i.paid_date is not null and il.planned_delivery_date < ?
+                    then il.quantity-coalesce(r.qty,0) else 0 end) dated,
+                min(case when i.paid_date is not null and il.planned_delivery_date < ? and il.quantity>coalesce(r.qty,0)
+                    then il.planned_delivery_date end) deadline
                 from supplier_invoice_lines il join supplier_invoices i on i.id=il.supplier_invoice_id
+                left join (select supplier_invoice_line_id,sum(quantity) qty from supplier_delivery_lines
+                    group by supplier_invoice_line_id) r on r.supplier_invoice_line_id=il.id
                 group by il.procurement_line_id) i on i.procurement_line_id=l.id
             left join (select dl.procurement_line_id, sum(dl.quantity) received, max(d.received_date) last_receipt
                 from supplier_delivery_lines dl join supplier_deliveries d on d.id=dl.supplier_delivery_id
@@ -108,8 +105,8 @@ public class DashboardService {
                 : LINES.replace("order by p.id", "and exists (select 1 from project_responsible_engineers pre"
                         + " where pre.project_id=pr.id and pre.app_user_id=?) order by p.id");
         Object[] lineArgs = mineUser == null
-                ? new Object[]{today, today, today, today}
-                : new Object[]{today, today, today, today, mineUser};
+                ? new Object[]{today, today}
+                : new Object[]{today, today, mineUser};
         jdbc.query(lineSql, (RowCallbackHandler) row -> readLine(row, today, quantities, issues), lineArgs);
         Map<Long, ProjectSummary> projects = new LinkedHashMap<>();
         String itemSql = mineUser == null
@@ -200,14 +197,11 @@ public class DashboardService {
             q.sent = q.sent.add(planned);
         }
 
-        BigDecimal overdue = row.getBigDecimal("dated").subtract(received);
+        BigDecimal overdue = row.getBigDecimal("dated");
         if (overdue.signum() > 0) {
-            BigDecimal confirmed = row.getBigDecimal("confirmed").subtract(received);
-            boolean firm = confirmed.signum() > 0;
-            LocalDate deadline = row.getDate(firm ? "confirmed_deadline" : "deadline").toLocalDate();
+            LocalDate deadline = row.getDate("deadline").toLocalDate();
             issues.add(new Issue(Category.OVERDUE, project, supplier, row.getString("product"), deadline,
-                    (firm ? "Просрочка от " : "Предварительная просрочка от ")
-                            + ChronoUnit.DAYS.between(deadline, today) + " дн., недопоставка от " + number(firm ? confirmed : overdue)
+                    "Просрочка " + ChronoUnit.DAYS.between(deadline, today) + " дн., недопоставка " + number(overdue)
                             + " " + row.getString("unit"),
                     path));
         }
