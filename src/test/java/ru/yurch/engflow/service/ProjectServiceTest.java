@@ -27,7 +27,9 @@ class ProjectServiceTest {
 
     @BeforeEach
     void setUp() {
-        projectService = new ProjectService(projectRepository, org.mockito.Mockito.mock(OrganizationService.class));
+        projectService = new ProjectService(projectRepository, org.mockito.Mockito.mock(OrganizationService.class),
+                org.mockito.Mockito.mock(ru.yurch.engflow.security.CurrentUserService.class),
+                org.mockito.Mockito.mock(ru.yurch.engflow.repository.AppUserRepository.class));
     }
 
     @Test

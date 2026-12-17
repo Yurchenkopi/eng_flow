@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Рабочий стол бухгалтера')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('home')}"></nav>
+<main class="app-container-wide desk">
+    <h1 class="page-title mb-3">Рабочий стол бухгалтера</h1>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <div class="dashboard-metrics accounting-metrics mb-3">
+        <a class="metric-card" th:each="category : ${categories}" th:classappend="${filter.category==category} ? 'selected'"
+           th:attr="aria-current=${filter.category==category ? 'true' : null}"
+           th:href="@{/accounting(category=${category},query=${filter.query},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst})}">
+            <span class="metric-label" th:text="${category.label}"></span>
+            <strong th:classappend="${category.name()=='OVERDUE' and desk.count(category)>0} ? 'late'"
+                    th:text="${desk.count(category)}"></strong>
+        </a>
+    </div>
+    <form class="page-toolbar ledger-filters" method="get" th:action="@{/accounting}">
+        <input type="hidden" name="category" th:value="${filter.category}">
+        <input type="search" class="form-control" name="query" aria-label="Поиск счетов" th:value="${filter.query}"
+               placeholder="Номер счёта, поставщик или проект">
+        <label>Передан с <input type="date" name="from" class="form-control" th:value="${filter.from}"></label>
+        <label>по <input type="date" name="to" class="form-control" th:value="${filter.to}"></label>
+        <select class="form-select" name="oldestFirst" aria-label="Сортировка по дате передачи">
+            <option value="false" th:selected="${!filter.oldestFirst}">Сначала новые</option>
+            <option value="true" th:selected="${filter.oldestFirst}">Сначала старые</option>
+        </select>
+        <button class="btn btn-primary btn-sm">Найти</button><a class="btn btn-ghost btn-sm" th:href="@{/accounting(category=${filter.category},oldestFirst=${filter.oldestFirst})}">Сбросить</a>
+    </form>
+    <section class="content-card">
+        <div class="content-card-header"><h2 th:text="${filter.category.label+' · '+desk.total}"></h2></div>
+        <div class="table-responsive"><table class="table data-table ledger mb-0" th:classappend="${desk.hasActions} ? 'ledger-with-actions'">
+            <thead><tr><th>Счёт / поставщик</th><th>Проект</th><th class="text-end">Сумма</th><th>Передан на оплату</th><th>Поставка</th><th>Оплата</th><th class="text-end" th:if="${desk.hasActions}">Действия</th></tr></thead>
+            <tbody><tr th:each="r:${desk.rows}" class="data-row-clickable" th:attr="data-href=@{/invoices/{id}(id=${r.id})}"
+                th:with="amount=${@money.format(r.total,r.currency)+' '+r.currency+(r.missing>0?' · без цены: '+r.missing:'')}">
+                <td><a th:href="@{/invoices/{id}(id=${r.id})}" th:text="${'№ '+r.number}"></a>
+                    <small class="cell-meta" th:text="${#temporals.format(r.date,'dd.MM.yyyy')}"></small><span th:text="${r.supplier}"></span></td>
+                <td th:text="${r.projects.isEmpty()?'—':r.projects}"></td>
+                <td class="text-end"><span class="money-value" th:text="${@money.format(r.total,r.currency)}"></span>
+                    <small class="cell-meta" th:text="${r.currency+(r.missing>0?' · без цены: '+r.missing:'')}"></small></td>
+                <td><span th:text="${#temporals.format(r.submitted,'dd.MM.yyyy')}"></span><small class="cell-meta" th:text="${r.sender?:'Не указан'}"></small></td>
+                <td><span th:classappend="${r.paid!=null and r.delivery.name()=='OVERDUE'}?'late'" th:text="${r.paid==null and r.delivery.name()=='OVERDUE' ? 'Ожидает оплаты' : r.delivery.label}"></span>
+                    <small class="cell-meta" th:text="${r.dates}"></small>
+                    <small class="cell-meta" th:if="${r.preliminaryOverdue}">Предварительная просрочка</small>
+                    <small class="cell-meta" th:if="${r.uncertain}">Частичный приход по позиции закупки. Распределение по счетам неизвестно</small>
+                    <small class="cell-meta" th:if="${r.partial and r.delivery.name()!='RECEIVED'}">Получено частично</small></td>
+                <td><span class="pay-state" th:classappend="${r.paid!=null}?'paid'" th:text="${r.paid==null?'К оплате':'Оплачен'}"></span>
+                    <small class="cell-meta" th:if="${r.paid!=null}" th:text="${#temporals.format(r.paid,'dd.MM.yyyy')+' · '+r.author}"></small></td>
+                <td th:if="${desk.hasActions}"><div class="ledger-actions">
+                    <a th:if="${r.file}" th:href="@{/invoices/{id}/file(id=${r.id})}" target="_blank" title="Открыть файл счёта" aria-label="Открыть файл счёта">
+                        <svg viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5zM14 2v6h5M9 13h6m-6 4h6"/></svg></a>
+                    <button class="btn btn-sm btn-outline-primary" type="button" th:if="${r.paid==null}" data-pay
+                        th:attr="data-url=@{/invoices/{id}/confirm-payment(id=${r.id})},data-number=${r.number},data-supplier=${r.supplier},data-amount=${amount}">Оплачено</button>
+                </div></td>
+            </tr><tr th:if="${desk.total==0}"><td th:colspan="${desk.hasActions ? 7 : 6}" class="empty-state">По выбранным условиям счетов нет</td></tr></tbody>
+        </table></div>
+        <div class="ledger-pages" th:if="${desk.pages>1}">
+            <a th:if="${desk.page>1}" th:href="@{/accounting(query=${filter.query},category=${filter.category},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst},page=${desk.page-1})}">← Назад</a>
+            <span th:text="${desk.page+' / '+desk.pages}"></span>
+            <a th:if="${desk.page<desk.pages}" th:href="@{/accounting(query=${filter.query},category=${filter.category},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst},page=${desk.page+1})}">Далее →</a>
+        </div>
+    </section>
+    <dialog id="payment-dialog" aria-labelledby="payment-title">
+        <form method="post" th:action="@{/accounting}">
+            <h2 id="payment-title">Подтвердить оплату</h2>
+            <strong id="payment-number"></strong><p id="payment-supplier"></p><p id="payment-amount"></p>
+            <label class="form-label" for="paid-date">Фактическая дата оплаты</label>
+            <input id="paid-date" type="date" class="form-control" name="paidDate" required th:value="${today}" th:max="${today}">
+            <p class="cell-meta my-3">Отменить отметку об оплате или изменить дату через интерфейс нельзя.</p>
+            <div class="d-flex justify-content-end gap-2"><button type="button" class="btn btn-secondary btn-sm" id="close-payment">Отмена</button>
+                <button type="submit" class="btn btn-primary btn-sm" disabled>Подтвердить оплату</button></div>
+        </form>
+    </dialog>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>
+const dialog=document.getElementById('payment-dialog');
+document.getElementById('close-payment').onclick=()=>dialog.close();
+document.querySelectorAll('[data-pay]').forEach(button=>button.onclick=()=>{
+    const form=dialog.querySelector('form');
+    form.reset();
+    form.action=button.dataset.url;
+    for(const key of ['number','supplier','amount']){
+        document.getElementById('payment-'+key).textContent=(key==='number'?'Счёт № ':'')+button.dataset[key];
+    }
+    form.querySelector('[type=submit]').disabled=false;
+    dialog.showModal();
+});
+dialog.querySelector('form').onsubmit=()=>dialog.querySelector('[type=submit]').disabled=true;
+</script>
+</body></html>

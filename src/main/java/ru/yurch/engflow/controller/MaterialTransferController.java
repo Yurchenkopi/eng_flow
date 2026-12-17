@@ -60,6 +60,9 @@ public class MaterialTransferController {
             formData(transfer, false, model);
             return "material-transfers/form";
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
             return "redirect:/projects/" + projectId + "/configuration";
         }
@@ -80,6 +83,9 @@ public class MaterialTransferController {
             redirect.addFlashAttribute("successMessage", "Накладная создана");
             return "redirect:/material-transfers/" + saved.getId();
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             result.reject("transfer", exception.getMessage());
             formData(materialTransfer, false, model);
             return "material-transfers/form";
@@ -116,6 +122,9 @@ public class MaterialTransferController {
             redirect.addFlashAttribute("successMessage", "Накладная и XLSX обновлены");
             return "redirect:/material-transfers/" + id;
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             result.reject("transfer", exception.getMessage());
             formData(materialTransfer, true, model);
             return "material-transfers/form";
@@ -151,6 +160,9 @@ public class MaterialTransferController {
             service.deleteSelected(projectId, transferIds);
             redirect.addFlashAttribute("successMessage", "Выбранные накладные удалены");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return "redirect:/material-transfers/projects/" + projectId;
@@ -171,6 +183,9 @@ public class MaterialTransferController {
             action.run();
             redirect.addFlashAttribute("successMessage", message);
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return "redirect:/material-transfers/" + id + "/edit";

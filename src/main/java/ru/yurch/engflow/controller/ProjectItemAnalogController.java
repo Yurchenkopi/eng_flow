@@ -50,6 +50,9 @@ public class ProjectItemAnalogController {
             redirect.addFlashAttribute("successMessage", "Количество перераспределено между оригиналом и аналогом");
             return "redirect:/projects/" + projectId + "/configuration";
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             var item = projectItems.findByProjectAndId(projectId, itemId);
             formData(projectId, itemId, item, model);
             model.addAttribute("errorMessage", exception.getMessage());

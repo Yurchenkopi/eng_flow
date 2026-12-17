@@ -24,6 +24,9 @@ public class CatalogItemAnalogController {
             service.add(itemId, analogId);
             redirect.addFlashAttribute("successMessage", "Аналог добавлен");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return back(itemId);
@@ -35,6 +38,9 @@ public class CatalogItemAnalogController {
             service.remove(itemId, relationId);
             redirect.addFlashAttribute("successMessage", "Связь с аналогом удалена");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return back(itemId);

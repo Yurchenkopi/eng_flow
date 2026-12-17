@@ -24,6 +24,9 @@ import ru.yurch.engflow.repository.SupplierInvoiceLineRepository;
 @Transactional(readOnly = true)
 public class SupplierDeliveryService {
 
+    private final ru.yurch.engflow.security.CurrentUserService currentUser;
+    private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     private final SupplierDeliveryRepository deliveries;
     private final SupplierDeliveryLineRepository deliveryLines;
     private final ProcurementRepository procurements;
@@ -31,11 +34,15 @@ public class SupplierDeliveryService {
     private final SupplierInvoiceLineRepository invoiceLines;
 
     public SupplierDeliveryService(
+            ru.yurch.engflow.security.CurrentUserService currentUser,
+            org.springframework.jdbc.core.JdbcTemplate jdbc,
             SupplierDeliveryRepository deliveries,
             SupplierDeliveryLineRepository deliveryLines,
             ProcurementRepository procurements,
             ProcurementLineRepository procurementLines,
             SupplierInvoiceLineRepository invoiceLines) {
+        this.currentUser = currentUser;
+        this.jdbc = jdbc;
         this.deliveries = deliveries;
         this.deliveryLines = deliveryLines;
         this.procurements = procurements;
@@ -98,10 +105,12 @@ public class SupplierDeliveryService {
 
     @Transactional
     public void delete(Long projectId, Long procurementId, Long id) {
+        jdbc.queryForList("select id from procurements where id=? order by id for update", procurementId);
         deliveries.delete(find(projectId, procurementId, id));
     }
 
     private SupplierDelivery save(Long projectId, Long procurementId, SupplierDelivery current, SupplierDelivery input) {
+        jdbc.queryForList("select id from procurements where id=? order by id for update", procurementId);
         Procurement procurement = findProcurement(projectId, procurementId);
         if (input.getReceivedDate() == null) {
             throw new IllegalArgumentException("Укажите дату прихода");
@@ -111,6 +120,15 @@ public class SupplierDeliveryService {
             throw new IllegalArgumentException("Укажите полученное количество хотя бы по одной позиции");
         }
         SupplierDelivery target = current == null ? new SupplierDelivery() : current;
+        var actor = currentUser.require();
+        if (current == null) {
+            target.setCreatedById(actor.id());
+            target.setCreatedByName(actor.fullName());
+        } else {
+            target.setEditedById(actor.id());
+            target.setEditedByName(actor.fullName());
+            target.setEditedAt(java.time.Instant.now());
+        }
         target.setProcurement(procurement);
         target.setReceivedDate(input.getReceivedDate());
         target.setNotes(trim(input.getNotes()));

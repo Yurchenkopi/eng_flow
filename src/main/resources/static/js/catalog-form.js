@@ -107,6 +107,8 @@ document.getElementById('confirm-maker').onclick = async () => {
             button.type = 'button';
             button.className = 'btn btn-outline-primary btn-sm m-1';
             button.textContent = item.name + (item.shortName ? ' · ' + item.shortName : '');
+            button.disabled = item.canUse === false;
+            if (button.disabled) button.textContent += ' · роль производителя добавляет администратор';
             button.onclick = () => { selectMaker(item); close(); };
             box.append(button);
         });

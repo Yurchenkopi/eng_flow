@@ -12,13 +12,13 @@
 <span th:if="${!e.deletable and action=='delete'}" class="text-muted">Удаление запрещено. Доступно архивирование из справочника.</span>
 </div>
 <div class="alert alert-warning" th:each="conflict:${preview.conflicts}" th:text="${conflict}"></div>
-<form th:if="${action=='merge'}" method="post" th:action="@{/directories/{kind}/preview(kind=${#strings.toLowerCase(directory.name())})}" class="d-flex gap-2 my-3">
+<th:block th:with="postUrl=@{/directories/{kind}/preview(kind=${#strings.toLowerCase(directory.name())})}"><th:block th:if="${permissions.canPost(postUrl)}"><form th:if="${action=='merge'}" method="post" th:action="@{/directories/{kind}/preview(kind=${#strings.toLowerCase(directory.name())})}" class="d-flex gap-2 my-3">
 <input type="hidden" name="ids" th:each="id:${ids}" th:value="${id}"><input type="hidden" name="action" value="merge">
 <input type="hidden" name="returnTo" th:value="${returnTo}">
 <label class="form-label align-self-center m-0">Основная запись</label><select name="primary" class="form-select w-auto">
 <option th:each="e:${preview.entries}" th:value="${e.id}" th:selected="${e.id==primary}" th:text="|${e.name} (ID ${e.id})|"></option>
-</select><button class="btn btn-outline-primary">Обновить предварительный результат</button></form>
-<form method="post" th:action="@{/directories/{kind}/execute(kind=${#strings.toLowerCase(directory.name())})}" onsubmit="return confirm('Подтвердить операцию над перечисленными записями?')">
+</select><button class="btn btn-outline-primary">Обновить предварительный результат</button></form></th:block></th:block>
+<th:block th:with="postUrl=@{/directories/{kind}/execute(kind=${#strings.toLowerCase(directory.name())})}"><th:block th:if="${permissions.canPost(postUrl)}"><form method="post" th:action="@{/directories/{kind}/execute(kind=${#strings.toLowerCase(directory.name())})}" onsubmit="return confirm('Подтвердить операцию над перечисленными записями?')">
 <input type="hidden" name="ids" th:each="id:${ids}" th:value="${id}"><input type="hidden" name="action" th:value="${action}">
 <input type="hidden" name="returnTo" th:value="${returnTo}"><input type="hidden" name="primary" th:value="${primary}">
 <th:block th:if="${action=='merge'}">
@@ -32,5 +32,5 @@
  th:disabled="${!preview.conflicts.empty or (action=='delete' and preview.deletable==0)}"
  th:text="${action=='delete'?'Удалить только доступные записи':action=='merge'?'Подтвердить объединение':action=='archive'?'Архивировать':'Восстановить'}"></button>
 <a class="btn btn-outline-secondary" th:href="@{${returnTo}}">Отмена</a></div>
-</form></section><a th:if="${preview==null}" th:href="@{${returnTo}}">Назад</a>
+</form></th:block></th:block></section><a th:if="${preview==null}" th:href="@{${returnTo}}">Назад</a>
 </main><th:block th:replace="~{fragments/layout :: scripts}"></th:block></body></html>

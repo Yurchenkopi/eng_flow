@@ -61,6 +61,9 @@ public class SupplierInvoiceController {
             redirect.addFlashAttribute("successMessage", "Счет добавлен");
             return redirect(projectId, procurementId, saved.getId());
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             model.addAttribute("errorMessage", exception.getMessage());
             model.addAttribute("invoice", invoice);
             formData(projectId, procurementId, "Новый счет", model);
@@ -107,6 +110,9 @@ public class SupplierInvoiceController {
             redirect.addFlashAttribute("successMessage", "Счет обновлен");
             return redirect(projectId, procurementId, id);
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             invoice.setId(id);
             model.addAttribute("errorMessage", exception.getMessage());
             model.addAttribute("invoice", invoice);
@@ -126,6 +132,9 @@ public class SupplierInvoiceController {
             service.addLine(projectId, procurementId, id, line);
             redirect.addFlashAttribute("successMessage", "Позиция добавлена в счет");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return redirect(projectId, procurementId, id);
@@ -143,6 +152,9 @@ public class SupplierInvoiceController {
             service.updateLineQuantity(projectId, procurementId, id, lineId, quantity);
             redirect.addFlashAttribute("successMessage", "Количество в счете обновлено");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return redirect(projectId, procurementId, id);
@@ -160,6 +172,9 @@ public class SupplierInvoiceController {
             service.updateLine(projectId, procurementId, id, lineId, line);
             redirect.addFlashAttribute("successMessage", "Позиция счета обновлена");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return redirect(projectId, procurementId, id);
@@ -177,6 +192,9 @@ public class SupplierInvoiceController {
             redirect.addFlashAttribute("successMessage", "Позиция удалена из счета");
             return redirect(projectId, procurementId, id);
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
             return redirect(projectId, procurementId, id);
         }
@@ -204,6 +222,9 @@ public class SupplierInvoiceController {
             redirect.addFlashAttribute("successMessage", "Строки счета убраны из закупки; сам счет и его файл сохранены");
             return "redirect:/projects/" + projectId + "/procurements/" + procurementId;
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
             return redirect(projectId, procurementId, id);
         }

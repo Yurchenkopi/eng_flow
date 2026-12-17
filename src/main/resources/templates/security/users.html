@@ -1,0 +1,10 @@
+<!DOCTYPE html><html lang="ru" xmlns:th="http://www.thymeleaf.org"><head th:replace="~{fragments/layout :: head('Пользователи')}"></head><body>
+<nav th:replace="~{fragments/layout :: navigation('users')}"></nav><main class="app-container-wide">
+<h1 class="h3">Пользователи</h1><div th:replace="~{fragments/layout :: messages}"></div>
+<form method="get" class="d-flex gap-2 mb-3"><input class="form-control" name="query" th:value="${query}" placeholder="Имя пользователя или ФИО">
+<button class="btn btn-outline-secondary">Найти</button><a class="btn btn-primary text-nowrap" th:href="@{/admin/users/new}">Создать пользователя</a></form>
+<section class="content-card"><table class="table app-table mb-0"><thead><tr><th>Имя пользователя</th><th>ФИО</th><th>Email</th><th>Роли</th><th>Состояние</th><th>Последний вход</th></tr></thead>
+<tbody><tr th:each="u:${users}"><td><a th:href="@{/admin/users/{id}/edit(id=${u.id})}" th:text="${u.username}"></a></td><td th:text="${u.fullName}"></td>
+<td th:text="${u.email?:'—'}"></td><td><span class="role-badge" th:each="r:${u.roles}" th:text="${r.displayName}"></span></td>
+<td th:text="${u.enabled?'Активен':'Отключён'}"></td><td th:text="${u.lastLoginAt!=null?#temporals.format(u.lastLoginAt,'dd.MM.yyyy HH:mm'):'—'}"></td></tr></tbody></table></section>
+</main></body></html>

@@ -7,7 +7,7 @@
     <a class="back-link" th:href="@{/invoices}">← К счетам</a>
     <header class="page-header">
         <div><h1 class="page-title" th:text="${'Счет № '+invoice.invoiceNumber}"></h1><p class="page-subtitle" th:text="${invoice.supplier.shortName?:invoice.supplier.name}"></p></div>
-        <div class="header-actions"><a class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/edit(id=${invoice.id})}">Редактировать счет</a></div>
+        <div class="header-actions"><a th:if="${invoice.paidDate==null and permissions.invoice(invoice.id)}" class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/edit(id=${invoice.id})}">Редактировать счет</a></div>
     </header>
     <div th:replace="~{fragments/layout :: messages}"></div>
     <section class="content-card details-card mb-3">
@@ -16,8 +16,8 @@
             <dt class="col-sm-3">Поставщик</dt><dd class="col-sm-9" th:text="${invoice.supplier.name}"></dd>
             <dt class="col-sm-3">Валюта</dt><dd class="col-sm-9" th:text="${invoice.currencyCode}"></dd>
             <dt class="col-sm-3">Сумма</dt><dd class="col-sm-9"><span th:text="${@money.format(invoiceSummary.knownTotal,invoice.currencyCode)}"></span><span class="text-warning ms-2" th:if="${invoiceSummary.missingPriceLines>0}" th:text="${'Без цены: '+invoiceSummary.missingPriceLines+' поз.'}"></span></dd>
-            <dt class="col-sm-3">Статус</dt><dd class="col-sm-9" th:text="${invoice.paymentSubmittedDate!=null?'Передан в бухгалтерию / на оплату':'Получен'}"></dd>
-            <dt class="col-sm-3">Передан в бухгалтерию</dt><dd class="col-sm-9" th:text="${invoice.paymentSubmittedDate!=null?#temporals.format(invoice.paymentSubmittedDate,'dd.MM.yyyy'):'Нет'}"></dd>
+
+            <dt class="col-sm-3">Оплата</dt><dd class="col-sm-9"><div th:replace="~{fragments/layout :: payment(${invoice})}"></div></dd>
             <dt class="col-sm-3">Файл</dt><dd class="col-sm-9">
                 <span th:if="${!invoice.hasFile()}">Не прикреплен</span>
                 <span class="text-danger" th:if="${invoice.hasFile() and !fileAvailable}">Файл не найден в хранилище</span>
@@ -29,17 +29,17 @@
     <section class="content-card mb-3" th:each="group:${projectGroups}">
         <div class="content-card-header"><h2><a th:href="@{/projects/{id}(id=${group.project.id})}" th:text="${group.project.designation}"></a></h2><strong th:text="${@money.format(group.summary.knownTotal,invoice.currencyCode)}"></strong></div>
         <div class="table-responsive"><table class="table data-table mb-0">
-            <thead><tr><th>Обозначение</th><th>Наименование</th><th>Количество</th><th>Цена</th><th class="text-end">Сумма</th></tr></thead>
+            <thead><tr><th>Обозначение</th><th>Наименование</th><th>Количество</th><th>Срок поставки</th><th>Цена</th><th class="text-end">Сумма</th></tr></thead>
             <tbody><tr th:each="line:${group.lines}">
                 <td th:text="${line.procurementLine.projectItem.catalogItem.designation?:'—'}"></td>
                 <td th:text="${line.procurementLine.projectItem.catalogItem.name}"></td>
                 <td th:text="${line.quantity.stripTrailingZeros().toPlainString()+' '+line.procurementLine.projectItem.catalogItem.unit}"></td>
-                <td th:text="${line.unitPrice!=null?@money.format(line.unitPrice,invoice.currencyCode):'Цена не указана'}"></td>
+                <td th:text="${line.deliveryTermDisplay}"></td><td th:text="${line.unitPrice!=null?@money.format(line.unitPrice,invoice.currencyCode):'Цена не указана'}"></td>
                 <td class="text-end money-value" th:text="${line.lineTotal!=null?@money.format(line.lineTotal,invoice.currencyCode):'—'}"></td>
             </tr></tbody>
         </table></div>
     </section>
-    <form method="post" th:action="@{/invoices/{id}/delete(id=${invoice.id})}" onsubmit="return confirm('Полностью удалить счет, все его строки во всех проектах и managed file?')"><button class="btn btn-outline-danger">Удалить счет полностью</button></form>
+    <th:block th:with="postUrl=@{/invoices/{id}/delete(id=${invoice.id})}"><th:block th:if="${invoice.paidDate==null and permissions.canPost(postUrl)}"><form method="post" th:action="@{/invoices/{id}/delete(id=${invoice.id})}" onsubmit="return confirm('Полностью удалить счет, все его строки во всех проектах и managed file?')"><button class="btn btn-outline-danger">Удалить счет полностью</button></form></th:block></th:block>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 </body>

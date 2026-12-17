@@ -1,0 +1,12 @@
+<!DOCTYPE html><html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Вход')}"></head><body>
+<main class="app-container" style="max-width:480px"><h1 class="h3 mb-3">EngFlow</h1>
+<section class="content-card p-3"><h2 class="h5">Вход в систему</h2>
+<p class="text-danger" th:if="${param.error}">Неверное имя пользователя, пароль или учётная запись отключена</p>
+<p class="text-muted" th:if="${param.logout}">Вы вышли из системы</p>
+<p class="text-muted" th:if="${param.expired}">Права учётной записи изменились. Войдите снова</p>
+<p class="text-muted" th:if="${param.password}">Пароль изменён. Войдите с новым паролем</p>
+<form method="post" th:action="@{/login}"><label class="form-label">Имя пользователя</label>
+<input name="username" class="form-control mb-2" autocomplete="username" required autofocus>
+<label class="form-label">Пароль</label><input name="password" type="password" class="form-control mb-3" autocomplete="current-password" required>
+<button class="btn btn-primary">Войти</button></form></section></main></body></html>

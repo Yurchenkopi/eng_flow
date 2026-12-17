@@ -132,6 +132,11 @@ public class SupplierInvoiceLine {
         plannedDeliveryDate = value;
     }
 
+    public boolean isPreliminary() {
+        return plannedDeliveryDate != null && deliveryTermType != DeliveryTermType.FIXED_DATE
+                && supplierInvoice != null && supplierInvoice.getPaidDate() == null;
+    }
+
     public String getDeliveryTermDisplay() {
         if (deliveryTermType == null) {
             return "—";
@@ -141,7 +146,9 @@ public class SupplierInvoiceLine {
         }
         String unit = deliveryTermType == DeliveryTermType.WORKING_DAYS ? " раб. дн." : " кал. дн.";
         String result = deliveryTermDays + unit;
-        return plannedDeliveryDate == null ? result : result + " → " + formatDate(plannedDeliveryDate);
+        return plannedDeliveryDate == null
+                ? result
+                : result + " → " + formatDate(plannedDeliveryDate) + (isPreliminary() ? " (предв.)" : "");
     }
 
     private String formatDate(LocalDate value) {

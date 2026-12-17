@@ -81,3 +81,27 @@ Typical package names include `ru.yurch.engflow.controller`, `ru.yurch.engflow.s
 - CatalogItem and Organization archive state is archivedAt. Historical reads retain archived references; new assignments must validate availability on the server.
 - DirectoryLifecycleService owns dependency checks, deletion and merges. Keep its explicit reference list aligned with model foreign keys.
 - Configuration allocation graphs must not join organization role collections. Such joins multiply allocation rows for organizations with several roles.
+
+## Authentication and authorization
+
+- Spring Security uses sessions, BCrypt and CSRF. AppUser/UserRole are independent of Organization/OrganizationRole.
+- CurrentUserService supplies the enabled database actor; never bind audit authors from request fields.
+- AccessService resolves ownership from stored IDs. The method-security advisor protects public transactional writes in ru.yurch.engflow.service; new writes default to ADMIN until explicitly authorized. Keep mutation services in this package, annotate their transactions, and add an explicit policy and HTTP tests for new operations.
+- Security-package administration methods perform their own checks. Bootstrap is configuration-driven, idempotent and cannot reset an existing password. Do not add a production default password.
+- Multiple roles grant a union of permissions without bypassing project ownership. Only ADMIN assigns project engineers. Shared invoice headers require access to every affected project; row permissions use the actual row's project.
+- Initial catalog creation may establish supplier/analog links only inside CatalogItemFormService's scoped transaction. This does not authorize later reference edits by engineers.
+- SessionRevisionFilter checks account activation and securityVersion on each request. Password, role and account changes invalidate prior sessions on their next request.
+- Receipt writes and invoice quantity mutations lock the procurement before calculating remaining quantities. Common invoice mutations also lock the invoice, then affected procurements in ID order, and recheck all-project access after locking.
+- MVC integration tests use the real security chain and CSRF tokens; test-only bootstrap credentials belong in src/test/resources, never production configuration.
+
+## Payments and shared UI
+
+- Keep invoice submission, actual payment and delivery independent. Lock the invoice before confirmation or mutation. Use the enabled actor for the audit snapshot. Never infer payment from receipts or allocate ambiguous procurement receipts to individual invoices.
+- Use the common layout and account menu. Keep the top bar compact, show identity and roles in the dropdown, and retain keyboard navigation, visible focus and CSRF-protected logout.
+- Reuse app.css desk, page-toolbar, cell-meta and pay-state styles. Prefer restrained borders, short headings, muted secondary text and aligned numbers. Reserve red for overdue, errors and destructive actions. Convey status with text as well as color.
+- Group filters and actions, preserve readable tables with local overflow, and check full pages with long names, empty states and desktop zoom. Avoid per-role copies of shared screens.
+
+
+- Use app-container-wide for shared page gutters and header alignment. Keep compact content constrained inside the page where appropriate.
+- Make selected filters recognizable through fill, border and text. Keep category counts independent of refining filters when the categories partition the register.
+- Render mutation controls only when the operation is authorized. Link readers to a view and enforce access on edit and creation routes. Use the same authorization policy for UI and server, with fresh checks for writes.

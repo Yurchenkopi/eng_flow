@@ -22,6 +22,87 @@ import org.springframework.format.annotation.DateTimeFormat;
 @Table(name = "supplier_invoices")
 public class SupplierInvoice {
 
+    private Long createdById;
+    private LocalDate paidDate;
+    private Instant paymentConfirmedAt;
+    private Long paymentConfirmedById;
+    private String paymentConfirmedByName;
+
+    public LocalDate getPaidDate() {
+        return paidDate;
+    }
+
+    public Instant getPaymentConfirmedAt() {
+        return paymentConfirmedAt;
+    }
+
+    public Long getPaymentConfirmedById() {
+        return paymentConfirmedById;
+    }
+
+    public String getPaymentConfirmedByName() {
+        return paymentConfirmedByName;
+    }
+
+    public LocalDate deliveryBaseDate() {
+        return paidDate == null ? paymentSubmittedDate : paidDate;
+    }
+
+    public String getPaymentStatus() {
+        return paidDate != null ? "Оплачен" : paymentSubmittedDate == null ? "Не передан на оплату" : "Передан на оплату";
+    }
+
+    public void confirmPayment(LocalDate date, long userId, String name) {
+        if (paidDate != null || paymentSubmittedDate == null) {
+            throw new IllegalStateException("Подтвердить можно только переданный и ещё не оплаченный счёт");
+        }
+        if (date == null || date.isAfter(LocalDate.now())) {
+            throw new IllegalArgumentException("Укажите дату оплаты не позднее сегодняшней");
+        }
+        paidDate = date;
+        paymentConfirmedById = userId;
+        paymentConfirmedByName = name;
+        paymentConfirmedAt = Instant.now();
+    }
+
+    public Long getCreatedById() {
+        return createdById;
+    }
+
+    public void setCreatedById(Long value) {
+        createdById = value;
+    }
+
+    private Long paymentSubmittedById;
+
+    public Long getPaymentSubmittedById() {
+        return paymentSubmittedById;
+    }
+
+    public void setPaymentSubmittedById(Long value) {
+        paymentSubmittedById = value;
+    }
+
+    private String paymentSubmittedByName;
+
+    public String getPaymentSubmittedByName() {
+        return paymentSubmittedByName;
+    }
+
+    public void setPaymentSubmittedByName(String value) {
+        paymentSubmittedByName = value;
+    }
+
+    private java.time.Instant paymentSubmittedAt;
+
+    public java.time.Instant getPaymentSubmittedAt() {
+        return paymentSubmittedAt;
+    }
+
+    public void setPaymentSubmittedAt(java.time.Instant value) {
+        paymentSubmittedAt = value;
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

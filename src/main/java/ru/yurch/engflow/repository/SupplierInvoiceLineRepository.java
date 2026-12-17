@@ -70,6 +70,13 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
 
     java.util.Optional<SupplierInvoiceLine> findByIdAndSupplierInvoiceId(Long id, Long supplierInvoiceId);
 
+    @Query(value = """
+            select i.paid_date is not null from supplier_invoices i where exists
+            (select 1 from supplier_invoice_lines l join procurement_lines p on p.id=l.procurement_line_id
+            where l.supplier_invoice_id=i.id and p.procurement_id=:id) order by i.id for update
+            """, nativeQuery = true)
+    List<Boolean> lockPaymentStates(@Param("id") Long id);
+
     boolean existsByProcurementLineId(Long procurementLineId);
 
     void deleteBySupplierInvoiceId(Long supplierInvoiceId);

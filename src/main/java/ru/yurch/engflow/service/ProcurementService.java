@@ -365,6 +365,9 @@ public class ProcurementService {
 
     @Transactional
     public void delete(Long projectId, Long id) {
+        if (invoiceLines.lockPaymentStates(id).contains(true)) {
+            throw new IllegalStateException("Закупку нельзя удалить, в ней есть оплаченный счёт");
+        }
         Procurement procurement = find(projectId, id);
         if (invoiceLines.findByProcurementId(id).stream()
                 .anyMatch(line -> materialTransferAllocations.existsBySupplierInvoiceLineId(line.getId()))) {

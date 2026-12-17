@@ -10,3 +10,10 @@ spring:
   liquibase:
     enabled: true
     change-log: classpath:db/changelog/db.changelog-master.yaml
+
+engflow:
+  security:
+    bootstrap:
+      username: test-admin
+      password: test-admin-password
+      full-name: Test administrator

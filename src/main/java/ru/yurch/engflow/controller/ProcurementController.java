@@ -25,6 +25,7 @@ import ru.yurch.engflow.service.SupplierInvoiceService;
 @RequestMapping("/projects/{projectId}/procurements")
 public class ProcurementController {
 
+    private final ru.yurch.engflow.security.AccessService access;
     private final ProcurementService service;
     private final ProjectService projects;
     private final ProjectItemService projectItems;
@@ -33,12 +34,14 @@ public class ProcurementController {
     private final SupplierInvoiceService invoices;
 
     public ProcurementController(
+            ru.yurch.engflow.security.AccessService access,
             ProcurementService service,
             ProjectService projects,
             ProjectItemService projectItems,
             OrganizationService organizations,
             SupplierDeliveryService deliveries,
             SupplierInvoiceService invoices) {
+        this.access = access;
         this.service = service;
         this.projects = projects;
         this.projectItems = projectItems;
@@ -82,6 +85,9 @@ public class ProcurementController {
             redirect.addFlashAttribute("successMessage", "Закупка создана");
             return redirect(projectId, saved.getId());
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             model.addAttribute("errorMessage", exception.getMessage());
             model.addAttribute("procurement", procurement);
             formData(projectId, "Новая закупка", model);
@@ -107,6 +113,9 @@ public class ProcurementController {
                     item -> item.getRequiredQuantity().subtract(service.progress(item).plannedQuantity()))));
             return "procurements/configuration-draft";
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
             return "redirect:/projects/" + projectId + "/configuration";
         }
@@ -130,6 +139,9 @@ public class ProcurementController {
             redirect.addFlashAttribute("successMessage", "Закупка создана");
             return redirect(projectId, saved.getId());
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
             return "redirect:/projects/" + projectId + "/configuration";
         }
@@ -183,6 +195,9 @@ public class ProcurementController {
             redirect.addFlashAttribute("successMessage", "Закупка обновлена");
             return redirect(projectId, id);
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             procurement.setId(id);
             model.addAttribute("errorMessage", exception.getMessage());
             model.addAttribute("procurement", procurement);
@@ -212,6 +227,9 @@ public class ProcurementController {
             redirect.addFlashAttribute("successMessage", "Закупка удалена");
             return "redirect:/projects/" + projectId + "/procurements";
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
             return redirect(projectId, id);
         }
@@ -226,6 +244,7 @@ public class ProcurementController {
             redirect.addFlashAttribute("errorMessage", "Выберите закупки для удаления");
             return "redirect:/projects/" + projectId + "/procurements";
         }
+        access.requireProjectSelection("procurement", projectId, procurementIds);
         int deleted = 0;
         java.util.List<String> errors = new java.util.ArrayList<>();
         for (Long id : new java.util.LinkedHashSet<>(procurementIds)) {
@@ -233,6 +252,9 @@ public class ProcurementController {
                 service.delete(projectId, id);
                 deleted++;
             } catch (RuntimeException exception) {
+                if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                    throw denied;
+                }
                 errors.add(exception.getMessage());
             }
         }
@@ -255,6 +277,9 @@ public class ProcurementController {
             service.addLine(projectId, id, line);
             redirect.addFlashAttribute("successMessage", "Позиция добавлена в закупку");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return redirect(projectId, id);
@@ -271,6 +296,9 @@ public class ProcurementController {
             service.updateLineQuantity(projectId, id, lineId, requestedQuantity);
             redirect.addFlashAttribute("successMessage", "Количество обновлено");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return redirect(projectId, id);
@@ -286,6 +314,9 @@ public class ProcurementController {
             service.deleteLine(projectId, id, lineId);
             redirect.addFlashAttribute("successMessage", "Позиция удалена из закупки");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return redirect(projectId, id);

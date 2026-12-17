@@ -34,7 +34,7 @@ public class DashboardService {
             select l.project_item_id, p.id, p.project_id, p.sequence_number, p.rfq_sent_at, o.name supplier,
                    pr.designation project, coalesce(c.designation,c.name) product, u.name unit, l.requested_quantity,
                    coalesce(i.ordered,0) ordered, coalesce(i.dated,0) dated,
-                   i.deadline, coalesce(d.received,0) received, d.last_receipt
+                   i.deadline, i.confirmed_deadline, i.confirmed, coalesce(d.received,0) received, d.last_receipt
             from procurement_lines l join procurements p on p.id=l.procurement_id
             join projects pr on pr.id=p.project_id join organizations o on o.id=p.supplier_id
             join project_items pi on pi.id=l.project_item_id join catalog_items c on c.id=pi.catalog_item_id
@@ -44,7 +44,12 @@ public class DashboardService {
                 sum(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
                     then il.quantity else 0 end) dated,
                 max(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
-                    then il.planned_delivery_date end) deadline
+                    then il.planned_delivery_date end) deadline,
+                sum(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
+                    and (i.paid_date is not null or il.delivery_term_type='FIXED_DATE') then il.quantity else 0 end) confirmed,
+                max(case when i.payment_submitted_date is not null and il.planned_delivery_date < ?
+                    and (i.paid_date is not null or il.delivery_term_type='FIXED_DATE')
+                    then il.planned_delivery_date end) confirmed_deadline
                 from supplier_invoice_lines il join supplier_invoices i on i.id=il.supplier_invoice_id
                 group by il.procurement_line_id) i on i.procurement_line_id=l.id
             left join (select dl.procurement_line_id, sum(dl.quantity) received, max(d.received_date) last_receipt
@@ -70,29 +75,49 @@ public class DashboardService {
             order by p.designation,i.id
             """;
     private static final String INVOICES = """
-            select i.id,i.invoice_number,i.invoice_date,o.name,links.designation
+            select i.id,i.invoice_number,i.invoice_date,i.payment_submitted_date,o.name,links.designation
             from supplier_invoices i join organizations o on o.id=i.supplier_id
             left join (select distinct il.supplier_invoice_id,p.designation
                 from supplier_invoice_lines il join procurement_lines l on l.id=il.procurement_line_id
                 join procurements pr on pr.id=l.procurement_id join projects p on p.id=pr.project_id) links
                 on links.supplier_invoice_id=i.id
-            where i.payment_submitted_date is null order by i.id,links.designation
+            where i.paid_date is null order by i.id,links.designation
             """;
 
     private final JdbcTemplate jdbc;
+    private final ru.yurch.engflow.security.CurrentUserService current;
 
-    public DashboardService(JdbcTemplate jdbc) {
+    public DashboardService(JdbcTemplate jdbc, ru.yurch.engflow.security.CurrentUserService current) {
+        this.current = current;
         this.jdbc = jdbc;
     }
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Dashboard load(Category filter, int requestedPage) {
+        return load(filter, requestedPage, false);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Dashboard load(Category filter, int requestedPage, boolean mine) {
+        Long mineUser = mine ? current.require().id() : null;
         LocalDate today = LocalDate.now();
         List<Issue> issues = new ArrayList<>();
         Map<Long, Quantities> quantities = new HashMap<>();
-        jdbc.query(LINES, (RowCallbackHandler) row -> readLine(row, today, quantities, issues), today, today);
+        String lineSql = mineUser == null
+                ? LINES
+                : LINES.replace("order by p.id", "and exists (select 1 from project_responsible_engineers pre"
+                        + " where pre.project_id=pr.id and pre.app_user_id=?) order by p.id");
+        Object[] lineArgs = mineUser == null
+                ? new Object[]{today, today, today, today}
+                : new Object[]{today, today, today, today, mineUser};
+        jdbc.query(lineSql, (RowCallbackHandler) row -> readLine(row, today, quantities, issues), lineArgs);
         Map<Long, ProjectSummary> projects = new LinkedHashMap<>();
-        jdbc.query(ITEMS, (RowCallbackHandler) row -> {
+        String itemSql = mineUser == null
+                ? ITEMS
+                : ITEMS.replace("group by p.id", "and exists (select 1 from project_responsible_engineers pre"
+                        + " where pre.project_id=p.id and pre.app_user_id=?) group by p.id");
+        Object[] scopeArgs = mineUser == null ? new Object[]{} : new Object[]{mineUser};
+        jdbc.query(itemSql, (RowCallbackHandler) row -> {
             long id = row.getLong("id");
             ProjectSummary project = projects.get(id);
             if (project == null) {
@@ -103,8 +128,8 @@ public class DashboardService {
                 long item = row.getLong("item_id");
                 project.add(row, quantities.getOrDefault(item, new Quantities()), issues);
             }
-        });
-        readInvoices(issues);
+        }, scopeArgs);
+        readInvoices(issues, mineUser);
         Map<Category, Long> counts = new EnumMap<>(Category.class);
         for (Category category : Category.values()) {
             counts.put(category, 0L);
@@ -118,13 +143,22 @@ public class DashboardService {
                 selected.subList((page - 1) * PAGE_SIZE, Math.min(page * PAGE_SIZE, selected.size())), page, pages);
     }
 
-    private void readInvoices(List<Issue> issues) {
-        jdbc.query(INVOICES, rows -> {
+    private void readInvoices(List<Issue> issues, Long mineUser) {
+        String sql = mineUser == null
+                ? INVOICES
+                : INVOICES.replace("order by i.id",
+                        "and exists(select 1 from supplier_invoice_lines il join procurement_lines pl on pl.id=il.procurement_line_id"
+                                + " join procurements pr on pr.id=pl.procurement_id"
+                                + " join project_responsible_engineers pre on pre.project_id=pr.project_id"
+                                + " where il.supplier_invoice_id=i.id and pre.app_user_id=?) order by i.id");
+        Object[] args = mineUser == null ? new Object[]{} : new Object[]{mineUser};
+        jdbc.query(sql, rows -> {
             boolean more = rows.next();
             while (more) {
                 long id = rows.getLong("id");
                 String subject = "Счёт № " + rows.getString("invoice_number");
-                LocalDate date = rows.getDate("invoice_date").toLocalDate();
+                boolean submitted = rows.getDate("payment_submitted_date") != null;
+                LocalDate date = rows.getDate(submitted ? "payment_submitted_date" : "invoice_date").toLocalDate();
                 String supplier = rows.getString("name");
                 List<String> projects = new ArrayList<>();
                 do {
@@ -133,11 +167,11 @@ public class DashboardService {
                     }
                     more = rows.next();
                 } while (more && rows.getLong("id") == id);
-                issues.add(new Issue(Category.PAYMENT, String.join(", ", projects), supplier, subject, date,
-                        "Ожидает передачи на оплату", "/invoices/" + id));
+                issues.add(new Issue(submitted ? Category.UNPAID : Category.PAYMENT, String.join(", ", projects), supplier, subject, date,
+                        submitted ? "Передано, не оплачено" : "Ожидает передачи на оплату", "/invoices/" + id));
             }
             return null;
-        });
+        }, args);
     }
 
     private static void readLine(
@@ -168,9 +202,12 @@ public class DashboardService {
 
         BigDecimal overdue = row.getBigDecimal("dated").subtract(received);
         if (overdue.signum() > 0) {
-            LocalDate deadline = row.getDate("deadline").toLocalDate();
+            BigDecimal confirmed = row.getBigDecimal("confirmed").subtract(received);
+            boolean firm = confirmed.signum() > 0;
+            LocalDate deadline = row.getDate(firm ? "confirmed_deadline" : "deadline").toLocalDate();
             issues.add(new Issue(Category.OVERDUE, project, supplier, row.getString("product"), deadline,
-                    "Просрочка от " + ChronoUnit.DAYS.between(deadline, today) + " дн., недопоставка от " + number(overdue)
+                    (firm ? "Просрочка от " : "Предварительная просрочка от ")
+                            + ChronoUnit.DAYS.between(deadline, today) + " дн., недопоставка от " + number(firm ? confirmed : overdue)
                             + " " + row.getString("unit"),
                     path));
         }

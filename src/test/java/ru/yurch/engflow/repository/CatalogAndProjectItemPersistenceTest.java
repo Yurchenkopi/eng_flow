@@ -13,6 +13,7 @@ import ru.yurch.engflow.model.ProjectItemAllocation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+@org.springframework.security.test.context.support.WithMockUser(username = "test-admin", roles = "ADMIN")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
 class CatalogAndProjectItemPersistenceTest {

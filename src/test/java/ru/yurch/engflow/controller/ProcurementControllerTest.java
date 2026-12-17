@@ -50,7 +50,8 @@ class ProcurementControllerTest {
         supplier.setId(22L);
         supplier.setName("Поставщик");
         when(organizations.findById(22L)).thenReturn(supplier);
-        ProcurementController controller = new ProcurementController(service, mock(ProjectService.class), mock(ProjectItemService.class),
+        ProcurementController controller = new ProcurementController(mock(ru.yurch.engflow.security.AccessService.class), service,
+                mock(ProjectService.class), mock(ProjectItemService.class),
                 organizations, mock(SupplierDeliveryService.class), mock(SupplierInvoiceService.class));
         String view = controller.createFromConfiguration(1L, 22L, List.of(7L), null, false, new ExtendedModelMap(),
                 new RedirectAttributesModelMap());
@@ -93,7 +94,8 @@ class ProcurementControllerTest {
     }
 
     private ProcurementController controller(ProcurementService service) {
-        return new ProcurementController(service, mock(ProjectService.class), mock(ProjectItemService.class),
+        return new ProcurementController(mock(ru.yurch.engflow.security.AccessService.class), service, mock(ProjectService.class),
+                mock(ProjectItemService.class),
                 mock(OrganizationService.class), mock(SupplierDeliveryService.class), mock(SupplierInvoiceService.class));
     }
 }

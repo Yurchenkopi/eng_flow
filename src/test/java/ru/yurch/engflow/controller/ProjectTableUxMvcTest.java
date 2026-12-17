@@ -35,6 +35,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 
+@org.springframework.security.test.context.support.WithMockUser(username = "test-admin", roles = "ADMIN")
 @SpringBootTest
 @ActiveProfiles("test")
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:eng_flow_ux;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE")
@@ -59,7 +60,11 @@ class ProjectTableUxMvcTest {
 
     @Test
     void renderedPagesAndBulkEndpointsUseActualProjectData() throws Exception {
-        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+                .alwaysDo(result -> org.springframework.security.core.context.SecurityContextHolder.setContext(
+                        org.springframework.security.test.context.TestSecurityContextHolder.getContext()))
+                .build();
         Project project = new Project();
         project.setName("Проверка UX");
         project.setDesignation("UX-HTTP");
@@ -80,7 +85,7 @@ class ProjectTableUxMvcTest {
         String base = "/projects/" + project.getId();
         String desk = mvc.perform(get("/").param("category", "DEMAND")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(desk).contains("UX-HTTP", base + "/configuration", "?category=PAYMENT#attention",
+        assertThat(desk).contains("UX-HTTP", base + "/configuration", "category=PAYMENT#attention",
                 base + "/items/" + keep.getId() + "/edit");
         String configuration = mvc.perform(get(base + "/configuration")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -108,11 +113,15 @@ class ProjectTableUxMvcTest {
         String ordered = mvc.perform(get(base + "/procurements")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(ordered).contains("data-row-clickable procurement-order");
-        mvc.perform(post(base + "/procurements/delete-selected").param("procurementIds", procurement.getId().toString()))
+        mvc.perform(post(base + "/procurements/delete-selected")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("procurementIds", procurement.getId().toString()))
                 .andExpect(redirectedUrl(base + "/procurements"));
         assertThat(procurements.lines(procurement.getId())).isEmpty();
         assertThat(procurements.invoices(procurement.getId())).isEmpty();
-        mvc.perform(post(base + "/items/delete-selected").param("itemIds", item.getId().toString()))
+        mvc.perform(post(base + "/items/delete-selected")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("itemIds", item.getId().toString()))
                 .andExpect(redirectedUrl(base + "/configuration"));
         assertThat(items.existsById(item.getId())).isFalse();
         assertThat(items.existsById(keep.getId())).isTrue();
@@ -121,7 +130,11 @@ class ProjectTableUxMvcTest {
 
     @Test
     void catalogFormRetainsCollectionsAfterValidationAndReturnsNewItemToProject() throws Exception {
-        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+                .alwaysDo(result -> org.springframework.security.core.context.SecurityContextHolder.setContext(
+                        org.springframework.security.test.context.TestSecurityContextHolder.getContext()))
+                .build();
         Project project = new Project();
         project.setName("Form project");
         project.setDesignation("CATALOG-FORM");
@@ -134,21 +147,27 @@ class ProjectTableUxMvcTest {
         String create = mvc.perform(get("/catalog-items/new").param("projectId", project.getId().toString()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(create).contains("supplier-template", "analog-search", "maker-modal");
-        var invalid = mvc.perform(post("/catalog-items").param("projectId", project.getId().toString())
-                .param("name", "").param("suppliers[0].supplier.id", supplier.getId().toString())
-                .param("suppliers[0].supplierArticle", "UNSAVED")
-                .param("analogIds", analog.getCatalogItem().getId().toString())
-                .param("newManufacturerName", "Local manufacturer"))
+        var invalid = mvc
+                .perform(post("/catalog-items")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                        .param("projectId", project.getId().toString())
+                        .param("name", "").param("suppliers[0].supplier.id", supplier.getId().toString())
+                        .param("suppliers[0].supplierArticle", "UNSAVED")
+                        .param("analogIds", analog.getCatalogItem().getId().toString())
+                        .param("newManufacturerName", "Local manufacturer"))
                 .andExpect(status().isOk()).andReturn();
         var form = (ru.yurch.engflow.dto.CatalogItemForm) invalid.getModelAndView().getModel().get("catalogItem");
         assertThat(form.getSuppliers()).singleElement().satisfies(r -> assertThat(r.getSupplierArticle()).isEqualTo("UNSAVED"));
         assertThat(form.getAnalogIds()).containsExactly(analog.getCatalogItem().getId());
         String unit = units.findByName("шт.").orElseThrow().getId().toString();
-        var saved = mvc.perform(post("/catalog-items").param("projectId", project.getId().toString())
-                .param("name", "Catalog from project").param("measurementUnit.id", unit)
-                .param("suppliers[0].supplier.id", supplier.getId().toString())
-                .param("analogIds", analog.getCatalogItem().getId().toString())
-                .param("newManufacturerName", "Local manufacturer"))
+        var saved = mvc
+                .perform(post("/catalog-items")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                        .param("projectId", project.getId().toString())
+                        .param("name", "Catalog from project").param("measurementUnit.id", unit)
+                        .param("suppliers[0].supplier.id", supplier.getId().toString())
+                        .param("analogIds", analog.getCatalogItem().getId().toString())
+                        .param("newManufacturerName", "Local manufacturer"))
                 .andExpect(status().is3xxRedirection()).andReturn();
         assertThat(saved.getResponse().getRedirectedUrl()).startsWith("/projects/" + project.getId() + "/items/new?catalogItemId=");
     }
@@ -166,7 +185,11 @@ class ProjectTableUxMvcTest {
         ProjectItem row = item(project, "Role regression");
         row.getCatalogItem().setManufacturerOrganization(maker);
         catalog.save(row.getCatalogItem());
-        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+                .alwaysDo(result -> org.springframework.security.core.context.SecurityContextHolder.setContext(
+                        org.springframework.security.test.context.TestSecurityContextHolder.getContext()))
+                .build();
         mvc.perform(get("/projects/" + project.getId() + "/configuration")).andExpect(status().isOk());
     }
 
@@ -180,18 +203,29 @@ class ProjectTableUxMvcTest {
         second.setName("Lifecycle second");
         second.setMeasurementUnit(units.findByName("шт.").orElseThrow());
         second = catalog.save(second);
-        var mvc = MockMvcBuilders.webAppContextSetup(context).build();
+        var mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+                .alwaysDo(result -> org.springframework.security.core.context.SecurityContextHolder.setContext(
+                        org.springframework.security.test.context.TestSecurityContextHolder.getContext()))
+                .build();
         String list = mvc.perform(get("/catalog-items").param("archive", "all"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(list).contains("directory-select", "Восстановить", "Объединить");
-        String deletion = mvc.perform(post("/directories/ITEMS/preview").param("ids", first.getId().toString(), second.getId().toString())
+        String deletion = mvc.perform(post("/directories/ITEMS/preview")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("ids", first.getId().toString(), second.getId().toString())
                 .param("action", "delete")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(deletion).contains("Lifecycle first", "Lifecycle second", "Удалить только доступные записи");
-        String merge = mvc.perform(post("/directories/ITEMS/preview").param("ids", first.getId().toString(), second.getId().toString())
-                .param("action", "merge").param("primary", first.getId().toString()))
+        String merge = mvc
+                .perform(post("/directories/ITEMS/preview")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                        .param("ids", first.getId().toString(), second.getId().toString())
+                        .param("action", "merge").param("primary", first.getId().toString()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(merge).contains("Подтвердить объединение", "manufacturer_id");
-        mvc.perform(post("/directories/ITEMS/execute").param("ids", first.getId().toString())
+        mvc.perform(post("/directories/ITEMS/execute")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("ids", first.getId().toString())
                 .param("action", "archive")).andExpect(status().is3xxRedirection());
         String archived = mvc.perform(get("/catalog-items").param("archive", "archived"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();

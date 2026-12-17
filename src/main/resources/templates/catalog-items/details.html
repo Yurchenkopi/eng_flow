@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Изделие')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('catalog-items')}"></nav>
+<main class="app-container-wide">
+    <a class="back-link" th:href="@{/catalog-items}">← К изделиям</a>
+    <header class="page-header">
+        <div><h1 th:text="${item.name}"></h1><p th:text="${item.designation}"></p></div>
+        <div class="header-actions">
+            <a class="btn btn-secondary btn-sm" th:if="${permissions.admin()}" th:href="@{/catalog-items/{id}/edit(id=${item.id})}">Редактировать</a>
+            <a class="btn btn-secondary btn-sm" th:if="${permissions.createReference()}" th:href="@{/catalog-items/{id}/copy(id=${item.id})}">Копировать</a>
+        </div>
+    </header>
+    <section class="content-card details-card">
+        <dl class="detail-list detail-grid">
+            <dt>Производитель</dt><dd th:text="${item.manufacturer?:'—'}"></dd>
+            <dt>Единица измерения</dt><dd th:text="${item.unit}"></dd>
+            <dt>Поставщики</dt>
+            <dd><a class="d-block" th:each="row : ${suppliers}" th:href="@{/organizations/{id}(id=${row.supplier.id})}"
+                   th:text="${row.supplier.shortName?:row.supplier.name}"></a><span th:if="${suppliers.isEmpty()}">—</span></dd>
+            <dt>Аналоги</dt>
+            <dd><a class="d-block" th:each="analog : ${analogs}" th:href="@{/catalog-items/{id}(id=${analog.id})}"
+                   th:text="${(analog.designation?:'')+' '+analog.name}"></a><span th:if="${analogs.isEmpty()}">—</span></dd>
+            <dt>Примечание</dt><dd th:text="${item.notes?:'—'}"></dd>
+        </dl>
+    </section>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body>
+</html>

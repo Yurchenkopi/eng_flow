@@ -12,6 +12,7 @@ import ru.yurch.engflow.service.DirectoryLifecycleService;
 import ru.yurch.engflow.service.DirectoryLifecycleService.Directory;
 
 @Controller
+@org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
 public class DirectoryLifecycleController {
 
     private final DirectoryLifecycleService service;
@@ -85,6 +86,9 @@ public class DirectoryLifecycleController {
                 default -> throw new IllegalArgumentException("Неизвестное действие");
             }
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception instanceof IllegalArgumentException
                     ? exception.getMessage()
                     : "Операция отменена: зависимости изменились или возник конфликт данных. Обновите проверку");

@@ -1,0 +1,58 @@
+databaseChangeLog:
+  - changeSet:
+      id: 029-users-and-access
+      author: engflow
+      changes:
+        - createTable:
+            tableName: app_users
+            columns:
+              - column: { name: id, type: BIGINT, autoIncrement: true, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: username, type: VARCHAR(100), constraints: { nullable: false, unique: true } }
+              - column: { name: password_hash, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: full_name, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: email, type: VARCHAR(255) }
+              - column: { name: enabled, type: BOOLEAN, defaultValueBoolean: true, constraints: { nullable: false } }
+              - column: { name: security_version, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: last_login_at, type: TIMESTAMP WITH TIME ZONE }
+        - createTable:
+            tableName: app_user_roles
+            columns:
+              - column: { name: app_user_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: role, type: VARCHAR(30), constraints: { nullable: false } }
+        - addPrimaryKey: { tableName: app_user_roles, columnNames: 'app_user_id, role', constraintName: pk_app_user_roles }
+        - addForeignKeyConstraint: { baseTableName: app_user_roles, baseColumnNames: app_user_id, referencedTableName: app_users, referencedColumnNames: id, constraintName: fk_user_roles_user }
+        - createTable:
+            tableName: security_settings
+            columns:
+              - column: { name: id, type: BIGINT, constraints: { primaryKey: true, nullable: false } }
+        - insert: { tableName: security_settings, columns: [{ column: { name: id, valueNumeric: 1 } }] }
+        - createTable:
+            tableName: project_responsible_engineers
+            columns:
+              - column: { name: project_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: app_user_id, type: BIGINT, constraints: { nullable: false } }
+        - addPrimaryKey: { tableName: project_responsible_engineers, columnNames: 'project_id, app_user_id', constraintName: pk_project_engineers }
+        - addForeignKeyConstraint: { baseTableName: project_responsible_engineers, baseColumnNames: project_id, referencedTableName: projects, referencedColumnNames: id, constraintName: fk_project_engineers_project }
+        - addForeignKeyConstraint: { baseTableName: project_responsible_engineers, baseColumnNames: app_user_id, referencedTableName: app_users, referencedColumnNames: id, constraintName: fk_project_engineers_user }
+        - createIndex: { tableName: project_responsible_engineers, indexName: idx_project_engineers_user, columns: [{ column: { name: app_user_id } }] }
+        - addColumn:
+            tableName: supplier_deliveries
+            columns:
+              - column: { name: created_by_id, type: BIGINT }
+              - column: { name: created_by_name, type: VARCHAR(255) }
+              - column: { name: edited_by_id, type: BIGINT }
+              - column: { name: edited_by_name, type: VARCHAR(255) }
+              - column: { name: edited_at, type: TIMESTAMP WITH TIME ZONE }
+        - addForeignKeyConstraint: { baseTableName: supplier_deliveries, baseColumnNames: created_by_id, referencedTableName: app_users, referencedColumnNames: id, constraintName: fk_deliveries_author }
+        - addForeignKeyConstraint: { baseTableName: supplier_deliveries, baseColumnNames: edited_by_id, referencedTableName: app_users, referencedColumnNames: id, constraintName: fk_deliveries_editor }
+        - addColumn:
+            tableName: supplier_invoices
+            columns:
+              - column: { name: created_by_id, type: BIGINT }
+              - column: { name: payment_submitted_by_id, type: BIGINT }
+              - column: { name: payment_submitted_by_name, type: VARCHAR(255) }
+              - column: { name: payment_submitted_at, type: TIMESTAMP WITH TIME ZONE }
+        - addForeignKeyConstraint: { baseTableName: supplier_invoices, baseColumnNames: payment_submitted_by_id, referencedTableName: app_users, referencedColumnNames: id, constraintName: fk_invoices_submitted_by }
+        - addForeignKeyConstraint: { baseTableName: supplier_invoices, baseColumnNames: created_by_id, referencedTableName: app_users, referencedColumnNames: id, constraintName: fk_invoices_created_by }

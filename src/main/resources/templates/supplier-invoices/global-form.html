@@ -3,11 +3,12 @@
 <head th:replace="~{fragments/layout :: head('Редактирование счета')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
-<main class="app-container">
+<main class="app-container-wide">
     <a class="back-link" th:href="@{/invoices/{id}(id=${invoice.id})}">← К счету</a>
     <header class="page-header"><h1 class="page-title">Редактирование счета</h1></header>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <form class="content-card form-card form-card-full" method="post" enctype="multipart/form-data" th:object="${invoice}" th:action="@{/invoices/{id}(id=${invoice.id})}">
+    <th:block th:with="postUrl=@{/invoices/{id}(id=${invoice.id})}"><th:block th:with="writeAllowed=${invoice.paidDate==null and permissions.canPost(postUrl)}"><form class="content-card form-card form-card-full" method="post" enctype="multipart/form-data" th:object="${invoice}" th:action="@{/invoices/{id}(id=${invoice.id})}">
+<p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
         <div class="row g-3">
             <div class="col-md-4"><label class="form-label">Поставщик</label><input class="form-control" th:value="${invoice.supplier.shortName?:invoice.supplier.name}" disabled></div>
             <div class="col-md-4"><label class="form-label">Номер счета *</label><input class="form-control" th:field="*{invoiceNumber}" required></div>
@@ -17,8 +18,8 @@
             <div class="col-md-6"><label class="form-label">Заменить файл</label><input class="form-control" type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xls,.xlsx"><div class="form-text" th:if="${invoice.fileOriginalName!=null}" th:text="${'Сейчас прикреплен: '+invoice.fileOriginalName}"></div></div>
             <div class="col-12"><label class="form-label">Примечание</label><textarea class="form-control" rows="4" th:field="*{notes}"></textarea></div>
         </div>
-        <div class="form-actions"><button class="btn btn-primary">Сохранить счет</button><a class="btn btn-outline-secondary" th:href="@{/invoices/{id}(id=${invoice.id})}">Отмена</a></div>
-    </form>
+        <div class="form-actions"><th:block th:if="${writeAllowed}"><button class="btn btn-primary">Сохранить счет</button></th:block><a class="btn btn-outline-secondary" th:href="@{/invoices/{id}(id=${invoice.id})}">Отмена</a></div>
+    </fieldset></form></th:block></th:block>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 </body>

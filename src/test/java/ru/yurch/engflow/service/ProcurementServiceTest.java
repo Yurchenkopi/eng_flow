@@ -48,6 +48,7 @@ import ru.yurch.engflow.repository.ProjectRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@org.springframework.security.test.context.support.WithMockUser(username = "test-admin", roles = "ADMIN")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
 @Transactional
@@ -759,7 +760,7 @@ class ProcurementServiceTest {
         billed.setQuantity(new BigDecimal("10"));
         entityManager.flush();
         assertThat(dashboard.load(Category.DEMAND, 1).issues()).isEmpty();
-        assertThat(Dashboard.Category.values()).hasSize(4);
+        assertThat(Dashboard.Category.values()).hasSize(5);
     }
 
     private void receive(Project project, Procurement order, ProcurementLine line, String quantity) {

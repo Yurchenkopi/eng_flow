@@ -20,12 +20,25 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  servlet:
+    session:
+      timeout: 30m
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${SESSION_COOKIE_SECURE:false}
 
 logging:
   level:
     org.hibernate.SQL: INFO
 
 engflow:
+  security:
+    bootstrap:
+      username: ${ENGFLOW_ADMIN_USERNAME:}
+      password: ${ENGFLOW_ADMIN_PASSWORD:}
+      full-name: ${ENGFLOW_ADMIN_FULL_NAME:Администратор}
   storage:
     root: ${ENGFLOW_STORAGE_ROOT:./data}
     legacy-invoice-root: ${INVOICE_STORAGE:./data/invoices}

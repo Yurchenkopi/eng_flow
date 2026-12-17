@@ -80,3 +80,12 @@ function directoryCount() {
 }
 document.addEventListener('change', directoryCount);
 directoryCount();
+
+// External controls lose their action when the corresponding form is unavailable.
+document.querySelectorAll('button[form],input[form],select[form],textarea[form]').forEach(control => {
+    if (!document.getElementById(control.getAttribute('form'))) {
+        if (control.matches('.procurement-check') && document.getElementById('configuration-cost')) return;
+        control.disabled = true;
+        if (control.tagName === 'BUTTON') control.hidden = true;
+    }
+});

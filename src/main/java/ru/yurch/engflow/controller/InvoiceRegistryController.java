@@ -41,6 +41,20 @@ public class InvoiceRegistryController {
         this.projects = projects;
     }
 
+    @PostMapping("/{id}/confirm-payment")
+    public String confirmPayment(
+            @PathVariable Long id,
+            @RequestParam(required = false) java.time.LocalDate paidDate,
+            RedirectAttributes redirect) {
+        try {
+            invoices.confirmPayment(id, paidDate);
+            redirect.addFlashAttribute("successMessage", "Оплата счёта подтверждена");
+        } catch (IllegalStateException | IllegalArgumentException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+        }
+        return "redirect:/accounting";
+    }
+
     @GetMapping
     public String list(
             @RequestParam(defaultValue = "") String query,
@@ -94,6 +108,9 @@ public class InvoiceRegistryController {
             redirect.addFlashAttribute("successMessage", "Счет обновлен");
             return redirect(id);
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             invoice.setId(id);
             invoice.setSupplier(invoices.find(id).getSupplier());
             model.addAttribute("invoice", invoice);
@@ -110,6 +127,9 @@ public class InvoiceRegistryController {
             redirect.addFlashAttribute("successMessage", "Счет и его файл удалены");
             return "redirect:/invoices";
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
             return redirect(id);
         }

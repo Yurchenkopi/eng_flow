@@ -73,7 +73,8 @@ class TransferActControllerMvcTest {
 
     @Test
     void removeItemCallsServiceAndReturnsToAct() throws Exception {
-        mvc.perform(post("/transfer-acts/9/items/4/delete"))
+        mvc.perform(post("/transfer-acts/9/items/4/delete")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transfer-acts/9"));
 
@@ -82,7 +83,9 @@ class TransferActControllerMvcTest {
 
     @Test
     void removeSelectedItemsCallsServiceAndReturnsToAct() throws Exception {
-        mvc.perform(post("/transfer-acts/9/items/delete-selected").param("itemIds", "4", "5"))
+        mvc.perform(post("/transfer-acts/9/items/delete-selected")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("itemIds", "4", "5"))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transfer-acts/9"));
 
@@ -91,7 +94,8 @@ class TransferActControllerMvcTest {
 
     @Test
     void cancelFinalizeReturnsActToDraft() throws Exception {
-        mvc.perform(post("/transfer-acts/9/finalize/cancel"))
+        mvc.perform(post("/transfer-acts/9/finalize/cancel")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf()))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(redirectedUrl("/transfer-acts/9"));
 

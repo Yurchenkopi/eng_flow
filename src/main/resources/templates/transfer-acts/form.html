@@ -3,10 +3,11 @@
 <head th:replace="~{fragments/layout :: head(${editing?'Редактирование акта':'Новый акт'})}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('transfer-acts')}"></nav>
-<main class="app-container">
+<main class="app-container-wide">
     <a class="back-link" th:href="${editing}?@{/transfer-acts/{id}(id=${transferAct.id})}:@{/projects/{id}/configuration(id=${transferAct.project.id})}">← Назад</a>
     <header class="page-header"><div><h1 class="page-title" th:text="${editing?'Редактирование акта № '+transferAct.displayNumber:'Новый акт приема-передачи'}"></h1><p class="page-subtitle" th:text="${transferAct.project.designation+' — '+transferAct.project.name}"></p></div></header>
-    <form class="content-card form-card form-card-wide" method="post" th:object="${transferAct}" th:action="${editing}?@{/transfer-acts/{id}(id=${transferAct.id})}:@{/transfer-acts}">
+    <th:block th:with="postUrl=${editing}?@{/transfer-acts/{id}(id=${transferAct.id})}:@{/transfer-acts}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card form-card-wide" method="post" th:object="${transferAct}" th:action="${editing}?@{/transfer-acts/{id}(id=${transferAct.id})}:@{/transfer-acts}">
+<p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
         <input type="hidden" th:field="*{project.id}">
         <input type="hidden" th:field="*{id}">
         <div class="flash-message flash-error" th:if="${#fields.hasGlobalErrors()}" th:each="error:${#fields.globalErrors()}" th:text="${error}"></div>
@@ -31,8 +32,8 @@
                 <td><input class="form-control form-control-sm" th:field="*{items[__${stat.index}__].notes}"></td>
             </tr><tr th:if="${#lists.isEmpty(transferAct.items)}"><td colspan="7"><div class="empty-state"><strong>В акте пока нет позиций</strong></div></td></tr></tbody>
         </table></div></div>
-        <div class="form-actions"><button class="btn btn-primary btn-sm" th:text="${editing?'Сохранить':'Создать черновик'}"></button><a class="btn btn-secondary btn-sm" th:href="${editing}?@{/transfer-acts/{id}(id=${transferAct.id})}:@{/projects/{id}/configuration(id=${transferAct.project.id})}">Отмена</a></div>
-    </form>
+        <div class="form-actions"><th:block th:if="${writeAllowed}"><button class="btn btn-primary btn-sm" th:text="${editing?'Сохранить':'Создать черновик'}"></button></th:block><a class="btn btn-secondary btn-sm" th:href="${editing}?@{/transfer-acts/{id}(id=${transferAct.id})}:@{/projects/{id}/configuration(id=${transferAct.project.id})}">Отмена</a></div>
+    </fieldset></form></th:block></th:block>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 </body></html>

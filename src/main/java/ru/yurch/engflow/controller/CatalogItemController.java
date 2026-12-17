@@ -27,6 +27,7 @@ import ru.yurch.engflow.service.ProjectItemService;
 @RequestMapping("/catalog-items")
 public class CatalogItemController {
 
+    private final ru.yurch.engflow.security.AccessService access;
     private final CatalogItemService service;
     private final CatalogItemFormService forms;
     private final ProjectItemService projectItemService;
@@ -36,6 +37,7 @@ public class CatalogItemController {
     private final ru.yurch.engflow.service.CatalogItemAnalogService analogs;
 
     public CatalogItemController(
+            ru.yurch.engflow.security.AccessService access,
             CatalogItemService service,
             CatalogItemFormService forms,
             ProjectItemService projectItemService,
@@ -43,6 +45,7 @@ public class CatalogItemController {
             OrganizationService organizations,
             MeasurementUnitService units,
             ru.yurch.engflow.service.CatalogItemAnalogService analogs) {
+        this.access = access;
         this.service = service;
         this.forms = forms;
         this.projectItemService = projectItemService;
@@ -93,7 +96,8 @@ public class CatalogItemController {
                 .filter(o -> ru.yurch.engflow.migration.ManufacturerMigration.normalize(o.getName()).contains(normalized)
                         || ru.yurch.engflow.migration.ManufacturerMigration.normalize(o.getShortName()).contains(normalized))
                 .limit(30).map(o -> Map.<String, Object>of("id", o.getId(), "name", o.getName(),
-                        "shortName", o.getShortName() == null ? "" : o.getShortName()))
+                        "shortName", o.getShortName() == null ? "" : o.getShortName(), "canUse",
+                        access.admin() || o.getRoles().contains(ru.yurch.engflow.model.OrganizationRole.MANUFACTURER)))
                 .toList();
     }
 
@@ -128,6 +132,15 @@ public class CatalogItemController {
         return projectId == null
                 ? "redirect:/catalog-items"
                 : "redirect:/projects/" + projectId + "/items/new?catalogItemId=" + saved.getId();
+    }
+
+    @GetMapping("/{id}")
+    public String details(@PathVariable Long id, Model model) {
+        var item = service.findById(id);
+        model.addAttribute("item", item);
+        model.addAttribute("suppliers", itemSuppliers.findByCatalogItem(id));
+        model.addAttribute("analogs", forms.prepare(item).getAnalogIds().stream().map(service::findById).toList());
+        return "catalog-items/details";
     }
 
     @GetMapping("/{id}/edit")

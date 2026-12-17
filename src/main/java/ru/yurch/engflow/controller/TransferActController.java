@@ -80,6 +80,9 @@ public class TransferActController {
             redirect.addFlashAttribute("successMessage", "Акт создан как черновик");
             return "redirect:/transfer-acts/" + saved.getId();
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             result.reject("act", errorMessage(exception));
             return invalidForm(transferAct, false, model);
         }
@@ -159,6 +162,9 @@ public class TransferActController {
             redirect.addFlashAttribute("successMessage", "Акт обновлен");
             return "redirect:/transfer-acts/" + id;
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             result.reject("act", errorMessage(exception));
             return invalidForm(transferAct, true, model);
         }
@@ -182,6 +188,9 @@ public class TransferActController {
             redirect.addFlashAttribute("successMessage", "Акт удален");
             return "redirect:/projects/" + projectId + "/transfer-acts";
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", errorMessage(exception));
             return "redirect:/transfer-acts/" + id;
         }
@@ -245,6 +254,9 @@ public class TransferActController {
             action.run();
             redirect.addFlashAttribute("successMessage", message);
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", errorMessage(exception));
         }
         return "redirect:/transfer-acts/" + id;
@@ -261,6 +273,9 @@ public class TransferActController {
             redirect.addFlashAttribute("successMessage", "Выбранные позиции добавлены в акт");
             return "redirect:/transfer-acts/" + actId;
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", errorMessage(exception));
             return "redirect:" + failurePath;
         }

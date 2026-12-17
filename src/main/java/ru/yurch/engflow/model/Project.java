@@ -24,6 +24,35 @@ import java.time.LocalDate;
 @Table(name = "projects")
 public class Project {
 
+    @jakarta.persistence.ManyToMany
+    @jakarta.persistence.JoinTable(
+            name = "project_responsible_engineers",
+            joinColumns = @JoinColumn(name = "project_id"),
+            inverseJoinColumns = @JoinColumn(name = "app_user_id"))
+    private java.util.Set<AppUser> responsibleEngineers = new java.util.LinkedHashSet<>();
+    @jakarta.persistence.Transient
+    private java.util.Set<Long> responsibleEngineerIds = new java.util.LinkedHashSet<>();
+
+    public java.util.Set<AppUser> getResponsibleEngineers() {
+        return responsibleEngineers;
+    }
+
+    public void setResponsibleEngineers(java.util.Set<AppUser> value) {
+        responsibleEngineers = value;
+    }
+
+    public java.util.Set<Long> getResponsibleEngineerIds() {
+        return responsibleEngineerIds;
+    }
+
+    public void setResponsibleEngineerIds(java.util.Set<Long> value) {
+        responsibleEngineerIds = value;
+    }
+
+    public String getResponsibleSummary() {
+        return responsibleEngineers.stream().map(AppUser::getFullName).sorted().collect(java.util.stream.Collectors.joining(", "));
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

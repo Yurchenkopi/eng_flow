@@ -5,7 +5,8 @@
 <main class="app-container-wide">
     <a class="back-link" th:href="@{/projects/{id}/laser-cutting(id=${order.project.id})}">← Назад</a>
     <header class="page-header"><h1 class="page-title" th:text="${editing?'Редактирование заказа':'Новый заказ лазерной резки'}"></h1></header>
-    <form class="content-card form-card form-card-wide form-card-full" method="post" th:object="${order}" th:action="${editing}?@{/projects/{p}/laser-cutting/{id}(p=${order.project.id},id=${order.id})}:@{/projects/{p}/laser-cutting(p=${order.project.id})}">
+    <th:block th:with="postUrl=${editing}?@{/projects/{p}/laser-cutting/{id}(p=${order.project.id},id=${order.id})}:@{/projects/{p}/laser-cutting(p=${order.project.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card form-card-wide form-card-full" method="post" th:object="${order}" th:action="${editing}?@{/projects/{p}/laser-cutting/{id}(p=${order.project.id},id=${order.id})}:@{/projects/{p}/laser-cutting(p=${order.project.id})}">
+<p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
         <input type="hidden" th:field="*{project.id}">
         <div class="flash-message flash-error" th:each="error:${#fields.globalErrors()}" th:text="${error}"></div>
         <div class="form-grid">
@@ -22,8 +23,8 @@
                 <div><label class="form-label">&nbsp;</label><button class="btn btn-outline-danger btn-sm remove-laser-row" type="button">Удалить</button></div>
             </div></div>
         </div>
-        <div class="form-actions"><button class="btn btn-primary btn-sm" th:text="${editing?'Сохранить':'Создать заказ'}"></button><a class="btn btn-secondary btn-sm" th:href="@{/projects/{id}/laser-cutting(id=${order.project.id})}">Отмена</a></div>
-    </form>
+        <div class="form-actions"><th:block th:if="${writeAllowed}"><button class="btn btn-primary btn-sm" th:text="${editing?'Сохранить':'Создать заказ'}"></button></th:block><a class="btn btn-secondary btn-sm" th:href="@{/projects/{id}/laser-cutting(id=${order.project.id})}">Отмена</a></div>
+    </fieldset></form></th:block></th:block>
 </main><th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 <script>const box=document.getElementById('laser-items');function wire(){box.querySelectorAll('.remove-laser-row').forEach(b=>b.onclick=()=>{if(box.children.length>1)b.closest('.laser-item-row').remove();renumber()})}function renumber(){[...box.children].forEach((row,i)=>row.querySelectorAll('[name]').forEach(input=>input.name=input.name.replace(/items\[\d+\]/,'items['+i+']')))}document.getElementById('add-laser-row').onclick=()=>{const row=box.firstElementChild.cloneNode(true);row.querySelectorAll('input').forEach(input=>{input.value='';input.removeAttribute('id')});box.append(row);renumber();wire()};wire();</script>
 </body></html>

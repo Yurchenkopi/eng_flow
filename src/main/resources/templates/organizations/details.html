@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Организация')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('organizations')}"></nav>
+<main class="app-container-wide">
+    <a class="back-link" th:href="@{/organizations}">← К организациям</a>
+    <header class="page-header">
+        <div><h1 th:text="${organization.name}"></h1><p th:text="${organization.shortName}"></p></div>
+        <a class="btn btn-secondary btn-sm" th:if="${permissions.admin()}" th:href="@{/organizations/{id}/edit(id=${organization.id})}">Редактировать</a>
+    </header>
+    <section class="content-card details-card">
+        <dl class="detail-list detail-grid">
+            <dt>ИНН</dt><dd th:text="${organization.inn?:'—'}"></dd>
+            <dt>Роли</dt><dd><span th:each="role : ${organization.roles}" class="status-badge me-1" th:text="${role.displayName}"></span></dd>
+            <dt>Примечание</dt><dd th:text="${organization.notes?:'—'}"></dd>
+        </dl>
+    </section>
+    <section class="content-card mt-3">
+        <div class="content-card-header"><h2>Контакты</h2></div>
+        <div class="table-responsive"><table class="table data-table mb-0">
+            <thead><tr><th>ФИО</th><th>Должность</th><th>Email</th><th>Телефон</th><th>Примечание</th></tr></thead>
+            <tbody><tr th:each="contact : ${contacts}">
+                <td><span th:text="${contact.fullName}"></span><small class="cell-meta" th:if="${contact.primary}">Основной контакт</small></td>
+                <td th:text="${contact.position?:'—'}"></td><td th:text="${contact.email?:'—'}"></td>
+                <td th:text="${contact.phone?:'—'}"></td><td th:text="${contact.notes?:'—'}"></td>
+            </tr><tr th:if="${contacts.isEmpty()}"><td colspan="5" class="empty-state">Контактов пока нет</td></tr></tbody>
+        </table></div>
+    </section>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body>
+</html>

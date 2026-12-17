@@ -14,16 +14,20 @@ import ru.yurch.engflow.migration.ManufacturerMigration;
 @Service
 public class CatalogItemFormService {
 
+    private final ru.yurch.engflow.security.AccessService access;
+
     private final CatalogItemService catalog;
     private final ItemSupplierService suppliers;
     private final CatalogItemAnalogService analogs;
     private final OrganizationService organizations;
 
     public CatalogItemFormService(
+            ru.yurch.engflow.security.AccessService access,
             CatalogItemService catalog,
             ItemSupplierService suppliers,
             CatalogItemAnalogService analogs,
             OrganizationService organizations) {
+        this.access = access;
         this.catalog = catalog;
         this.suppliers = suppliers;
         this.analogs = analogs;
@@ -53,6 +57,10 @@ public class CatalogItemFormService {
         if (form.getManufacturerId() != null) {
             Organization maker = organizations.selectable(form.getManufacturerId(),
                     id == null ? null : catalog.findById(id).getManufacturerOrganization());
+            if (!maker.getRoles().contains(OrganizationRole.MANUFACTURER) && !access.admin()) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Роль производителя существующей организации добавляет администратор");
+            }
             maker.getRoles().add(OrganizationRole.MANUFACTURER);
             form.setManufacturerOrganization(maker);
         } else if (form.getNewManufacturerName() != null && !form.getNewManufacturerName().isBlank()) {
@@ -104,28 +112,38 @@ public class CatalogItemFormService {
         values.setManufacturerOrganization(form.getManufacturerOrganization());
         values.setNotes(form.getNotes());
         CatalogItem saved = id == null ? catalog.create(values) : catalog.update(id, values);
-        if (id != null) {
-            for (ItemSupplier old : suppliers.findByCatalogItem(id)) {
-                suppliers.delete(id, old.getId());
+        if (id == null) {
+            access.createdItem(saved.getId());
+        }
+        try {
+            if (id != null) {
+                for (ItemSupplier old : suppliers.findByCatalogItem(id)) {
+                    suppliers.delete(id, old.getId());
+                }
+                // Flush removals before inserting the same unique supplier pair.
             }
-            // Flush removals before inserting the same unique supplier pair.
-        }
-        suppliers.flush();
-        for (ItemSupplier input : form.getSuppliers()) {
-            ItemSupplier relation = new ItemSupplier();
-            relation.setSupplier(input.getSupplier());
-            relation.setSupplierArticle(input.getSupplierArticle());
-            relation.setNotes(input.getNotes());
-            suppliers.create(saved.getId(), relation,
-                    relation.getSupplier() != null && retainedSuppliers.contains(relation.getSupplier().getId()));
-        }
-        for (var relation : analogs.relations(saved.getId())) {
-            if (!selected.remove(relation.other(saved.getId()).getId())) {
-                analogs.remove(saved.getId(), relation.getId());
+            suppliers.flush();
+            for (ItemSupplier input : form.getSuppliers()) {
+                ItemSupplier relation = new ItemSupplier();
+                relation.setSupplier(input.getSupplier());
+                relation.setSupplierArticle(input.getSupplierArticle());
+                relation.setNotes(input.getNotes());
+                suppliers.create(saved.getId(), relation,
+                        relation.getSupplier() != null && retainedSuppliers.contains(relation.getSupplier().getId()));
+            }
+            for (var relation : analogs.relations(saved.getId())) {
+                if (!selected.remove(relation.other(saved.getId()).getId())) {
+                    analogs.remove(saved.getId(), relation.getId());
+                }
+            }
+            selected.forEach(analog -> analogs.add(saved.getId(), analog));
+            return saved;
+        } finally {
+            if (id == null) {
+                access.finishedItem(saved.getId());
             }
         }
-        selected.forEach(analog -> analogs.add(saved.getId(), analog));
-        return saved;
+
     }
 
     private boolean matches(Organization organization, String name) {

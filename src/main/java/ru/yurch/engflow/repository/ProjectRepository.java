@@ -19,13 +19,13 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
 
     long countByStatus(ProjectStatus status);
 
-    @EntityGraph(attributePaths = {"customer", "basedOnProject"})
+    @EntityGraph(attributePaths = {"customer", "basedOnProject", "responsibleEngineers", "responsibleEngineers.roles"})
     List<Project> findTop5ByOrderByCreatedAtDesc();
 
-    @EntityGraph(attributePaths = {"customer", "basedOnProject"})
+    @EntityGraph(attributePaths = {"customer", "basedOnProject", "responsibleEngineers", "responsibleEngineers.roles"})
     List<Project> findAllByOrderByDesignationAsc();
 
     @Override
-    @EntityGraph(attributePaths = {"customer", "basedOnProject"})
+    @EntityGraph(attributePaths = {"customer", "basedOnProject", "responsibleEngineers", "responsibleEngineers.roles"})
     Optional<Project> findById(Long id);
 }

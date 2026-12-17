@@ -49,6 +49,9 @@ public class SupplierDeliveryController {
             redirect.addFlashAttribute("successMessage", "Приход зарегистрирован");
             return procurementRedirect(projectId, procurementId);
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             model.addAttribute("delivery", delivery);
             model.addAttribute("errorMessage", exception.getMessage());
             formData(projectId, procurementId, "Новый приход", model);
@@ -80,6 +83,9 @@ public class SupplierDeliveryController {
             redirect.addFlashAttribute("successMessage", "Приход обновлен");
             return procurementRedirect(projectId, procurementId);
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             delivery.setId(id);
             model.addAttribute("delivery", delivery);
             model.addAttribute("errorMessage", exception.getMessage());

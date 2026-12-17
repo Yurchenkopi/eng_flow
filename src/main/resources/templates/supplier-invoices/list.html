@@ -19,7 +19,7 @@
                 <th><a th:href="@{/invoices(query=${query},supplierId=${supplierId},projectId=${projectId},sort='date',direction=${sort=='date' and direction=='desc'?'asc':'desc'})}">Дата</a></th>
                 <th><a th:href="@{/invoices(query=${query},supplierId=${supplierId},projectId=${projectId},sort='number',direction=${sort=='number' and direction=='asc'?'desc':'asc'})}">№ счета</a></th>
                 <th><a th:href="@{/invoices(query=${query},supplierId=${supplierId},projectId=${projectId},sort='supplier',direction=${sort=='supplier' and direction=='asc'?'desc':'asc'})}">Поставщик</a></th>
-                <th>Проекты</th><th class="text-end">Сумма</th><th>Статус</th><th>Файл</th>
+                <th>Проекты</th><th class="text-end">Сумма</th><th>Оплата / поставка</th><th>Файл</th>
             </tr></thead>
             <tbody>
             <tr th:each="invoice:${invoices}">
@@ -28,7 +28,7 @@
                 <td th:text="${invoice.supplier.shortName?:invoice.supplier.name}"></td>
                 <td><span th:each="project,stat:${invoiceProjects[invoice.id]}" th:text="${project.designation+(stat.last?'':', ')}"></span><span th:if="${#lists.isEmpty(invoiceProjects[invoice.id])}">—</span></td>
                 <td class="text-end money-value"><span th:text="${@money.format(invoiceSummaries[invoice.id].knownTotal,invoice.currencyCode)}"></span><small class="cell-meta text-warning" th:if="${invoiceSummaries[invoice.id].missingPriceLines>0}" th:text="${'+'+invoiceSummaries[invoice.id].missingPriceLines+' без цены'}"></small></td>
-                <td th:text="${invoice.paymentSubmittedDate!=null?'Передан в бухгалтерию':'Получен'}"></td>
+                <td><div th:replace="~{fragments/layout :: payment(${invoice})}"></div><small class="cell-meta" th:text="${invoiceSummaries[invoice.id].dates}"></small></td>
                 <td><a th:if="${invoice.hasFile()}" th:href="@{/invoices/{id}/file(id=${invoice.id})}" target="_blank" th:text="${invoice.fileOriginalName}"></a><span th:unless="${invoice.hasFile()}">—</span></td>
             </tr>
             <tr th:if="${#lists.isEmpty(invoices)}"><td colspan="7"><div class="empty-state">Счета не найдены</div></td></tr>

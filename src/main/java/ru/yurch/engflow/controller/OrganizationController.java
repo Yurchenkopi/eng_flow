@@ -67,6 +67,13 @@ public class OrganizationController {
         return "redirect:/organizations";
     }
 
+    @GetMapping("/{id}")
+    public String details(@PathVariable Long id, Model model) {
+        model.addAttribute("organization", organizationService.findById(id));
+        model.addAttribute("contacts", contactService.findByOrganization(id));
+        return "organizations/details";
+    }
+
     @GetMapping("/{id}/edit")
     public String editForm(@PathVariable Long id, Model model) {
         model.addAttribute("organization", organizationService.findById(id));

@@ -86,11 +86,18 @@ public class ProjectCostCalculationService {
             return Map.of();
         }
         List<Long> ids = items.stream().map(ProjectItem::getId).toList();
+        Map<Long, Boolean> estimates = new LinkedHashMap<>();
         Map<Long, LocalDate> latest = new LinkedHashMap<>();
         for (SupplierInvoiceLine line : invoices.linesForProjectItems(projectId, ids)) {
             if (line.getPlannedDeliveryDate() != null) {
                 Long id = line.getProcurementLine().getProjectItem().getId();
-                latest.merge(id, line.getPlannedDeliveryDate(), (left, right) -> left.isAfter(right) ? left : right);
+                LocalDate previous = latest.get(id);
+                if (previous == null || previous.isBefore(line.getPlannedDeliveryDate())) {
+                    latest.put(id, line.getPlannedDeliveryDate());
+                    estimates.put(id, line.isPreliminary());
+                } else if (previous.equals(line.getPlannedDeliveryDate()) && !line.isPreliminary()) {
+                    estimates.put(id, false);
+                }
             }
         }
         LocalDate today = LocalDate.now(clock);
@@ -101,7 +108,7 @@ public class ProjectCostCalculationService {
             boolean complete = itemProgress != null
                     && itemProgress.receivedQuantity().compareTo(itemProgress.requiredQuantity()) >= 0;
             if (date != null && !complete) {
-                result.put(item.getId(), new PlannedDeliveryInfo(date, date.isBefore(today)));
+                result.put(item.getId(), new PlannedDeliveryInfo(date, date.isBefore(today), estimates.get(item.getId())));
             }
         });
         return result;

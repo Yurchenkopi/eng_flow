@@ -34,6 +34,7 @@ import ru.yurch.engflow.repository.TransferActItemRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@org.springframework.security.test.context.support.WithMockUser(username = "test-admin", roles = "ADMIN")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
 @Transactional

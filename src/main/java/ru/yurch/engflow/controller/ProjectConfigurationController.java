@@ -99,6 +99,9 @@ public class ProjectConfigurationController {
         try {
             model.addAttribute("costCalculation", costs.calculate(projectId, itemIds));
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             model.addAttribute("errorMessage", exception.getMessage());
         }
         return configuration(projectId, null, null, null, null, "name", "asc", model);

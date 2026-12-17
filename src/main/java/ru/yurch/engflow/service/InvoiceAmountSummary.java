@@ -2,7 +2,7 @@ package ru.yurch.engflow.service;
 
 import java.math.BigDecimal;
 
-public record InvoiceAmountSummary(String currencyCode, BigDecimal knownTotal, int missingPriceLines) {
+public record InvoiceAmountSummary(String currencyCode, BigDecimal knownTotal, int missingPriceLines, String dates) {
 
     public boolean complete() {
         return missingPriceLines == 0;

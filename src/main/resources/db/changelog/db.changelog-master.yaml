@@ -55,3 +55,7 @@ databaseChangeLog:
       file: db/changelog/changes/027-link-manufacturers.yaml
   - include:
       file: db/changelog/changes/028-directory-lifecycle.yaml
+  - include:
+      file: db/changelog/changes/029-users-and-access.yaml
+  - include:
+      file: db/changelog/changes/030-invoice-payment.yaml

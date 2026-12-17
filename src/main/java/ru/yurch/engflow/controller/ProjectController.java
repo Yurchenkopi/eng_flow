@@ -22,14 +22,20 @@ import ru.yurch.engflow.service.ProjectService;
 @RequestMapping("/projects")
 public class ProjectController {
 
+    private final ru.yurch.engflow.security.AccessService access;
+    private final ru.yurch.engflow.security.UserAdministrationService users;
     private final ProjectService projectService;
     private final OrganizationService organizationService;
     private final ProjectItemService projectItemService;
 
     public ProjectController(
+            ru.yurch.engflow.security.AccessService access,
+            ru.yurch.engflow.security.UserAdministrationService users,
             ProjectService projectService,
             OrganizationService organizationService,
             ProjectItemService projectItemService) {
+        this.access = access;
+        this.users = users;
         this.projectService = projectService;
         this.organizationService = organizationService;
         this.projectItemService = projectItemService;
@@ -37,14 +43,18 @@ public class ProjectController {
 
     @ModelAttribute
     public void formReferenceData(Model model) {
+        model.addAttribute("engineerCandidates", access.admin() ? users.engineers() : java.util.List.of());
         model.addAttribute("statuses", ProjectStatus.values());
         model.addAttribute("organizations", organizationService.findCustomers());
         model.addAttribute("availableBaseProjects", projectService.findAll());
     }
 
     @GetMapping
-    public String list(Model model) {
-        model.addAttribute("projects", projectService.findAll());
+    public String list(@org.springframework.web.bind.annotation.RequestParam(required = false) Boolean mine, Model model) {
+        boolean onlyMine = mine == null ? access.lead() && !access.admin() : mine;
+        model.addAttribute("mine", onlyMine);
+        model.addAttribute("projects", projectService.findAll().stream()
+                .filter(p -> !onlyMine || p.getResponsibleEngineers().stream().anyMatch(u -> u.getId().equals(access.userId()))).toList());
         return "projects/list";
     }
 
@@ -93,6 +103,12 @@ public class ProjectController {
     @GetMapping("/{id}/edit")
     public String editForm(@PathVariable Long id, Model model) {
         Project current = projectService.findById(id);
+        current.setResponsibleEngineerIds(current.getResponsibleEngineers().stream().map(ru.yurch.engflow.model.AppUser::getId)
+                .collect(java.util.stream.Collectors.toSet()));
+        var engineers = new java.util.LinkedHashMap<Long, ru.yurch.engflow.model.AppUser>();
+        users.engineers().forEach(u -> engineers.put(u.getId(), u));
+        current.getResponsibleEngineers().forEach(u -> engineers.put(u.getId(), u));
+        model.addAttribute("engineerCandidates", access.admin() ? engineers.values() : java.util.List.of());
         model.addAttribute("project", current);
         var choices = new java.util.ArrayList<>(organizationService.findCustomers());
         if (current.getCustomer() != null && choices.stream().noneMatch(o -> o.getId().equals(current.getCustomer().getId()))) {

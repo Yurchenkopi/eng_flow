@@ -85,7 +85,7 @@ class TemplateStructureTest {
         String template = resource("templates/procurements/details.html");
 
         assertThat(template)
-                .contains("class=\"compact-add-panel\"", "<h2>Счета поставщика</h2><a class=\"btn btn-primary btn-sm\"",
+                .contains("class=\"compact-add-panel\"", "<h2>Счета поставщика</h2>",
                         ">+ Добавить новый счет</a>", "class=\"record-actions mb-3\"", "class=\"btn btn-secondary\"")
                 .doesNotContain(">+ Создать новый счет</a>");
         assertThat(template.indexOf("<h2>Счета поставщика</h2>"))

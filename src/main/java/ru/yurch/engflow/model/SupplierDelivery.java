@@ -25,6 +25,56 @@ import org.springframework.format.annotation.DateTimeFormat;
 @Table(name = "supplier_deliveries")
 public class SupplierDelivery {
 
+    private Long createdById;
+
+    public Long getCreatedById() {
+        return createdById;
+    }
+
+    public void setCreatedById(Long value) {
+        createdById = value;
+    }
+
+    private String createdByName;
+
+    public String getCreatedByName() {
+        return createdByName;
+    }
+
+    public void setCreatedByName(String value) {
+        createdByName = value;
+    }
+
+    private Long editedById;
+
+    public Long getEditedById() {
+        return editedById;
+    }
+
+    public void setEditedById(Long value) {
+        editedById = value;
+    }
+
+    private String editedByName;
+
+    public String getEditedByName() {
+        return editedByName;
+    }
+
+    public void setEditedByName(String value) {
+        editedByName = value;
+    }
+
+    private java.time.Instant editedAt;
+
+    public java.time.Instant getEditedAt() {
+        return editedAt;
+    }
+
+    public void setEditedAt(java.time.Instant value) {
+        editedAt = value;
+    }
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

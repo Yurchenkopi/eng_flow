@@ -3,10 +3,11 @@
 <head th:replace="~{fragments/layout :: head(${pageTitle})}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('catalog-items')}"></nav>
-<main class="container-fluid px-4 py-4">
+<main class="app-container-wide">
 <div class="page-heading mb-3"><h1 th:text="${pageTitle}"></h1></div>
-<form id="catalog-form" class="content-card form-card form-card-full" method="post" th:object="${catalogItem}"
+<th:block th:with="postUrl=${catalogItem.id==null}?@{/catalog-items}:@{/catalog-items/{id}(id=${catalogItem.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form id="catalog-form" class="content-card form-card form-card-full" method="post" th:object="${catalogItem}"
       th:action="${catalogItem.id==null}?@{/catalog-items}:@{/catalog-items/{id}(id=${catalogItem.id})}">
+<p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
 <input type="hidden" name="projectId" th:if="${projectId!=null}" th:value="${projectId}">
 <div class="alert alert-danger" th:if="${#fields.hasAnyErrors()}"><div th:each="e:${#fields.allErrors()}" th:text="${e}"></div></div>
 <div class="row g-2">
@@ -44,10 +45,10 @@
 <div class="autocomplete"><input id="analog-search" class="form-control" autocomplete="off" placeholder="Обозначение, наименование или производитель">
 <div id="analog-results" class="autocomplete-results d-none"></div></div>
 <hr class="my-3"><label class="form-label">Примечание</label><textarea class="form-control" rows="2" th:field="*{notes}"></textarea>
-<div class="form-actions"><button class="btn btn-primary">Сохранить изделие</button>
+<div class="form-actions"><th:block th:if="${writeAllowed}"><button class="btn btn-primary">Сохранить изделие</button></th:block>
 <a class="btn btn-outline-secondary" th:href="${projectId!=null}?@{/projects/{id}/items/new(id=${projectId})}:@{/catalog-items}">Отмена</a></div>
 <input id="current-item-id" type="hidden" th:value="${catalogItem.id}">
-</form>
+</fieldset></form></th:block></th:block>
 <th:block th:replace="~{directories/actions :: single('ITEMS',${catalogItem})}"></th:block></main>
 <div class="modal fade" id="maker-modal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">
 <div class="modal-header"><h2 class="modal-title fs-5">Производитель</h2><button class="btn-close" data-bs-dismiss="modal"></button></div>

@@ -76,6 +76,9 @@ public class LaserCuttingController {
             redirect.addFlashAttribute("successMessage", "Заказ лазерной резки создан");
             return "redirect:/projects/" + projectId + "/laser-cutting/" + saved.getId();
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             result.reject("order", exception.getMessage());
             formData(model, false);
             return "laser-cutting/form";
@@ -117,6 +120,9 @@ public class LaserCuttingController {
             redirect.addFlashAttribute("successMessage", "Заказ обновлен");
             return "redirect:/projects/" + projectId + "/laser-cutting/" + id;
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             result.reject("order", exception.getMessage());
             formData(model, true);
             return "laser-cutting/form";
@@ -130,6 +136,9 @@ public class LaserCuttingController {
             service.delete(id);
             redirect.addFlashAttribute("successMessage", "Заказ удален");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return "redirect:/projects/" + projectId + "/laser-cutting";
@@ -144,6 +153,9 @@ public class LaserCuttingController {
             service.deleteSelected(projectId, orderIds);
             redirect.addFlashAttribute("successMessage", "Выбранные заказы удалены");
         } catch (RuntimeException exception) {
+            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
+                throw denied;
+            }
             redirect.addFlashAttribute("errorMessage", exception.getMessage());
         }
         return "redirect:/projects/" + projectId + "/laser-cutting";

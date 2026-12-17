@@ -257,6 +257,11 @@ public class DirectoryLifecycleService {
             mergeSuppliers(directory, source, primary);
             if (directory == Directory.ORGANIZATIONS) {
                 Map<String, Object> transfer = Map.of("source", source, "primary", primary);
+                if (jdbc.queryForList("""
+                        select paid_date is not null from supplier_invoices where supplier_id=:source order by id for update
+                        """, transfer, Boolean.class).contains(true)) {
+                    throw new IllegalStateException("Нельзя заменить поставщика оплаченного счёта");
+                }
                 jdbc.update("""
                         insert into organization_roles(organization_id,role)
                         select :primary,r.role from organization_roles r where r.organization_id=:source

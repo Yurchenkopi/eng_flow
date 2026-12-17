@@ -1,0 +1,24 @@
+databaseChangeLog:
+  - changeSet:
+      id: 030-invoice-payment
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: supplier_invoices
+            columns:
+              - column: { name: paid_date, type: DATE }
+              - column: { name: payment_confirmed_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: payment_confirmed_by_id, type: BIGINT }
+              - column: { name: payment_confirmed_by_name, type: VARCHAR(255) }
+        - addForeignKeyConstraint: { baseTableName: supplier_invoices, baseColumnNames: payment_confirmed_by_id, referencedTableName: app_users, referencedColumnNames: id, constraintName: fk_invoice_payment_actor }
+        - sql: >
+            ALTER TABLE supplier_invoices ADD CONSTRAINT ck_invoice_payment CHECK (
+              (paid_date IS NULL AND payment_confirmed_at IS NULL AND payment_confirmed_by_id IS NULL AND payment_confirmed_by_name IS NULL)
+              OR (paid_date IS NOT NULL AND payment_submitted_date IS NOT NULL AND payment_confirmed_at IS NOT NULL
+              AND payment_confirmed_by_id IS NOT NULL AND payment_confirmed_by_name IS NOT NULL))
+        - createIndex:
+            tableName: supplier_invoices
+            indexName: idx_invoice_payment_dates
+            columns:
+              - column: { name: paid_date }
+              - column: { name: payment_submitted_date }
