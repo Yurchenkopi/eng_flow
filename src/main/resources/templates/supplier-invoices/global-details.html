@@ -32,7 +32,7 @@
             <thead><tr><th>Обозначение</th><th>Наименование</th><th>Количество</th><th>Срок поставки</th><th>Цена</th><th class="text-end">Сумма</th></tr></thead>
             <tbody><tr th:each="line:${group.lines}">
                 <td th:text="${line.procurementLine.projectItem.catalogItem.designation?:'—'}"></td>
-                <td th:text="${line.procurementLine.projectItem.catalogItem.name}"></td>
+                <td th:text="${line.procurementLine.projectItem.catalogItem.name+' · '+line.procurementLine.procurement.contractLabel}"></td>
                 <td th:text="${line.quantity.stripTrailingZeros().toPlainString()+' '+line.procurementLine.projectItem.catalogItem.unit}"></td>
                 <td th:text="${line.deliveryTermDisplay}"></td><td th:text="${line.unitPrice!=null?@money.format(line.unitPrice,invoice.currencyCode):'Цена не указана'}"></td>
                 <td class="text-end money-value" th:text="${line.lineTotal!=null?@money.format(line.lineTotal,invoice.currencyCode):'—'}"></td>

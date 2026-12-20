@@ -51,11 +51,12 @@ public class MaterialTransferController {
     @GetMapping("/new")
     public String createForm(
             @RequestParam Long projectId,
+            @RequestParam(required = false) Long contractLineId,
             @RequestParam(required = false) List<Long> itemIds,
             Model model,
             RedirectAttributes redirect) {
         try {
-            MaterialTransfer transfer = service.prepare(projectId, itemIds);
+            MaterialTransfer transfer = service.prepare(projectId, itemIds, contractLineId);
             model.addAttribute("materialTransfer", transfer);
             formData(transfer, false, model);
             return "material-transfers/form";
@@ -147,7 +148,9 @@ public class MaterialTransferController {
     @GetMapping("/projects/{projectId}")
     public String list(@PathVariable Long projectId, Model model) {
         model.addAttribute("project", projects.findById(projectId));
-        model.addAttribute("transfers", service.findByProject(projectId));
+        model.addAttribute("transfers", service.findByProject(projectId).stream().filter(
+                doc -> ContractContext.includes(model, doc.getContractLineId()))
+                .toList());
         return "material-transfers/list";
     }
 

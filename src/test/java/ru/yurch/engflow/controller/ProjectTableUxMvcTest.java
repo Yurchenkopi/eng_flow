@@ -12,6 +12,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import ru.yurch.engflow.model.CatalogItem;
+import ru.yurch.engflow.model.ItemSupplier;
 import ru.yurch.engflow.model.Organization;
 import ru.yurch.engflow.model.OrganizationRole;
 import ru.yurch.engflow.model.Procurement;
@@ -22,6 +23,7 @@ import ru.yurch.engflow.model.ProjectItemAllocation;
 import ru.yurch.engflow.model.SupplierInvoice;
 import ru.yurch.engflow.model.SupplierInvoiceLine;
 import ru.yurch.engflow.repository.CatalogItemRepository;
+import ru.yurch.engflow.repository.ItemSupplierRepository;
 import ru.yurch.engflow.repository.MeasurementUnitRepository;
 import ru.yurch.engflow.repository.OrganizationRepository;
 import ru.yurch.engflow.repository.ProjectItemRepository;
@@ -41,12 +43,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:eng_flow_ux;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE")
 class ProjectTableUxMvcTest {
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager contractManager;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.transaction.support.TransactionTemplate contractTx;
+
+    private Long activeLine(Project project) {
+        return contractTx.execute(status -> ru.yurch.engflow.TestContract.active(contractManager, project).getId());
+    }
+
     @Autowired
     WebApplicationContext context;
     @Autowired
     ProjectRepository projects;
     @Autowired
     CatalogItemRepository catalog;
+    @Autowired
+    ItemSupplierRepository itemSuppliers;
     @Autowired
     ProjectItemRepository items;
     @Autowired
@@ -76,24 +89,31 @@ class ProjectTableUxMvcTest {
         supplier.getRoles().add(OrganizationRole.SUPPLIER);
         supplier = organizations.save(supplier);
         Procurement procurement = new Procurement();
+        procurement.setContractLineId(activeLine(project));
         procurement.setSupplier(supplier);
         procurement = procurements.create(project.getId(), procurement);
         ProcurementLine line = new ProcurementLine();
         line.setProjectItem(item);
         line.setRequestedQuantity(BigDecimal.ONE);
-        line = procurements.addLine(project.getId(), procurement.getId(), line);
+        line = procurements.addLine(project.getId(), procurement.getId(), line, true);
         String base = "/projects/" + project.getId();
         String desk = mvc.perform(get("/").param("category", "DEMAND")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(desk).contains("UX-HTTP", base + "/configuration", "category=PAYMENT#attention",
-                base + "/items/" + keep.getId() + "/edit");
+                base + "/configuration?contractLineId=" + procurement.getContractLineId());
         String configuration = mvc.perform(get(base + "/configuration")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(configuration).contains("configuration-parent procurement-planned", "data-select-all", "configuration-delete");
+        assertThat(configuration).contains("configuration-parent", "data-select-all", "configuration-delete");
         for (String page : List.of("configuration", "procurements", "transfer-acts")) {
             String html = mvc.perform(get(base + "/" + page)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
             assertThat(html).contains(base + "/configuration", base + "/procurements", base + "/transfer-acts", "aria-current=\"page\"");
+            assertThat(html).contains("href=\"" + base + "/configuration\"").doesNotContain("contractLineId=\"");
         }
+        mvc.perform(get(base + "/configuration").param("contractLineId", ""))
+                .andExpect(redirectedUrl(base + "/configuration"));
+        String scoped = mvc.perform(get(base + "/procurements").param("contractLineId", procurement.getContractLineId().toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(scoped).contains("href=\"" + base + "/configuration?contractLineId=" + procurement.getContractLineId() + "\"");
         String planned = mvc.perform(get(base + "/procurements").param("sort", "supplier").param("direction", "asc"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(planned).contains("data-row-clickable procurement-planned");
@@ -126,6 +146,131 @@ class ProjectTableUxMvcTest {
         assertThat(items.existsById(item.getId())).isFalse();
         assertThat(items.existsById(keep.getId())).isTrue();
         assertThat(catalog.existsById(item.getCatalogItem().getId())).isTrue();
+    }
+
+    @Test
+    void procurementDetailOnlyOffersRemainingItemsOfItsSupplierAndRejectsOtherItems() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+                .alwaysDo(result -> org.springframework.security.core.context.SecurityContextHolder.setContext(
+                        org.springframework.security.test.context.TestSecurityContextHolder.getContext()))
+                .build();
+        Project project = new Project();
+        project.setName("Supplier filter");
+        project.setDesignation("UX-SUPPLIER-FILTER");
+        project = projects.save(project);
+        Organization supplier = new Organization();
+        supplier.setName("Supplier filter A");
+        supplier.getRoles().add(OrganizationRole.SUPPLIER);
+        supplier = organizations.save(supplier);
+        Organization other = new Organization();
+        other.setName("Supplier filter B");
+        other.getRoles().add(OrganizationRole.SUPPLIER);
+        other = organizations.save(other);
+
+        ProjectItem available = item(project, "Available product");
+        ProjectItem previouslyPlanned = item(project, "Fully planned product");
+        ProjectItem alreadyAdded = item(project, "Already added product");
+        ProjectItem foreign = item(project, "Other supplier product");
+        ProjectItem unlisted = item(project, "Unlisted product");
+        relate(available, supplier);
+        relate(available, other);
+        relate(previouslyPlanned, supplier);
+        relate(alreadyAdded, supplier);
+        relate(foreign, other);
+        Long contract = activeLine(project);
+        Procurement previous = new Procurement();
+        previous.setSupplier(supplier);
+        previous.setContractLineId(contract);
+        previous = procurements.create(project.getId(), previous);
+        ProcurementLine full = new ProcurementLine();
+        full.setProjectItem(previouslyPlanned);
+        full.setRequestedQuantity(procurements.remaining(previouslyPlanned, previous.getContractLine()));
+        procurements.addLine(project.getId(), previous.getId(), full);
+        Procurement current = new Procurement();
+        current.setSupplier(supplier);
+        current.setContractLineId(contract);
+        current = procurements.create(project.getId(), current);
+        ProcurementLine partial = new ProcurementLine();
+        partial.setProjectItem(alreadyAdded);
+        partial.setRequestedQuantity(BigDecimal.ONE);
+        procurements.addLine(project.getId(), current.getId(), partial);
+
+        String url = "/projects/" + project.getId() + "/procurements/" + current.getId();
+        String html = mvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        int selectStart = html.indexOf("id=\"new-procurement-item\"");
+        assertThat(selectStart).isGreaterThanOrEqualTo(0);
+        String options = html.substring(selectStart, html.indexOf("</select>", selectStart));
+        assertThat(options).contains("Available product").doesNotContain("Other supplier product", "Unlisted product",
+                "Fully planned product", "Already added product");
+        for (ProjectItem rejected : List.of(foreign, unlisted)) {
+            mvc.perform(post(url + "/lines")
+                    .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                    .param("projectItem.id", rejected.getId().toString()).param("requestedQuantity", "1"))
+                    .andExpect(redirectedUrl(url))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash()
+                            .attribute("errorMessage", "Для изделия не указан поставщик этой закупки"));
+        }
+        mvc.perform(post(url + "/lines")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("projectItem.id", available.getId().toString()).param("requestedQuantity", "1"))
+                .andExpect(redirectedUrl(url));
+        assertThat(procurements.lines(current.getId())).extracting(line -> line.getProjectItem().getId())
+                .containsExactlyInAnyOrder(alreadyAdded.getId(), available.getId());
+        String empty = mvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(empty).contains("Нет доступных позиций комплектации для этого поставщика.");
+    }
+
+    @Test
+    void ordinaryProcurementDraftSavesAllValidatedRowsAtomically() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+                .alwaysDo(result -> org.springframework.security.core.context.SecurityContextHolder.setContext(
+                        org.springframework.security.test.context.TestSecurityContextHolder.getContext()))
+                .build();
+        var project = new Project();
+        project.setName("Bulk draft");
+        project.setDesignation("UX-DRAFT-BULK");
+        project = projects.save(project);
+        var supplier = new Organization();
+        supplier.setName("Bulk supplier");
+        supplier.getRoles().add(OrganizationRole.SUPPLIER);
+        supplier = organizations.save(supplier);
+        var first = item(project, "Bulk first");
+        var second = item(project, "Bulk second");
+        var foreign = item(project, "Bulk foreign");
+        relate(first, supplier);
+        relate(second, supplier);
+        Long context = activeLine(project);
+        String url = "/projects/" + project.getId() + "/procurements";
+        String json = mvc.perform(get(url + "/available-items").param("contractLineId", context.toString())
+                .param("supplierId", supplier.getId().toString())).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(json).contains("Bulk first", "Bulk second").doesNotContain("Bulk foreign");
+        assertThat(procurements.findByProject(project.getId())).isEmpty();
+        mvc.perform(post(url).with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("supplier.id", supplier.getId().toString()).param("contractLineId", context.toString())
+                .param("lineItemIds", first.getId().toString(), foreign.getId().toString()).param("lineQuantities", "2", "5"))
+                .andExpect(status().isOk());
+        assertThat(procurements.findByProject(project.getId())).isEmpty();
+        mvc.perform(post(url).with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("supplier.id", supplier.getId().toString()).param("contractLineId", context.toString())
+                .param("lineItemIds", first.getId().toString(), second.getId().toString()).param("lineQuantities", "2", "5"))
+                .andExpect(status().is3xxRedirection());
+        var saved = procurements.findByProject(project.getId()).getFirst();
+        assertThat(procurements.lines(saved.getId())).extracting(ProcurementLine::getRequestedQuantity)
+                .usingElementComparator(BigDecimal::compareTo).containsExactlyInAnyOrder(new BigDecimal("2"), new BigDecimal("5"));
+        mvc.perform(post(url + "/" + saved.getId() + "/lines/bulk")
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .param("lineItemIds", first.getId().toString()).param("lineQuantities", "1")).andExpect(status().is3xxRedirection());
+        assertThat(procurements.lines(saved.getId())).hasSize(2);
+    }
+
+    private void relate(ProjectItem item, Organization supplier) {
+        ItemSupplier link = new ItemSupplier();
+        link.setCatalogItem(item.getCatalogItem());
+        link.setSupplier(supplier);
+        itemSuppliers.save(link);
     }
 
     @Test

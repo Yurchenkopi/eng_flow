@@ -32,6 +32,13 @@ public class ProjectCostCalculationService {
     }
 
     public ProjectCostCalculation calculate(Long projectId, Collection<Long> selectedIds) {
+        return forLines(projectId, null, selectedIds);
+    }
+
+    public ProjectCostCalculation forLines(Long projectId, Collection<Long> contracts, Collection<Long> selectedIds) {
+        if (contracts != null && !contracts.isEmpty() && selectedIds != null && selectedIds.isEmpty()) {
+            return new ProjectCostCalculation(List.of(), Map.of(), 0, 0);
+        }
         if (selectedIds == null || selectedIds.isEmpty()) {
             throw new IllegalArgumentException("Выберите позиции для расчета стоимости");
         }
@@ -43,8 +50,12 @@ public class ProjectCostCalculationService {
             throw new IllegalArgumentException("Выбрана позиция другого проекта или несуществующая позиция");
         }
         Map<Long, List<SupplierInvoiceLine>> grouped = new LinkedHashMap<>();
-        invoices.linesForProjectItems(projectId, ids).forEach(line -> grouped
-                .computeIfAbsent(line.getProcurementLine().getProjectItem().getId(), ignored -> new ArrayList<>()).add(line));
+        invoices.linesForProjectItems(projectId, ids).stream()
+                .filter(l -> contracts == null || (l.getProcurementLine().getProcurement().getContractLineId() == null
+                        ? contracts.isEmpty()
+                        : contracts.contains(l.getProcurementLine().getProcurement().getContractLineId())))
+                .forEach(line -> grouped
+                        .computeIfAbsent(line.getProcurementLine().getProjectItem().getId(), ignored -> new ArrayList<>()).add(line));
         List<ProjectCostCalculation.ItemCost> items = new ArrayList<>();
         Map<String, BigDecimal> totals = new LinkedHashMap<>();
         int missing = 0;

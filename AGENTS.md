@@ -105,3 +105,10 @@ Typical package names include `ru.yurch.engflow.controller`, `ru.yurch.engflow.s
 - Use app-container-wide for shared page gutters and header alignment. Keep compact content constrained inside the page where appropriate.
 - Make selected filters recognizable through fill, border and text. Keep category counts independent of refining filters when the categories partition the register.
 - Render mutation controls only when the operation is authorized. Link readers to a view and enforce access on edit and creation routes. Use the same authorization policy for UI and server, with fresh checks for writes.
+
+## Contract operations (3.3)
+
+- ProjectItem.requiredQuantity is the allocation norm for one unit. Only ContractLine.quantity scales demand. Never scale historical document quantities. Group by catalog ID after calculating deficits per line and item.
+- Serialize membership and edits on Contract, recheck access for shared changes and increment revision. Only drafts may be activated. Completion needs immutable history first.
+- Procurement without a contract line is preliminary. Validate all invoice rows before submission. Production documents require a matching active line. Derive receipt context from the billed row.
+- Contract editing belongs to projects. Contract views use independent /contracts/{id} URLs. Resolve selected ContractLine IDs against the current context on every request. Keep batch creation atomic, validate access for every project and lock projects and items in ID order. See docs/contracts.md for context selection and the 032–034 migration sequence.

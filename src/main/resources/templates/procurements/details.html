@@ -4,13 +4,22 @@
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide" th:with="editProject=${permissions.project(project.id)},lineActions=${editProject and lineEditable.containsValue(true)}">
-    <a class="back-link" th:href="@{/projects/{id}/procurements(id=${project.id})}">← К закупкам</a>
+    <a th:unless="${param.contractReturn!=null and procurement.contractLine!=null}" class="back-link" th:href="@{/projects/{id}/procurements(id=${project.id})}">← К закупкам</a>
+    <a class="back-link" th:if="${param.contractReturn!=null and procurement.contractLine!=null}" th:href="@{/contracts/{c}/procurements(c=${procurement.contractLine.contract.id},contractLineIds=${param.contractReturn[0]},history=${param.contractReturnHistory!=null?param.contractReturnHistory[0]:false})}">← К разделу договора</a>
     <header class="page-header">
         <div>
             <h1 class="page-title" th:text="${procurement.displayNumber}"></h1>
             <p class="page-subtitle" th:text="${procurement.supplier.shortName?:procurement.supplier.name}"></p>
         </div>
-    </header>
+    </header><div class="mb-3"><strong th:text="${procurement.contractLabel}"></strong>
+<details th:if="${procurement.contractLine==null and permissions.project(project.id) and activeLines!=null and !activeLines.empty}">
+<summary>Привязать к договору</summary>
+<form method="post" th:action="@{/projects/{p}/procurements/{id}/bind(p=${project.id},id=${procurement.id})}">
+<label class="form-label">Договор<select class="form-select form-select-sm" required name="contractLineId"><option value="">Выберите договор</option><option th:each="l:${activeLines}" th:value="${l.id}" th:selected="${l.id==scopeId}" th:text="${'№ '+l.contract.number+' · '+l.contract.customer.name+' · '+l.quantity+' уст.'}"></option></select></label>
+<table class="table table-sm"><thead><tr><th>Договор</th><th>Изделие</th><th>Требуется</th><th>В плане</th><th>В закупке</th></tr></thead>
+<tbody><tr th:each="c:${comparison}" th:classappend="${c.exceeds()?'table-warning':''}"><td th:text="${c.number}"></td><td th:text="${c.product}"></td><td th:text="${c.required}"></td><td th:text="${c.planned}"></td><td th:text="${c.quantity+(c.exceeds()?' · превышение':'')}"></td></tr></tbody></table>
+<p class="small">Сверьте количества в таблице ниже. При необходимости измените их до привязки.</p>
+<button class="btn btn-primary btn-sm">Подтвердить привязку</button></form></details></div>
     <div th:replace="~{fragments/layout :: messages}"></div>
     <div th:if="${permissions.project(project.id)}" class="record-actions mb-3">
         <a th:if="${permissions.project(project.id)}" class="btn btn-secondary" th:href="@{/projects/{p}/procurements/{id}/edit(p=${project.id},id=${procurement.id})}">Редактировать</a>
@@ -58,13 +67,20 @@
         </table></div>
         <details th:if="${permissions.project(project.id)}" class="compact-add-panel">
             <summary>+ Добавить позицию</summary>
-            <th:block th:with="postUrl=@{/projects/{p}/procurements/{id}/lines(p=${project.id},id=${procurement.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="supplier-editor" method="post" th:object="${newLine}" th:action="@{/projects/{p}/procurements/{id}/lines(p=${project.id},id=${procurement.id})}">
+            <p class="text-muted px-3 mb-3" th:if="${#lists.isEmpty(projectItems)}">Нет доступных позиций комплектации для этого поставщика.</p>
+            <th:block th:unless="${#lists.isEmpty(projectItems)}" th:with="postUrl=@{/projects/{p}/procurements/{id}/lines(p=${project.id},id=${procurement.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="supplier-editor" method="post" th:object="${newLine}" th:action="@{/projects/{p}/procurements/{id}/lines(p=${project.id},id=${procurement.id})}">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
-                <div><label class="form-label">Позиция комплектации</label><select id="new-procurement-item" class="form-select" th:field="*{projectItem.id}" required><option value="">Выберите позицию</option><option th:each="item:${projectItems}" th:if="${remainingToPlan[item.id].signum()>0}" th:value="${item.id}" th:attr="data-remaining=${remainingToPlan[item.id]},data-step=${item.catalogItem.quantityStep}" th:text="${(item.catalogItem.designation?:'')+' — '+item.catalogItem.name+' · остаток '+remainingToPlan[item.id].stripTrailingZeros().toPlainString()+' '+item.catalogItem.unit}"></option></select></div>
+                <div><label class="form-label">Позиция комплектации</label><select id="new-procurement-item" class="form-select" th:field="*{projectItem.id}" required><option value="">Выберите позицию</option><option th:each="item:${projectItems}" th:value="${item.id}" th:attr="data-remaining=${remainingToPlan[item.id]},data-step=${item.catalogItem.quantityStep}" th:text="${(item.catalogItem.designation?:'')+' — '+item.catalogItem.name+' · остаток '+remainingToPlan[item.id].stripTrailingZeros().toPlainString()+' '+item.catalogItem.unit}"></option></select></div>
                 <div><label class="form-label">Количество</label><input id="new-procurement-quantity" class="form-control" type="number" min="0.0001" step="0.0001" th:field="*{requestedQuantity}" required></div>
                 <div><label class="form-label">Примечание</label><input class="form-control" th:field="*{notes}"></div>
                 <div class="align-self-end"><th:block th:if="${writeAllowed}"><button class="btn btn-primary btn-sm">Добавить позицию</button></th:block></div>
             </fieldset></form></th:block></th:block>
+            <form th:if="${procurement.rfqSentAt==null and procurement.contractLineId!=null and !projectItems.empty}"
+                  method="post" class="p-3" th:action="@{/projects/{p}/procurements/{i}/lines/bulk(p=${project.id},i=${procurement.id})}"
+                  th:attr="data-procurement-options=@{/projects/{p}/procurements/available-items(p=${project.id},procurementId=${procurement.id})},data-fixed-context=true">
+                <th:block th:replace="~{procurements/item-draft :: editor}"></th:block>
+                <button class="btn btn-primary btn-sm mt-2" type="submit" data-save-draft disabled>Сохранить добавленные позиции</button>
+            </form>
         </details>
     </section>
     <section class="content-card mb-3">
@@ -101,5 +117,5 @@
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 <script>document.querySelectorAll('.procurement-quantity-editor input').forEach(input=>{const step=input.dataset.step;input.step=step;input.min=step});const itemSelect=document.getElementById('new-procurement-item'),quantityInput=document.getElementById('new-procurement-quantity');itemSelect?.addEventListener('change',()=>{const option=itemSelect.selectedOptions[0],remaining=option?.dataset.remaining||'',step=option?.dataset.step||'0.0001';quantityInput.value=remaining;quantityInput.max=remaining;quantityInput.step=step;quantityInput.min=step});</script>
-</body>
+<script th:src="@{/js/procurement-draft.js}"></script></body>
 </html>

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Создание закупок')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav><main class="app-container-wide">
+    <div th:if="${expired}" class="alert alert-warning" th:text="${errorMessage?:'Форма уже обработана или устарела. Вернитесь к комплектации.'}"></div>
+    <div th:unless="${expired==true}" th:attr="data-clear-key=${selectionKey},data-processed=${processed}">
+        <h1 class="page-title mb-3" th:text="${'Создано закупок: '+created.size()}"></h1>
+        <section class="content-card"><div class="table-responsive"><table class="table data-table mb-0">
+            <thead><tr><th>Проект</th><th>Договор</th><th>Закупка</th></tr></thead><tbody>
+            <tr th:each="p:${created}"><td th:text="${p.project.designation}"></td><td th:text="${p.contractLabel}"></td>
+                <td><a th:href="@{/projects/{p}/procurements/{i}(p=${p.project.id},i=${p.id})}" th:text="${p.displayNumber}"></a></td></tr>
+        </tbody></table></div></section>
+        <section class="content-card mt-3"><div class="content-card-header"><h2>Сводный список изделий</h2></div>
+            <table class="table data-table mb-0"><thead><tr><th>Обозначение</th><th>Наименование</th><th>Количество</th><th>Ед.</th></tr></thead>
+                <tbody><tr th:each="entry:${totals}" th:with="p=${products[entry.key]}"><td th:text="${p.designation}"></td><td th:text="${p.name}"></td><td th:text="${entry.value.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td></tr></tbody>
+            </table></section>
+        <a class="btn btn-primary mt-3" th:href="@{${returnUrl}}">Вернуться к комплектации</a>
+    </div>
+    <a th:if="${expired}" th:href="@{/projects}">К проектам</a>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>const result=document.querySelector('[data-clear-key]');
+if(result){
+ const key=result.dataset.clearKey;
+ try {
+  const selected=JSON.parse(sessionStorage.getItem(key)||'{}');
+  result.dataset.processed.split(',').forEach(id=>delete selected[id]);
+  sessionStorage.setItem(key,JSON.stringify(selected));
+ } catch(error) { sessionStorage.removeItem(key); }
+}</script></body></html>

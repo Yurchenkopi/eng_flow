@@ -5,7 +5,7 @@
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide">
     <div class="page-heading mb-3"><h1 th:text="${pageTitle}"></h1><p>Основные сведения об инженерном проекте</p></div>
-    <th:block th:with="postUrl=${project.id == null} ? @{/projects} : @{/projects/{id}(id=${project.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card" th:object="${project}"
+    <th:block th:with="postUrl=${project.id == null} ? @{/projects} : @{/projects/{id}(id=${project.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card form-card-full" th:object="${project}"
           th:action="${project.id == null} ? @{/projects} : @{/projects/{id}(id=${project.id})}" method="post">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
         <div class="row g-3">
@@ -25,13 +25,6 @@
                 <div class="invalid-feedback" th:errors="*{modificationName}"></div>
             </div>
             <div class="col-lg-4">
-                <label class="form-label" for="customer">Заказчик</label>
-                <select class="form-select" id="customer" th:field="*{customer}">
-                    <option value="">Не указан</option>
-                    <option th:each="organization : ${organizations}" th:value="${organization.id}" th:text="${organization.name}"></option>
-                </select>
-            </div>
-            <div class="col-lg-4">
                 <label class="form-label" for="basedOnProject">На основе проекта</label>
                 <select class="form-select" id="basedOnProject" th:field="*{basedOnProject}">
                     <option value="">Не указан</option>
@@ -48,11 +41,6 @@
                 </select>
                 <div class="invalid-feedback" th:errors="*{status}"></div>
             </div>
-            <div class="col-lg-2">
-                <label class="form-label" for="quantity">Количество <span class="required">*</span></label>
-                <input type="number" min="1" class="form-control" th:errorclass="is-invalid" id="quantity" th:field="*{quantity}">
-                <div class="invalid-feedback" th:errors="*{quantity}"></div>
-            </div>
             <div class="col-lg-3">
                 <label class="form-label" for="completionDate">Фактическая дата завершения</label>
                 <input type="date" class="form-control" id="completionDate" th:field="*{completionDate}">
@@ -66,10 +54,51 @@
                     </label>
                 </div>
                 <label class="form-label" for="description">Описание</label>
-                <textarea class="form-control" id="description" th:field="*{description}" rows="5"></textarea>
+                <textarea class="form-control" id="description" th:field="*{description}" rows="2"></textarea>
             </div>
         </div>
-        <div class="form-actions">
+        <section class="mt-3">
+<h2 class="section-heading">Договоры</h2>
+<p class="alert alert-danger" th:if="${contractError}" th:text="${contractError}"></p>
+<div class="table-responsive"><table class="table align-middle table-sm">
+<thead><tr><th>Номер</th><th>Дата</th><th>Заказчик</th><th>Установок</th><th>Срок</th><th>Состояние / действие</th></tr></thead>
+<tbody id="agreements">
+<tr th:each="l,i:${links}" th:with="c=${l.contract},prefix=${'edits['+i.index+'].'},draft=${l.status.name()=='DRAFT'},can=${draft and !frozen.contains(c.id) and c.customer.archivedAt==null and permissions.contract(c.id)}">
+<td><th:block th:if="${draft}"><input type="hidden" th:name="${prefix+'id'}" th:value="${c.id}"><input type="hidden" th:name="${prefix+'revision'}" th:value="${c.revision}"></th:block>
+<input th:if="${can}" th:name="${prefix+'number'}" th:value="${c.number}" required><span th:unless="${can}" th:text="${c.number}"></span></td>
+<td><input th:if="${can}" type="date" th:name="${prefix+'date'}" th:value="${c.contractDate}" required><span th:unless="${can}" th:text="${c.contractDate}"></span></td>
+<td><select th:if="${can}" th:name="${prefix+'customerId'}"><option th:each="o:${organizations}" th:value="${o.id}" th:text="${o.name}" th:selected="${o.id==c.customer.id}"></option></select><span th:unless="${can}" th:text="${c.customer.name}"></span></td>
+<td><input th:if="${draft}" type="number" min="1" th:name="${prefix+'units'}" th:value="${l.quantity}" required><span th:unless="${draft}" th:text="${l.quantity}"></span></td>
+<td><input th:if="${draft}" type="date" th:name="${prefix+'deadline'}" th:value="${l.dueDate}" required><span th:unless="${draft}" th:text="${l.dueDate}"></span></td>
+<td><select th:if="${draft}" th:name="${prefix+'action'}"><option value="keep">Подготовка</option><option value="activate">В работу · зафиксировать</option><option th:if="${permissions.admin() or memberCounts[c.id]>1}" value="remove">Удалить позицию</option></select><span th:unless="${draft}" th:text="${l.status.label}"></span></td>
+</tr></tbody></table></div>
+<template id="new-contract"><tr><td><input data-field="number" required></td><td><input type="date" data-field="date" required></td>
+<td><select data-field="customerId" required><option value="">Заказчик</option><option th:each="o:${organizations}" th:value="${o.id}" th:text="${o.name}"></option></select></td>
+<td><input type="number" min="1" data-field="units" required></td><td><input type="date" data-field="deadline" required></td>
+<td><button class="btn btn-sm btn-outline-danger" type="button" onclick="this.closest('tr').remove()">Убрать</button></td></tr></template>
+<template id="attach"><select data-field="existing" required><option value="">Выберите договор</option><option th:each="c:${candidates}" th:value="${c.id}" th:text="${'№ '+c.number+' · '+c.customer.name+' · '+members[c.id]}"></option></select></template>
+<button class="btn btn-outline-primary btn-sm" type="button" onclick="appendContract(false)">+ Новый договор</button>
+<button th:disabled="${candidates.empty}" class="btn btn-outline-primary btn-sm" type="button" onclick="appendContract(true)">Выбрать существующий</button>
+<small th:if="${candidates.empty}" class="text-muted ms-2">Нет доступных договоров для присоединения проекта.</small>
+<script>
+const agreements=document.getElementById('agreements');
+let nextContract=agreements.rows.length;
+function styleTerms(el){
+ el.querySelectorAll('input,select').forEach(x=>x.className=x.tagName==='SELECT'?'form-select form-select-sm':'form-control form-control-sm');
+}
+styleTerms(agreements);
+function appendContract(existing){
+ const row=document.getElementById('new-contract').content.firstElementChild.cloneNode(true);
+ if(existing){
+ row.cells[0].colSpan=3;
+ row.cells[0].replaceChildren(document.getElementById('attach').content.cloneNode(true));
+ row.deleteCell(1);row.deleteCell(1);
+ }
+ row.querySelectorAll('[data-field]').forEach(x=>x.name='edits['+nextContract+'].'+x.dataset.field);
+ nextContract++;styleTerms(row);agreements.append(row);
+}
+</script></section>
+<div class="form-actions">
             <th:block th:if="${writeAllowed}"><button class="btn btn-primary" type="submit">Сохранить</button></th:block>
             <a class="btn btn-outline-secondary" th:href="${project.id == null} ? @{/projects} : @{/projects/{id}(id=${project.id})}">Отмена</a>
         </div>

@@ -27,6 +27,9 @@ import ru.yurch.engflow.repository.ProjectItemRepository;
 @Transactional(readOnly = true)
 public class ProjectItemService {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     private final ProjectItemRepository repository;
     private final ProjectService projectService;
     private final CatalogItemService catalogItemService;
@@ -130,8 +133,25 @@ public class ProjectItemService {
 
     @Transactional
     public ProjectItem update(Long projectId, Long id, ProjectItem values, boolean mergeConfirmed) {
+        jdbc.queryForList("select id from project_items where id=? for update", id);
         ProjectItem item = findByProjectAndId(projectId, id);
+        var fixed = jdbc.queryForList("""
+                select distinct a.id from project_item_allocations a join transfer_act_items t on t.project_item_allocation_id=a.id
+                join transfer_acts h on h.id=t.transfer_act_id where h.transferred and a.project_item_id=?
+                """, Long.class, id);
         resolveReferences(projectId, values);
+        for (var old : item.getAllocations()) {
+            if (!fixed.contains(old.getId())) {
+                continue;
+            }
+            if (!item.getCatalogItem().getId().equals(values.getCatalogItem().getId()) || values.getAllocations().stream()
+                    .noneMatch(v -> old.getId().equals(v.getId()) && old.getQuantity().compareTo(v.getQuantity()) == 0
+                            && Objects.equals(old.getAppliesFor(), v.getAppliesFor()) && v.getProjectSubsection() != null
+                            && old.getProjectSubsection() != null
+                            && old.getProjectSubsection().getId().equals(v.getProjectSubsection().getId()))) {
+                throw new IllegalArgumentException("Распределение используется в подтверждённом акте");
+            }
+        }
         if (values.getCatalogItem().getArchivedAt() != null
                 && !values.getCatalogItem().getId().equals(item.getCatalogItem().getId())) {
             throw new IllegalArgumentException("Изделие в архиве. Сначала восстановите его");
@@ -291,6 +311,7 @@ public class ProjectItemService {
 
     @Transactional
     public java.math.BigDecimal delete(Long projectId, Long id) {
+        jdbc.queryForList("select id from project_items where id=? for update", id);
         ProjectItem item = findByProjectAndId(projectId, id);
         if (transferActItems.existsByProjectItemId(id)) {
             throw new IllegalStateException("Позицию нельзя удалить: она уже используется в акте приема-передачи");

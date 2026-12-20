@@ -89,3 +89,51 @@ document.querySelectorAll('button[form],input[form],select[form],textarea[form]'
         if (control.tagName === 'BUTTON') control.hidden = true;
     }
 });
+
+document.querySelectorAll('[data-context-picker]').forEach(form => {
+    const choices = [...form.querySelectorAll('[data-context-line]')];
+    form.querySelector('[data-context-all]').addEventListener('click', () => choices.forEach(box => box.checked = true));
+    form.querySelector('[data-context-none]').addEventListener('click', () => choices.forEach(box => box.checked = false));
+    form.addEventListener('submit', event => {
+        if (!confirmContextChange()) {
+            event.preventDefault();
+            return;
+        }
+        form.elements.contractLineIds.value = choices.filter(box => box.checked).map(box => box.value).join(',');
+    });
+});
+
+function confirmContextChange() {
+    const main = document.querySelector('[data-selection-key]');
+    if (!main) return true;
+    const key = 'engflow:configuration:' + main.dataset.selectionKey;
+    let selected = {};
+    try { selected = JSON.parse(sessionStorage.getItem(key) || '{}'); } catch (error) { selected = {}; }
+    if (!Object.keys(selected).length) return true;
+    if (!confirm('При смене контекста выделение изделий будет сброшено. Продолжить?')) return false;
+    sessionStorage.removeItem(key);
+    return true;
+}
+document.querySelectorAll('[data-reset-context]').forEach(link => link.addEventListener('click', event => {
+    if (!confirmContextChange()) event.preventDefault();
+}));
+
+document.querySelectorAll('[data-allocation-tree]').forEach(tree => {
+        const branches = [...tree.querySelectorAll('[data-tree-branch]')].reverse();
+        function updateTree() {
+            branches.forEach(branch => {
+                const parent = branch.querySelector('[data-tree-parent]');
+                const leaves = [...branch.querySelectorAll('[data-tree-leaf]')];
+                parent.checked = leaves.length > 0 && leaves.every(box => box.checked);
+                parent.indeterminate = leaves.some(box => box.checked) && !parent.checked;
+            });
+        }
+        branches.forEach(branch => {
+            branch.querySelector('[data-tree-parent]').addEventListener('change', event => {
+                branch.querySelectorAll('[data-tree-leaf]').forEach(box => box.checked = event.target.checked);
+                updateTree();
+            });
+        });
+        tree.querySelectorAll('[data-tree-leaf]').forEach(box => box.addEventListener('change', updateTree));
+        updateTree();
+});

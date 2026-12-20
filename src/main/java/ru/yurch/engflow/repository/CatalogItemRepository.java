@@ -12,7 +12,7 @@ import ru.yurch.engflow.model.CatalogItem;
 
 public interface CatalogItemRepository extends JpaRepository<CatalogItem, Long> {
 
-    @EntityGraph(attributePaths = {"itemSuppliers", "itemSuppliers.supplier"})
+    @EntityGraph(attributePaths = {"manufacturerOrganization", "measurementUnit", "itemSuppliers", "itemSuppliers.supplier"})
     List<CatalogItem> findByIdIn(java.util.Collection<Long> ids);
 
     @Override

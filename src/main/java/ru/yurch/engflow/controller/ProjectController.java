@@ -1,6 +1,7 @@
 package ru.yurch.engflow.controller;
 
 import jakarta.validation.Valid;
+import ru.yurch.engflow.service.ContractService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -24,16 +25,28 @@ public class ProjectController {
 
     private final ru.yurch.engflow.security.AccessService access;
     private final ru.yurch.engflow.security.UserAdministrationService users;
+    private final ContractService contracts;
+
+    public record ContractForm(java.util.List<ContractService.Edit> edits) {
+    }
+
+    @org.springframework.web.bind.annotation.InitBinder("project")
+    void restrict(org.springframework.web.bind.WebDataBinder binder) {
+        binder.setDisallowedFields("customer*", "responsibleEngineers*", "quantity", "id");
+    }
+
     private final ProjectService projectService;
     private final OrganizationService organizationService;
     private final ProjectItemService projectItemService;
 
     public ProjectController(
+            ContractService contracts,
             ru.yurch.engflow.security.AccessService access,
             ru.yurch.engflow.security.UserAdministrationService users,
             ProjectService projectService,
             OrganizationService organizationService,
             ProjectItemService projectItemService) {
+        this.contracts = contracts;
         this.access = access;
         this.users = users;
         this.projectService = projectService;
@@ -42,7 +55,17 @@ public class ProjectController {
     }
 
     @ModelAttribute
-    public void formReferenceData(Model model) {
+    public void formReferenceData(Model model, @PathVariable(required = false) Long id) {
+        var rows = contracts.all();
+        model.addAttribute("summaries", contracts.summaries(rows));
+        model.addAttribute("memberCounts", rows.stream().collect(java.util.stream.Collectors.groupingBy(
+                l -> l.getContract().getId(), java.util.stream.Collectors.counting())));
+        model.addAttribute("frozen", rows.stream().filter(l -> l.getStatus() != ru.yurch.engflow.model.ContractStatus.DRAFT)
+                .map(l -> l.getContract().getId()).collect(java.util.stream.Collectors.toSet()));
+        model.addAttribute("members", rows.stream().collect(java.util.stream.Collectors.groupingBy(l -> l.getContract().getId(),
+                java.util.stream.Collectors.mapping(l -> l.getProject().getDesignation(), java.util.stream.Collectors.joining(", ")))));
+        model.addAttribute("candidates", contracts.candidates(id == null ? -1L : id));
+        model.addAttribute("links", rows.stream().filter(l -> l.getProject().getId().equals(id)).toList());
         model.addAttribute("engineerCandidates", access.admin() ? users.engineers() : java.util.List.of());
         model.addAttribute("statuses", ProjectStatus.values());
         model.addAttribute("organizations", organizationService.findCustomers());
@@ -69,6 +92,7 @@ public class ProjectController {
     public String create(
             @Valid @ModelAttribute Project project,
             BindingResult bindingResult,
+            @ModelAttribute ContractForm changes,
             Model model,
             RedirectAttributes redirectAttributes) {
         if (bindingResult.hasErrors()) {
@@ -76,7 +100,7 @@ public class ProjectController {
             return "projects/form";
         }
         try {
-            Project savedProject = projectService.create(project);
+            Project savedProject = contracts.saveProject(null, project, changes.edits());
             redirectAttributes.addFlashAttribute("successMessage", "Проект создан");
             return "redirect:/projects/" + savedProject.getId();
         } catch (DuplicateProjectDesignationException | DataIntegrityViolationException exception) {
@@ -84,7 +108,7 @@ public class ProjectController {
             model.addAttribute("pageTitle", "Новый проект");
             return "projects/form";
         } catch (IllegalArgumentException exception) {
-            bindingResult.rejectValue("customer", "archived", exception.getMessage());
+            model.addAttribute("contractError", exception.getMessage());
             model.addAttribute("pageTitle", "Новый проект");
             return "projects/form";
         }
@@ -124,6 +148,7 @@ public class ProjectController {
             @PathVariable Long id,
             @Valid @ModelAttribute Project project,
             BindingResult bindingResult,
+            @ModelAttribute ContractForm changes,
             Model model,
             RedirectAttributes redirectAttributes) {
         var current = projectService.findById(id);
@@ -138,7 +163,7 @@ public class ProjectController {
             return "projects/form";
         }
         try {
-            projectService.update(id, project);
+            contracts.saveProject(id, project, changes.edits());
             redirectAttributes.addFlashAttribute("successMessage", "Проект обновлен");
             return "redirect:/projects/" + id;
         } catch (DuplicateProjectDesignationException | DataIntegrityViolationException exception) {
@@ -148,7 +173,7 @@ public class ProjectController {
             return "projects/form";
         } catch (IllegalArgumentException exception) {
             project.setId(id);
-            bindingResult.rejectValue("customer", "archived", exception.getMessage());
+            model.addAttribute("contractError", exception.getMessage());
             model.addAttribute("pageTitle", "Редактирование проекта");
             return "projects/form";
         }

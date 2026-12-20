@@ -24,7 +24,9 @@ public class ProjectTransferActController {
     @GetMapping("/projects/{projectId}/transfer-acts")
     public String list(@PathVariable Long projectId, Model model) {
         model.addAttribute("project", projects.findById(projectId));
-        model.addAttribute("acts", transferActs.findByProject(projectId));
+        model.addAttribute("acts", transferActs.findByProject(projectId).stream().filter(
+                doc -> ContractContext.includes(model, doc.getContractLineId()))
+                .toList());
         return "transfer-acts/list";
     }
 

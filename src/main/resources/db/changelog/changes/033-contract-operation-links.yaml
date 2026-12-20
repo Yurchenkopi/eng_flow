@@ -1,0 +1,24 @@
+databaseChangeLog:
+  - changeSet:
+      id: 033-contract-operation-links
+      author: engflow
+      runInTransaction: true
+      changes:
+        - sql: |
+            ALTER TABLE contract_lines ADD CONSTRAINT uk_contract_line_project UNIQUE(id, project_id);
+            ALTER TABLE procurements ADD COLUMN contract_line_id BIGINT;
+            ALTER TABLE procurements ADD CONSTRAINT fk_procurements_contract_project
+              FOREIGN KEY (contract_line_id, project_id) REFERENCES contract_lines(id, project_id);
+            CREATE INDEX idx_procurements_contract_line ON procurements(contract_line_id);
+            ALTER TABLE transfer_acts ADD COLUMN contract_line_id BIGINT;
+            ALTER TABLE transfer_acts ADD CONSTRAINT fk_transfer_acts_contract_project
+              FOREIGN KEY (contract_line_id, project_id) REFERENCES contract_lines(id, project_id);
+            CREATE INDEX idx_transfer_acts_contract_line ON transfer_acts(contract_line_id);
+            ALTER TABLE material_transfers ADD COLUMN contract_line_id BIGINT;
+            ALTER TABLE material_transfers ADD CONSTRAINT fk_material_transfers_contract_project
+              FOREIGN KEY (contract_line_id, project_id) REFERENCES contract_lines(id, project_id);
+            CREATE INDEX idx_material_transfers_contract_line ON material_transfers(contract_line_id);
+            ALTER TABLE laser_cutting_orders ADD COLUMN contract_line_id BIGINT;
+            ALTER TABLE laser_cutting_orders ADD CONSTRAINT fk_laser_cutting_orders_contract_project
+              FOREIGN KEY (contract_line_id, project_id) REFERENCES contract_lines(id, project_id);
+            CREATE INDEX idx_laser_cutting_orders_contract_line ON laser_cutting_orders(contract_line_id);

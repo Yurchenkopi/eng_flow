@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Комплектация')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide" th:attr="data-selection-key=${selectionKey}">
+    <th:block th:if="${contractMode}"><th:block th:replace="~{contracts/workspace :: header}"></th:block></th:block>
+    <th:block th:unless="${contractMode}">
+        <a class="back-link" th:href="@{/projects/{p}(p=${project.id})}">← К проекту</a>
+        <header class="page-header"><div><h1 class="page-title" th:text="${project.designation}"></h1>
+            <p class="page-subtitle" th:text="${project.name}"></p><h2 class="section-heading">Комплектация</h2></div></header>
+        <nav th:replace="~{fragments/layout :: projectNavigation(${project},'configuration')}"></nav>
+    </th:block>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <form class="page-toolbar configuration-toolbar calculation-toolbar" id="calculated-filters" method="get" th:action="@{${configurationPath}}">
+        <input type="hidden" name="contractLineIds" th:value="${scopeValue}">
+        <input th:if="${planning}" type="hidden" name="planning" value="true">
+        <input class="form-control" name="search" th:value="${filters.search}" placeholder="Обозначение, наименование, производитель или раздел">
+        <select class="form-select" name="supplierId"><option value="">Все поставщики</option>
+            <option th:each="s:${suppliers}" th:value="${s.id}" th:selected="${s.id==filters.supplierId}" th:text="${s.shortName?:s.name}"></option>
+        </select>
+        <details class="context-picker">
+            <summary class="btn btn-secondary btn-sm">Разделы и подразделы</summary>
+            <div class="content-card context-options p-3" data-allocation-tree>
+                <div th:each="p:${configuration.tree}" class="mb-2" data-tree-branch>
+                    <label class="fw-semibold"><input data-tree-parent type="checkbox" class="form-check-input me-1"><span th:text="${p.designation}"></span></label>
+                    <div class="ps-3" th:each="s:${p.sections}" data-tree-branch>
+                        <label><input data-tree-parent type="checkbox" class="form-check-input me-1"><span th:text="${s.label}"></span></label>
+                        <label class="d-block ps-3" th:each="leaf:${s.leaves}">
+                            <input class="form-check-input me-1" data-tree-leaf type="checkbox" name="paths" th:value="${leaf.key}"
+                                   th:checked="${configuration.selectedPaths.contains(leaf.key)}"><span th:text="${leaf.label}"></span>
+                        </label>
+                    </div>
+                </div>
+                <button class="btn btn-primary btn-sm">Применить</button>
+            </div>
+        </details>
+        <details class="context-picker">
+            <summary class="btn btn-secondary btn-sm">Дополнительно</summary>
+            <div class="content-card context-options p-3" style="min-width:18rem">
+                <label class="form-label w-100">Производитель<input class="form-control form-control-sm" name="manufacturer" th:value="${filters.manufacturer}"></label>
+                <label class="form-label w-100">Артикул поставщика<input class="form-control form-control-sm" name="article" th:value="${filters.article}"></label>
+                <label class="form-label w-100">Применяется для<input class="form-control form-control-sm" name="appliesFor" th:value="${filters.appliesFor}"></label>
+                <label class="form-label w-100">Статус<select class="form-select form-select-sm" name="status"><option value="">Все</option>
+                    <option th:each="status:${statuses}" th:value="${status}" th:selected="${status==filters.status}" th:text="${status.displayName}"></option>
+                </select></label>
+                <select class="form-select form-select-sm mb-2" name="deficit" aria-label="Остаток">
+                    <option value="">Вся потребность</option><option value="unplanned" th:selected="${filters.deficit=='unplanned'}">Не запланировано</option>
+                    <option value="unordered" th:selected="${filters.deficit=='unordered'}">Не заказано</option><option value="missing" th:selected="${filters.deficit=='missing'}">Не получено</option>
+                    <option value="excess" th:selected="${filters.deficit=='excess'}">Излишек</option>
+                </select>
+                <label class="form-label w-100">Сортировка<select class="form-select form-select-sm" name="sort">
+                    <option value="designation" th:selected="${filters.sort=='designation'}">Обозначение</option><option value="name" th:selected="${filters.sort=='name'}">Наименование</option>
+                    <option value="quantity" th:selected="${filters.sort=='quantity'}">Количество</option><option value="manufacturer" th:selected="${filters.sort=='manufacturer'}">Производитель</option>
+                    <option value="section" th:selected="${filters.sort=='section'}">Раздел</option></select></label>
+                <select class="form-select form-select-sm mb-2" name="direction" aria-label="Направление"><option value="asc">По возрастанию</option><option value="desc" th:selected="${filters.direction=='desc'}">По убыванию</option></select>
+                <button class="btn btn-primary btn-sm">Применить</button>
+            </div>
+        </details>
+        <button class="btn btn-secondary btn-sm">Найти</button>
+        <a class="btn btn-ghost btn-sm" th:href="@{${configurationPath+(planning?'?planning=true':'?contractLineIds='+scopeValue)}}">Сбросить</a>
+    </form>
+    <div th:if="${!filters.summary().isEmpty()}" class="small text-muted mb-2" th:text="${filters.summary()}"></div>
+    <div th:if="${configuration.filtered}" class="text-muted small mb-2">Количество отражает выбранные распределения. Закупочные показатели относятся к полной потребности позиции договора.</div>
+    <div class="table-actions">
+        <form id="batch-buy" method="post" th:action="@{/configuration/purchase-plan}" th:if="${canBuy}">
+            <input th:if="${contractMode}" type="hidden" name="contractId" th:value="${contract.id}">
+            <input th:unless="${contractMode}" type="hidden" name="projectId" th:value="${project.id}">
+            <input type="hidden" name="scope" th:value="${scopeValue}">
+            <input type="hidden" name="returnUrl">
+            <button type="submit" class="btn btn-primary btn-sm" disabled data-batch-action>Создать закупку</button>
+        </form>
+        <th:block th:if="${singleLine!=null and permissions.project(singleLine.project.id)}">
+            <form id="material-selection" method="get" th:action="@{/material-transfers/new}">
+                <input type="hidden" name="projectId" th:value="${singleLine.project.id}"><input type="hidden" name="contractLineId" th:value="${singleLine.id}">
+                <button class="btn btn-outline-primary btn-sm">Для накладной</button>
+            </form>
+            <form id="act-selection" method="get" th:action="@{/transfer-acts/new}">
+                <input type="hidden" name="projectId" th:value="${singleLine.project.id}"><input type="hidden" name="contractLineId" th:value="${singleLine.id}">
+                <button class="btn btn-outline-primary btn-sm">Создать акт</button>
+            </form>
+            <form th:if="${draftActs!=null and !draftActs.empty}" class="d-flex gap-2" method="post" th:action="@{/transfer-acts/add-configuration}" data-copy-selection=".scope-allocation">
+                <input type="hidden" name="projectId" th:value="${singleLine.project.id}">
+                <select class="form-select form-select-sm w-auto" name="actId" required><option th:each="a:${draftActs}" th:value="${a.id}" th:text="${'Акт № '+a.displayNumber}"></option></select>
+                <button class="btn btn-outline-primary btn-sm">Добавить в акт</button>
+            </form>
+        </th:block>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-expand-all>Раскрыть состав</button>
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-collapse-all>Свернуть</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-clear-selection>Снять выделение</button>
+        <label class="form-check small mb-0"><input type="checkbox" class="form-check-input" data-selected-only> Только выбранные</label>
+        <small class="text-muted" data-selection-count></small>
+        <span class="ms-auto small">По строкам счетов <strong th:each="v:${cost.totals}" th:text="${@money.format(v.value,v.key)+' '}"></strong>
+            <small th:if="${cost.missingPriceLines>0}" th:text="${'Без цены: '+cost.missingPriceLines}"></small></span>
+    </div>
+    <section class="content-card">
+        <div class="table-responsive"><table class="table data-table configuration-table mb-0" id="calculated-table">
+            <thead><tr><th class="selection-cell"><input th:if="${canBuy}" class="form-check-input" type="checkbox" data-select-visible aria-label="Выбрать все изделия"></th><th>№</th><th>Обозначение</th><th>Наименование</th><th>Производитель</th><th>Поставщик</th><th>Количество</th><th>Ед.</th><th>Раздел</th><th>Закупка</th><th>Примечание</th></tr></thead>
+            <tbody th:each="row,stat:${configuration.rows}" th:with="p=${row.product},root=${'p'+p.catalogId}">
+                <tr class="configuration-parent calculated-status-row" th:classappend="${contractMode?'':p.progress().cssClass}" th:attr="data-node=${root},data-product=${p.catalogId}">
+                    <td class="selection-cell"><input th:if="${canBuy}" class="form-check-input" type="checkbox" data-parent-select th:attr="data-product=${p.catalogId}" aria-label="Выбрать изделие"></td>
+                    <td th:text="${stat.count}"></td><td><button class="btn btn-ghost btn-sm expand-row" type="button" th:attr="data-expand=${root}" aria-expanded="false">▸</button><span th:text="${p.designation?:'—'}"></span>
+                        <label class="cell-meta" th:if="${singleLine!=null and permissions.project(singleLine.project.id)}"><input type="checkbox" class="form-check-input material-item" form="material-selection" name="itemIds" th:value="${row.parts[0].source.itemId}"> Для накладной</label></td>
+                    <td><span th:text="${p.name}"></span><small th:if="${!planning and row.restricted()}" class="cell-meta">Часть позиций только для просмотра</small></td><td th:text="${row.manufacturer?:'—'}"></td><td th:text="${row.suppliers}"></td>
+                    <td th:text="${row.visible.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td th:text="${row.sectionNames}"></td>
+                    <td><span th:unless="${planning}" th:text="${p.progress().display}"></span>
+                        <small class="cell-meta" th:unless="${planning}" th:text="${'Не запланировано: '+p.balance().unplanned.stripTrailingZeros().toPlainString()}"></small></td>
+                    <td><small th:if="${p.balance().excess.signum()>0}" th:text="${'Излишек: '+p.balance().excess.stripTrailingZeros().toPlainString()}"></small></td>
+                </tr>
+                <th:block th:each="part:${row.parts}" th:with="c=${part.source},node=${root+'l'+c.lineId}">
+                    <tr class="calculated-child calculated-status-row d-none" th:classappend="${c.progress().cssClass}" th:attr="data-node=${node},data-parent=${root}">
+                        <td class="selection-cell"><input th:if="${part.selectable()}" class="form-check-input" type="checkbox" data-part-select
+                            th:value="${part.selection}" th:attr="data-product=${p.catalogId},data-key=${c.lineId+':'+c.itemId},data-item=${c.itemId}"></td>
+                        <td></td><td colspan="4" class="ps-4"><button class="btn btn-ghost btn-sm expand-row" type="button" th:attr="data-expand=${node}" aria-expanded="false">▸</button>
+                            <strong th:text="${contractMode?c.designation:'Договор № '+c.number}"></strong>
+                            <small class="cell-meta d-inline" th:text="${c.units+' уст. · на одну '+c.perUnit.stripTrailingZeros().toPlainString()}"></small>
+                            <a class="ms-2 small" th:href="@{/projects/{p}/configuration(p=${c.projectId})}">Инженерная комплектация</a>
+                            <small class="cell-meta" th:if="${!planning and !part.permitted}">Только просмотр</small>
+                        </td>
+                        <td th:text="${part.visible.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td></td>
+                        <td><span th:unless="${planning}" th:text="${c.progress().display}"></span>
+                            <small class="cell-meta" th:unless="${planning}" th:text="${'В плане '+c.balance.planned.stripTrailingZeros().toPlainString()+' · остаток '+c.balance.unplanned.stripTrailingZeros().toPlainString()}"></small></td>
+                        <td><small th:if="${c.balance.excess.signum()>0}" th:text="${'Излишек '+c.balance.excess.stripTrailingZeros().toPlainString()}"></small></td>
+                    </tr>
+                    <th:block th:each="section,ss:${part.sections}" th:with="sectionNode=${node+'s'+ss.index}">
+                        <tr class="allocation-child d-none" th:attr="data-node=${sectionNode},data-parent=${node}">
+                            <td></td><td></td><td colspan="4" class="ps-5"><button th:if="${section.hasChildren()}" class="btn btn-ghost btn-sm expand-row" type="button" th:attr="data-expand=${sectionNode}" aria-expanded="false">▸</button><span th:text="${section.label}"></span></td>
+                            <td th:text="${section.quantity.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:if="${section.transferred.signum()>0}" th:text="${'В цехе '+section.transferred.stripTrailingZeros().toPlainString()}"></small></td>
+                        </tr>
+                        <th:block th:if="${section.hasChildren()}"><th:block th:each="sub,si:${section.subsections}" th:with="subNode=${sectionNode+'u'+si.index}">
+                            <tr class="allocation-child d-none" th:attr="data-node=${subNode},data-parent=${sectionNode}">
+                                <td><input th:if="${singleLine!=null and part.permitted and sub.hasSubsection() and !sub.hasDetails() and sub.transferred<sub.quantity}" class="form-check-input scope-allocation" type="checkbox" form="act-selection" name="allocationIds" th:value="${sub.allocations[0].id}"></td><td></td><td colspan="4" style="padding-left:4rem"><button th:if="${sub.hasDetails()}" class="btn btn-ghost btn-sm expand-row" type="button" th:attr="data-expand=${subNode}" aria-expanded="false">▸</button><span th:text="${sub.label}"></span></td>
+                                <td th:text="${sub.quantity.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:if="${sub.transferred.signum()>0}" th:text="${'В цехе '+sub.transferred.stripTrailingZeros().toPlainString()}"></small></td>
+                            </tr>
+                            <tr th:each="a:${sub.allocations}" th:if="${sub.hasDetails()}" class="allocation-child d-none" th:attr="data-node=${subNode+'a'+a.id},data-parent=${subNode}">
+                                <td><input th:if="${singleLine!=null and part.permitted and a.subsectionId!=null and a.transferred<a.required}" class="form-check-input scope-allocation" type="checkbox" form="act-selection" name="allocationIds" th:value="${a.id}"></td><td></td>
+                                <td colspan="4" style="padding-left:5rem" th:text="${a.appliesFor?:'Без применяемости'}"></td>
+                                <td th:text="${a.required.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:if="${a.transferred.signum()>0}" th:text="${'В цехе '+a.transferred.stripTrailingZeros().toPlainString()}"></small></td>
+                            </tr>
+                        </th:block></th:block>
+                    </th:block>
+                </th:block>
+            </tbody>
+            <tbody th:if="${configuration.rows.empty}"><tr><td colspan="11"><div class="empty-state">Нет позиций в выбранном контексте</div></td></tr></tbody>
+        </table></div>
+    </section>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script th:src="@{/js/calculated-configuration.js}"></script></body></html>

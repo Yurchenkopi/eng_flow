@@ -13,15 +13,15 @@
     <section class="content-card">
         <div class="table-responsive">
             <table class="table table-sm app-table mb-0 align-middle">
-                <thead><tr><th>Обозначение</th><th>Наименование</th><th>Модификация</th><th>Заказчик</th><th>Ответственные инженеры</th><th>Статус</th><th class="text-end">Кол-во</th><th>Завершен</th><th th:if="${hasActions}">Действия</th></tr></thead>
+                <thead><tr><th>Обозначение</th><th>Наименование</th><th>Модификация</th><th>Заказчик</th><th>Ответственные инженеры</th><th>Статус</th><th class="text-end" title="В работе и изготовлено">По договорам</th><th>Завершен</th><th th:if="${hasActions}">Действия</th></tr></thead>
                 <tbody>
                 <tr class="data-row-clickable" th:each="project : ${projects}" th:attr="data-href=@{/projects/{id}(id=${project.id})}">
                     <td class="text-nowrap"><a class="fw-semibold" th:href="@{/projects/{id}(id=${project.id})}" th:text="${project.designation}"></a></td>
                     <td th:text="${project.name}"></td>
                     <td th:text="${project.modificationName ?: '—'}"></td>
-                    <td th:text="${project.customer != null ? project.customer.name : '—'}"></td>
+                    <td th:text="${summaries[project.id]?.customers ?: '—'}"></td>
                     <td th:text="${project.responsibleSummary?:'—'}"></td><td><span class="status-badge" th:classappend="${' status-' + #strings.toLowerCase(project.status.name())}" th:text="${project.status.displayName}"></span></td>
-                    <td class="text-end" th:text="${project.quantity}"></td>
+                    <td class="text-end" th:text="${summaries[project.id]?.total() ?: 0}"></td>
                     <td class="text-nowrap" th:text="${project.completionDate != null ? #temporals.format(project.completionDate, 'dd.MM.yyyy') : '—'}"></td>
                     <td class="text-end" th:if="${hasActions}"><a th:if="${permissions.project(project.id)}" class="btn btn-sm btn-outline-secondary" th:href="@{/projects/{id}/edit(id=${project.id})}">Изменить</a></td>
                 </tr>

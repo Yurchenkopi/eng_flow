@@ -24,6 +24,36 @@ public class Procurement {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "project_id", nullable = false)
     private Project project;
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "contract_line_id")
+    private ContractLine contractLine;
+
+    @jakarta.persistence.Transient
+    private Long contractLineId;
+
+    public Long getContractLineId() {
+        return contractLine == null ? contractLineId : contractLine.getId();
+    }
+
+    public void setContractLineId(Long id) {
+        contractLineId = id;
+    }
+
+    public ContractLine getContractLine() {
+        return contractLine;
+    }
+
+    public void assignContract(ContractLine line) {
+        if (contractLine != null && !contractLine.getId().equals(line.getId())) {
+            throw new IllegalStateException("Договор уже задан");
+        }
+        contractLine = line;
+    }
+
+    public String getContractLabel() {
+        return contractLine == null ? "Предварительная закупка" : "Договор № " + contractLine.getContract().getNumber();
+    }
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "supplier_id", nullable = false)
     private Organization supplier;

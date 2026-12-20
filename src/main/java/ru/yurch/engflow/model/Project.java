@@ -13,7 +13,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-import jakarta.validation.constraints.Min;
+
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -79,11 +79,6 @@ public class Project {
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 30)
     private ProjectStatus status = ProjectStatus.DESIGN;
-
-    @NotNull(message = "Укажите количество")
-    @Min(value = 1, message = "Количество должно быть положительным")
-    @Column(name = "quantity", nullable = false)
-    private Integer quantity = 1;
 
     @Column(name = "completion_date")
     private LocalDate completionDate;
@@ -159,14 +154,6 @@ public class Project {
 
     public void setStatus(ProjectStatus status) {
         this.status = status;
-    }
-
-    public Integer getQuantity() {
-        return quantity;
-    }
-
-    public void setQuantity(Integer quantity) {
-        this.quantity = quantity;
     }
 
     public LocalDate getCompletionDate() {

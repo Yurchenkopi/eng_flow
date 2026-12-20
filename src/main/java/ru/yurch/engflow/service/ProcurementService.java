@@ -43,7 +43,10 @@ public class ProcurementService {
     private final OrganizationService organizations;
     private final ProjectRepository projectRepository;
 
+    private final ContractDemandService demand;
+
     public ProcurementService(
+            ContractDemandService demand,
             ProcurementRepository procurements,
             ProcurementLineRepository lines,
             SupplierInvoiceRepository invoices,
@@ -55,6 +58,7 @@ public class ProcurementService {
             ProjectItemService projectItems,
             OrganizationService organizations,
             ProjectRepository projectRepository) {
+        this.demand = demand;
         this.procurements = procurements;
         this.lines = lines;
         this.invoices = invoices;
@@ -66,6 +70,10 @@ public class ProcurementService {
         this.projectItems = projectItems;
         this.organizations = organizations;
         this.projectRepository = projectRepository;
+    }
+
+    public List<Procurement> findByContractLines(java.util.Set<Long> ids) {
+        return ids.isEmpty() ? List.of() : procurements.findByContractLine_IdInAndDeletedAtIsNullOrderByCreatedAtDesc(ids);
     }
 
     public List<Procurement> findByProject(Long projectId) {
@@ -115,6 +123,15 @@ public class ProcurementService {
         value.setId(null);
         value.setProject(projectRepository.findByIdForUpdate(projectId)
                 .orElseThrow(() -> new IllegalArgumentException("Проект не найден: " + projectId)));
+        Long context = value.getContractLineId();
+        if (context == null && !demand.active(projectId).isEmpty()) {
+            throw new IllegalArgumentException("Выберите договор или явно укажите предварительную закупку");
+        }
+        if (context != null && context != 0) {
+            value.assignContract(demand.require(projectId, context));
+        } else {
+            value.setContractLineId(null);
+        }
         Organization supplier = requireSupplier(value.getSupplier());
         value.setSupplier(supplier);
         value.setSequenceNumber(procurements.maxSequenceNumber(projectId, supplier.getId()) + 1);
@@ -128,43 +145,9 @@ public class ProcurementService {
             Long supplierId,
             Collection<Long> projectItemIds,
             boolean allowUnlistedSupplier) {
-        if (projectItemIds == null || projectItemIds.isEmpty()) {
-            throw new IllegalArgumentException("Выберите хотя бы одну позицию комплектации");
-        }
-        Organization supplier = requireSupplier(reference(supplierId));
-        List<ProjectItem> selected = new ArrayList<>();
-        for (Long itemId : new LinkedHashSet<>(projectItemIds)) {
-            selected.add(projectItems.findByProjectAndId(projectId, itemId));
-        }
-        List<String> fullyPlanned = selected.stream()
-                .filter(item -> item.getRequiredQuantity().subtract(lines.requestedByProjectItem(item.getId())).signum() <= 0)
-                .map(item -> item.getCatalogItem().getName()).toList();
-        if (!fullyPlanned.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Позиции уже полностью добавлены в предыдущие закупки: " + String.join(", ", fullyPlanned));
-        }
-        List<String> unlisted = selected.stream()
-                .filter(item -> item.getCatalogItem().getItemSuppliers().stream()
-                        .noneMatch(relation -> relation.getSupplier().getId().equals(supplierId)))
-                .map(item -> item.getCatalogItem().getName()).toList();
-        if (!unlisted.isEmpty() && !allowUnlistedSupplier) {
-            throw new IllegalArgumentException("У выбранного поставщика не указана связь с позициями: " + String.join(", ", unlisted)
-                    + ". Подтвердите осознанное продолжение.");
-        }
-        Procurement value = new Procurement();
-        value.setSupplier(supplier);
-        Procurement saved = create(projectId, value);
-        for (ProjectItem item : selected) {
-            BigDecimal remaining = item.getRequiredQuantity().subtract(lines.requestedByProjectItem(item.getId()));
-            if (remaining.signum() <= 0) {
-                throw new IllegalArgumentException("Позиция «" + item.getCatalogItem().getName() + "» уже полностью добавлена в закупки");
-            }
-            ProcurementLine line = new ProcurementLine();
-            line.setProjectItem(item);
-            line.setRequestedQuantity(remaining);
-            addLine(projectId, saved.getId(), line);
-        }
-        return saved;
+        var items = selectedForConfiguration(projectId, supplierId, projectItemIds, allowUnlistedSupplier);
+        return createFromConfiguration(projectId, supplierId, List.copyOf(projectItemIds),
+                items.stream().map(i -> remaining(i, null)).toList(), allowUnlistedSupplier);
     }
 
     public List<ProjectItem> selectedForConfiguration(
@@ -172,24 +155,40 @@ public class ProcurementService {
             Long supplierId,
             Collection<Long> projectItemIds,
             boolean allowUnlistedSupplier) {
+        return selectedForConfiguration(projectId, supplierId, projectItemIds, allowUnlistedSupplier, null);
+    }
+
+    public List<ProjectItem> selectedForConfiguration(
+            Long projectId,
+            Long supplierId,
+            Collection<Long> projectItemIds,
+            boolean allowUnlistedSupplier,
+            Long context) {
+        var contract = context == null || context == 0 ? null : demand.require(projectId, context);
         if (projectItemIds == null || projectItemIds.isEmpty()) {
             throw new IllegalArgumentException("Выберите хотя бы одну позицию комплектации");
         }
         requireSupplier(reference(supplierId));
+        var byId = projectItems.findByProject(projectId).stream()
+                .collect(java.util.stream.Collectors.toMap(ProjectItem::getId, item -> item));
         List<ProjectItem> selected = new ArrayList<>();
         for (Long itemId : new LinkedHashSet<>(projectItemIds)) {
-            selected.add(projectItems.findByProjectAndId(projectId, itemId));
+            var item = byId.get(itemId);
+            if (item == null) {
+                throw new IllegalArgumentException("Позиция проекта не найдена: " + itemId);
+            }
+            selected.add(item);
         }
+        var remaining = remainingByItems(selected, contract);
         List<String> fullyPlanned = selected.stream()
-                .filter(item -> item.getRequiredQuantity().subtract(lines.requestedByProjectItem(item.getId())).signum() <= 0)
+                .filter(item -> remaining.getOrDefault(item.getId(), BigDecimal.ZERO).signum() <= 0)
                 .map(item -> item.getCatalogItem().getName()).toList();
         if (!fullyPlanned.isEmpty()) {
             throw new IllegalArgumentException(
                     "Позиции уже полностью добавлены в предыдущие закупки: " + String.join(", ", fullyPlanned));
         }
         List<String> unlisted = selected.stream()
-                .filter(item -> item.getCatalogItem().getItemSuppliers().stream()
-                        .noneMatch(relation -> relation.getSupplier().getId().equals(supplierId)))
+                .filter(item -> !listedForSupplier(item, supplierId))
                 .map(item -> item.getCatalogItem().getName()).toList();
         if (!unlisted.isEmpty() && !allowUnlistedSupplier) {
             throw new IllegalArgumentException("У выбранного поставщика не указана связь с позициями: " + String.join(", ", unlisted)
@@ -205,19 +204,44 @@ public class ProcurementService {
             List<Long> projectItemIds,
             List<BigDecimal> quantities,
             boolean allowUnlistedSupplier) {
-        List<ProjectItem> selected = selectedForConfiguration(projectId, supplierId, projectItemIds, allowUnlistedSupplier);
+        return createFromConfiguration(projectId, supplierId, projectItemIds, quantities, allowUnlistedSupplier, null);
+    }
+
+    @Transactional
+    public Procurement createFromConfiguration(
+            Long projectId,
+            Long supplierId,
+            List<Long> projectItemIds,
+            List<BigDecimal> quantities,
+            boolean allowUnlistedSupplier,
+            Long context) {
+        projectRepository.findByIdForUpdate(projectId).orElseThrow();
+        lockItems(projectItemIds);
+        var selected = selectedForConfiguration(projectId, supplierId, projectItemIds, allowUnlistedSupplier, context);
         if (quantities == null || quantities.size() != selected.size()) {
             throw new IllegalArgumentException("Укажите количество для каждой позиции");
         }
         Procurement value = new Procurement();
+        value.setContractLineId(context);
         value.setSupplier(reference(supplierId));
         Procurement saved = create(projectId, value);
+        var remaining = remainingByItems(selected, saved.getContractLine());
+        List<ProcurementLine> values = new ArrayList<>();
         for (int i = 0; i < selected.size(); i++) {
+            ProjectItem item = selected.get(i);
+            BigDecimal quantity = quantities.get(i);
+            positive(quantity, "Запрашиваемое количество");
+            validateStep(quantity, item);
+            if (quantity.compareTo(remaining.getOrDefault(item.getId(), BigDecimal.ZERO)) > 0) {
+                throw new IllegalArgumentException("Количество превышает остаток к запросу для " + item.getCatalogItem().getName());
+            }
             ProcurementLine line = new ProcurementLine();
-            line.setProjectItem(selected.get(i));
-            line.setRequestedQuantity(quantities.get(i));
-            addLine(projectId, saved.getId(), line);
+            line.setProcurement(saved);
+            line.setProjectItem(item);
+            line.setRequestedQuantity(quantity);
+            values.add(line);
         }
+        lines.saveAll(values);
         return saved;
     }
 
@@ -243,19 +267,116 @@ public class ProcurementService {
         find(projectId, id).setRfqSentAt(null);
     }
 
+    public record AvailableItem(ProjectItem item, BigDecimal remaining) {
+    }
+
+    public record RequestedItem(Long itemId, BigDecimal quantity) {
+    }
+
+    public List<AvailableItem> availableItems(Long projectId, Long scope, Long supplierId, Long procurementId) {
+        var contract = scope == null || scope == 0 ? null : demand.require(projectId, scope);
+        var supplier = requireSupplier(reference(supplierId), procurementId == null ? null : find(projectId, procurementId).getSupplier());
+        var available = projectItems.search(projectId, null, null, supplier.getId(), "name", "asc");
+        var existing = procurementId == null
+                ? java.util.Set.<Long>of()
+                : lines(procurementId).stream()
+                        .map(l -> l.getProjectItem().getId()).collect(java.util.stream.Collectors.toSet());
+        var remaining = remainingByItems(available, contract);
+        return available.stream().filter(i -> !existing.contains(i.getId()))
+                .map(i -> new AvailableItem(i, remaining.getOrDefault(i.getId(), BigDecimal.ZERO)))
+                .filter(i -> i.remaining().signum() > 0).toList();
+    }
+
+    private void lockItems(Collection<Long> ids) {
+        if (ids != null && !ids.isEmpty()) {
+            new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc).queryForList(
+                    "select id from project_items where id in (:ids) order by id for update", Map.of("ids", ids), Long.class);
+        }
+    }
+
+    private Map<Long, BigDecimal> remainingByItems(List<ProjectItem> items, ru.yurch.engflow.model.ContractLine contract) {
+        if (items.isEmpty()) {
+            return Map.of();
+        }
+        if (!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly()) {
+            lines.flush();
+        }
+        if (contract == null) {
+            var progress = progressFor(items);
+            return items.stream().collect(java.util.stream.Collectors.toMap(ProjectItem::getId,
+                    i -> i.getRequiredQuantity().subtract(progress.get(i.getId()).plannedQuantity()).max(BigDecimal.ZERO)));
+        }
+        return demand.calculate(List.of(contract), ru.yurch.engflow.model.ContractStatus.ACTIVE).products().stream()
+                .flatMap(p -> p.parts().stream()).collect(java.util.stream.Collectors.toMap(
+                        ru.yurch.engflow.service.ContractDemandService.Contribution::itemId, c -> c.balance().unplanned()));
+    }
+
+    @Transactional
+    public Procurement createWithLines(Long projectId, Procurement value, List<RequestedItem> requested) {
+        Procurement saved = create(projectId, value);
+        if (!requested.isEmpty()) {
+            addLines(projectId, saved.getId(), requested);
+        }
+        return saved;
+    }
+
+    @Transactional
+    public void addLines(Long projectId, Long id, List<RequestedItem> requested) {
+        projectRepository.findByIdForUpdate(projectId).orElseThrow();
+        Procurement order = find(projectId, id);
+        if (order.getRfqSentAt() != null) {
+            throw new IllegalStateException("Отмените отметку об отправке запроса перед массовым добавлением");
+        }
+        if (requested.isEmpty()) {
+            throw new IllegalArgumentException("Выберите позиции для добавления");
+        }
+        lockItems(requested.stream().map(RequestedItem::itemId).toList());
+        var available = availableItems(projectId, order.getContractLineId(), order.getSupplier().getId(), id).stream()
+                .collect(java.util.stream.Collectors.toMap(a -> a.item().getId(), a -> a));
+        var added = new LinkedHashSet<Long>();
+        List<ProcurementLine> values = new ArrayList<>();
+        for (var entry : requested) {
+            var option = available.get(entry.itemId());
+            if (option == null || !added.add(entry.itemId())) {
+                throw new IllegalArgumentException("Позиция уже добавлена, не относится к поставщику или потребность изменилась");
+            }
+            positive(entry.quantity(), "Запрашиваемое количество");
+            validateStep(entry.quantity(), option.item());
+            if (entry.quantity().compareTo(option.remaining()) > 0) {
+                throw new IllegalArgumentException("Изменился остаток для изделия " + option.item().getCatalogItem().getName()
+                        + ": " + option.remaining().stripTrailingZeros().toPlainString());
+            }
+            ProcurementLine row = new ProcurementLine();
+            row.setProcurement(order);
+            row.setProjectItem(option.item());
+            row.setRequestedQuantity(entry.quantity());
+            values.add(row);
+        }
+        lines.saveAll(values);
+    }
+
     @Transactional
     public ProcurementLine addLine(Long projectId, Long procurementId, ProcurementLine value) {
+        return addLine(projectId, procurementId, value, false);
+    }
+
+    @Transactional
+    public ProcurementLine addLine(Long projectId, Long procurementId, ProcurementLine value, boolean allowUnlistedSupplier) {
         Procurement procurement = find(projectId, procurementId);
         if (value.getProjectItem() == null || value.getProjectItem().getId() == null) {
             throw new IllegalArgumentException("Выберите позицию комплектации");
         }
         ProjectItem item = projectItems.findByProjectAndId(projectId, value.getProjectItem().getId());
+        if (!allowUnlistedSupplier && !listedForSupplier(item, procurement.getSupplier().getId())) {
+            throw new IllegalArgumentException("Для изделия не указан поставщик этой закупки");
+        }
         positive(value.getRequestedQuantity(), "Запрашиваемое количество");
         validateStep(value.getRequestedQuantity(), item);
         if (lines.existsByProcurementIdAndProjectItemId(procurementId, item.getId())) {
             throw new IllegalArgumentException("Позиция уже добавлена в эту закупку");
         }
-        BigDecimal remaining = item.getRequiredQuantity().subtract(lines.requestedByProjectItem(item.getId()));
+        projectRepository.findByIdForUpdate(projectId).orElseThrow();
+        BigDecimal remaining = remaining(item, procurement.getContractLine());
         if (value.getRequestedQuantity().compareTo(remaining) > 0) {
             throw new IllegalArgumentException("Количество превышает остаток к запросу: " + remaining.stripTrailingZeros().toPlainString());
         }
@@ -264,6 +385,11 @@ public class ProcurementService {
         value.setProjectItem(item);
         value.setNotes(trim(value.getNotes()));
         return lines.save(value);
+    }
+
+    private boolean listedForSupplier(ProjectItem item, Long supplierId) {
+        return item.getCatalogItem().getItemSuppliers().stream()
+                .anyMatch(relation -> relation.getSupplier().getId().equals(supplierId));
     }
 
     @Transactional
@@ -276,9 +402,9 @@ public class ProcurementService {
         }
         positive(requestedQuantity, "Запрашиваемое количество");
         validateStep(requestedQuantity, line.getProjectItem());
-        Long projectItemId = line.getProjectItem().getId();
-        BigDecimal otherPlanned = lines.requestedByProjectItem(projectItemId).subtract(line.getRequestedQuantity());
-        BigDecimal maxAllowed = projectItems.requiredQuantity(projectItemId).subtract(otherPlanned);
+
+        projectRepository.findByIdForUpdate(projectId).orElseThrow();
+        BigDecimal maxAllowed = maxAllowed(line);
         if (requestedQuantity.compareTo(maxAllowed) > 0) {
             throw new IllegalArgumentException(
                     "Количество превышает допустимый остаток: " + maxAllowed.stripTrailingZeros().toPlainString());
@@ -302,13 +428,59 @@ public class ProcurementService {
     }
 
     public BigDecimal maxAllowed(ProcurementLine line) {
-        Long projectItemId = line.getProjectItem().getId();
-        return projectItems.requiredQuantity(projectItemId)
-                .subtract(lines.requestedByProjectItem(projectItemId).subtract(line.getRequestedQuantity()));
+
+        return remaining(line.getProjectItem(), line.getProcurement().getContractLine()).add(line.getRequestedQuantity());
     }
 
     public boolean isLineQuantityEditable(ProcurementLine line) {
         return lines.existsByIdAndProcurementRfqSentAtIsNull(line.getId()) && !invoiceLines.existsByProcurementLineId(line.getId());
+    }
+
+    public ru.yurch.engflow.model.ContractLine context(Long project, Long scope) {
+        return demand.require(project, scope);
+    }
+
+    public record Comparison(Long line, String number, String product, BigDecimal required, BigDecimal planned, BigDecimal quantity) {
+
+        public boolean exceeds() {
+            return planned.add(quantity).compareTo(required) > 0;
+        }
+    }
+
+    public List<Comparison> comparison(Long project, List<ProcurementLine> selected) {
+        var rows = demand.calculate(demand.active(project), ru.yurch.engflow.model.ContractStatus.ACTIVE);
+        var quantities = selected.stream().collect(java.util.stream.Collectors.toMap(l -> l.getProjectItem().getId(),
+                ProcurementLine::getRequestedQuantity));
+        return rows.products().stream().flatMap(p -> p.parts().stream().filter(c -> quantities.containsKey(c.itemId()))
+                .map(c -> new Comparison(c.lineId(), c.number(), p.designation(), c.required(), c.balance().planned(),
+                        quantities.get(c.itemId()))))
+                .toList();
+    }
+
+    public BigDecimal remaining(ProjectItem item, ru.yurch.engflow.model.ContractLine contract) {
+        return ContractDemandService.required(projectItems.requiredQuantity(item.getId()), contract)
+                .subtract(lines.plannedInContext(item.getId(), contract == null ? 0L : contract.getId()));
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Transactional
+    public void bindContract(Long projectId, Long id, Long lineId) {
+        projectRepository.findByIdForUpdate(projectId).orElseThrow();
+        jdbc.queryForList("select id from procurements where id=? for update", id);
+        var order = find(projectId, id);
+        if (order.getContractLine() != null
+                || invoices(id).stream().anyMatch(i -> i.getPaymentSubmittedDate() != null || i.getPaidDate() != null)) {
+            throw new IllegalArgumentException("Нельзя изменить принадлежность закупки");
+        }
+        var contract = demand.require(projectId, lineId);
+        for (var row : lines(id)) {
+            if (row.getRequestedQuantity().compareTo(remaining(row.getProjectItem(), contract)) > 0) {
+                throw new IllegalArgumentException("Превышена потребность. Сначала скорректируйте количество закупки");
+            }
+        }
+        order.assignContract(contract);
     }
 
     public ProcurementProgress progress(ProjectItem item) {
@@ -342,14 +514,58 @@ public class ProcurementService {
 
     public Map<Long, ProcurementProgress> progressFor(Collection<ProjectItem> items) {
         Map<Long, ProcurementProgress> result = new LinkedHashMap<>();
-        items.forEach(item -> result.put(item.getId(), progress(item)));
+        if (items.isEmpty()) {
+            return result;
+        }
+        var values = new java.util.HashMap<Long, BigDecimal[]>();
+        String sql = """
+                select l.project_item_id,sum(l.requested_quantity),
+                   sum(case when p.rfq_sent_at is not null then l.requested_quantity else 0 end)
+                from procurement_lines l join procurements p on p.id=l.procurement_id
+                where p.project_id=? and p.deleted_at is null and p.contract_line_id is null group by l.project_item_id
+                """;
+        jdbc.query(sql, rs -> {
+            values.put(rs.getLong(1), new BigDecimal[]{rs.getBigDecimal(2), rs.getBigDecimal(3)});
+        },
+                items.iterator().next().getProject().getId());
+        for (var item : items) {
+            var v = values.getOrDefault(item.getId(), new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+            result.put(item.getId(), progress(item.getRequiredQuantity(), v[0], v[1], BigDecimal.ZERO, BigDecimal.ZERO));
+        }
         return result;
     }
 
     public ProcurementStatus status(Procurement value) {
-        BigDecimal ordered = invoiceLines.orderedByProcurement(value.getId());
-        BigDecimal received = deliveryLines.receivedByProcurement(value.getId());
-        BigDecimal planned = lines.requestedByProcurement(value.getId());
+        return documentStatus(value, lines.requestedByProcurement(value.getId()), invoiceLines.orderedByProcurement(value.getId()),
+                deliveryLines.receivedByProcurement(value.getId()));
+    }
+
+    public Map<Long, ProcurementStatus> statusesFor(List<Procurement> orders) {
+        if (orders.isEmpty()) {
+            return Map.of();
+        }
+        var ids = orders.stream().map(Procurement::getId).toList();
+        var rows = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc).query("""
+                select p.id, coalesce(l.qty,0), coalesce(b.qty,0), coalesce(d.qty,0)
+                from procurements p
+                left join (select procurement_id,sum(requested_quantity) qty from procurement_lines group by procurement_id) l
+                    on l.procurement_id=p.id
+                left join (select pl.procurement_id,sum(il.quantity) qty from supplier_invoice_lines il
+                    join supplier_invoices i on i.id=il.supplier_invoice_id join procurement_lines pl on pl.id=il.procurement_line_id
+                    where i.payment_submitted_date is not null group by pl.procurement_id) b on b.procurement_id=p.id
+                left join (select pl.procurement_id,sum(dl.quantity) qty from supplier_delivery_lines dl
+                    join procurement_lines pl on pl.id=dl.procurement_line_id group by pl.procurement_id) d on d.procurement_id=p.id
+                where p.id in (:ids)
+                """, Map.of("ids", ids), (rs, n) -> Map.entry(rs.getLong(1),
+                List.of(rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4))));
+        var values = rows.stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        return orders.stream().collect(java.util.stream.Collectors.toMap(Procurement::getId, p -> {
+            var amounts = values.get(p.getId());
+            return documentStatus(p, amounts.get(0), amounts.get(1), amounts.get(2));
+        }));
+    }
+
+    private ProcurementStatus documentStatus(Procurement value, BigDecimal planned, BigDecimal ordered, BigDecimal received) {
         if (received.signum() > 0) {
             return ordered.signum() > 0 && received.compareTo(ordered) >= 0
                     ? ProcurementStatus.RECEIVED

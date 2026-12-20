@@ -8,12 +8,15 @@ import ru.yurch.engflow.model.Procurement;
 
 public interface ProcurementRepository extends JpaRepository<Procurement, Long> {
 
-    @EntityGraph(attributePaths = {"project", "supplier"})
+    @EntityGraph(attributePaths = {"contractLine.contract", "project", "supplier"})
+    List<Procurement> findByContractLine_IdInAndDeletedAtIsNullOrderByCreatedAtDesc(java.util.Set<Long> ids);
+
+    @EntityGraph(attributePaths = {"contractLine.contract", "project", "supplier"})
     @org.springframework.data.jpa.repository.Query("select procurement from Procurement procurement "
             + "where procurement.project.id=:projectId and procurement.deletedAt is null order by procurement.createdAt desc")
     List<Procurement> findActiveByProjectId(@org.springframework.data.repository.query.Param("projectId") Long projectId);
 
-    @EntityGraph(attributePaths = {"project", "supplier"})
+    @EntityGraph(attributePaths = {"contractLine.contract", "project", "supplier"})
     @org.springframework.data.jpa.repository.Query("select procurement from Procurement procurement where procurement.id=:id and "
             + "procurement.project.id=:projectId and procurement.deletedAt is null")
     Optional<Procurement> findActiveByIdAndProjectId(

@@ -9,7 +9,7 @@
     <div th:replace="~{fragments/layout :: messages}"></div>
     <th:block th:with="postUrl=${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/material-transfers}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card form-card-wide form-card-full" method="post" th:object="${materialTransfer}" th:action="${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/material-transfers}">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
-        <input type="hidden" th:field="*{project.id}">
+        <input type="hidden" th:field="*{project.id}"><input type="hidden" th:field="*{contractLineId}"><p class="cell-meta" th:if="*{contractLine!=null}" th:text="*{contractLabel}"></p>
         <div class="flash-message flash-error" th:each="error:${#fields.globalErrors()}" th:text="${error}"></div>
         <div class="form-grid">
             <div><label class="form-label">Дата *</label><input class="form-control" type="date" th:field="*{transferDate}"></div>

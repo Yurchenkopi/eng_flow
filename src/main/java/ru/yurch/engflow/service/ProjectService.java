@@ -90,11 +90,8 @@ public class ProjectService {
         project.setDesignation(values.getDesignation());
         project.setName(values.getName());
         project.setModificationName(values.getModificationName());
-        project.setCustomer(values.getCustomer() == null || values.getCustomer().getId() == null
-                ? null
-                : organizations.selectable(values.getCustomer().getId(), project.getCustomer()));
         project.setStatus(values.getStatus());
-        project.setQuantity(values.getQuantity());
+
         project.setCompletionDate(values.getCompletionDate());
         project.setDescription(values.getDescription());
         project.setBasedOnProject(values.getBasedOnProject());

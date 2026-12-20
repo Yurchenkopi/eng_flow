@@ -1,6 +1,11 @@
 package ru.yurch.engflow.security;
 
 import jakarta.persistence.EntityManager;
+import ru.yurch.engflow.model.ContractStatus;
+import ru.yurch.engflow.model.ProjectAssembly;
+import ru.yurch.engflow.model.ProjectSubsection;
+import ru.yurch.engflow.service.ContractService;
+import ru.yurch.engflow.service.ContractDemandService;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -69,6 +74,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         properties = "spring.datasource.url=jdbc:h2:mem:eng_flow_security;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE")
 @Transactional
 class SecurityIntegrationTest {
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager contractManager;
 
     @TempDir
     static Path storage;
@@ -547,6 +555,7 @@ class SecurityIntegrationTest {
             act.setNumber(999);
             act.setYear(2099);
             act.setProject(f.first);
+            act.assignContract(f.firstOrder.getContractLine());
             act.setDeliveredBy("A");
             act.setReceivedBy("B");
             var row = new ru.yurch.engflow.model.TransferActItem();
@@ -756,12 +765,13 @@ class SecurityIntegrationTest {
         var second = new SupplierInvoice();
         second.setInvoiceNumber("SPLIT");
         second.setInvoiceDate(LocalDate.now());
-        second.setPaymentSubmittedDate(LocalDate.now());
+
         second = invoices.create(f.first.getId(), f.firstOrder.getId(), second, null);
         var line = new SupplierInvoiceLine();
         line.setProcurementLine(f.firstLine);
         line.setQuantity(BigDecimal.ONE);
         invoices.addLine(f.first.getId(), f.firstOrder.getId(), second.getId(), line);
+        invoices.submitForPayment(second.getId());
         entities.flush();
         assertThat(ledger(f, "DUE").total()).isEqualTo(2);
         assertThat(ledger(f, "OVERDUE").total()).isZero();
@@ -810,6 +820,529 @@ class SecurityIntegrationTest {
             assertThat(saved.getPaidDate())
                     .isEqualTo(LocalDate.now().minusDays(first.getId().equals(saved.getPaymentConfirmedById()) ? 1 : 2));
         }
+    }
+
+    @Autowired
+    ContractService contracts;
+    @Autowired
+    ContractDemandService demand;
+
+    private ContractService.Header header(String number) {
+        var customer = supplier();
+        customer.getRoles().add(OrganizationRole.CUSTOMER);
+        entities.flush();
+        return new ContractService.Header(number, LocalDate.now(), customer.getId(), "Заказ");
+    }
+
+    private ContractService.Terms terms(int units) {
+        return new ContractService.Terms(units, LocalDate.now().plusMonths(3));
+    }
+
+    @Test
+    void contractDemandUsesCatalogIdentityFreshAllocationsAndSeparateDrafts() {
+        var f = fixture();
+        Long first = f.first.getId();
+        Long second = f.second.getId();
+        var header = header("26-015");
+        assertThat(contracts.forProject(first)).hasSize(1);
+        Long one = contracts.create(first, header, terms(2));
+        contracts.attach(second, one, terms(1));
+        Long two = contracts.create(first, new ContractService.Header("26-016", LocalDate.now(), header.customerId(), null), terms(3));
+        entities.flush();
+        entities.clear();
+        assertThat(contracts.forProject(first)).hasSize(3);
+        var combined = demand.forContract(first, one, ContractStatus.DRAFT);
+        assertThat(combined.units()).isEqualTo(3);
+        assertThat(combined.products()).singleElement().satisfies(product -> {
+            assertThat(product.required()).isEqualByComparingTo("6");
+            assertThat(product.parts()).hasSize(2);
+        });
+        var ids = Set.of(one, two);
+        assertThat(demand.forProject(first, ids, ContractStatus.DRAFT).products().getFirst().required()).isEqualByComparingTo("10");
+        assertThat(demand.forProject(first, ids, ContractStatus.ACTIVE).products()).isEmpty();
+        var item = entities.find(ProjectItem.class, f.firstLine.getProjectItem().getId());
+        var catalog = item.getCatalogItem();
+        catalog.setMeasurementUnit(units.findByName("м").orElseThrow());
+        var section = new ProjectAssembly();
+        section.setProject(item.getProject());
+        section.setName("Корпус");
+        entities.persist(section);
+        var otherSection = new ProjectAssembly();
+        otherSection.setProject(entities.find(Project.class, second));
+        otherSection.setName("Корпус");
+        entities.persist(otherSection);
+        var otherItem = entities.find(ProjectItem.class, f.secondLine.getProjectItem().getId());
+        otherItem.getAllocations().getFirst().setProjectAssembly(otherSection);
+        for (String part : List.of("A", "B")) {
+            var sub = new ProjectSubsection();
+            sub.setProjectAssembly(section);
+            sub.setDesignation(part);
+            entities.persist(sub);
+            var allocation = new ProjectItemAllocation();
+            allocation.setProjectItem(item);
+            allocation.setProjectAssembly(section);
+            allocation.setProjectSubsection(sub);
+            allocation.setAppliesFor("ИТ-" + part);
+            allocation.setQuantity(new BigDecimal("0.3"));
+            entities.persist(allocation);
+            item.getAllocations().add(allocation);
+        }
+        entities.flush();
+        entities.clear();
+        var product = demand.forContract(first, one, ContractStatus.DRAFT).products().getFirst();
+        assertThat(product.required()).isEqualByComparingTo("7.2");
+        assertThat(product.parts()).allSatisfy(part -> assertThat(part.allocations().stream()
+                .map(ContractDemandService.Allocation::required).reduce(BigDecimal.ZERO, BigDecimal::add))
+                .isEqualByComparingTo(part.required()));
+        assertThat(product.parts().stream().flatMap(part -> part.allocations().stream()).map(ContractDemandService.Allocation::appliesFor))
+                .contains("ИТ-A", "ИТ-B", null);
+        assertThat(product.parts().stream().flatMap(part -> part.allocations().stream()).map(ContractDemandService.Allocation::assemblyId))
+                .contains(section.getId(), otherSection.getId(), null);
+        assertThat(contracts.summaries().get(first).active()).isOne();
+        assertThat(invoices.lines(f.invoice.getId())).allSatisfy(l -> assertThat(l.getQuantity()).isEqualByComparingTo("2"));
+        jdbc.update("update contract_lines set status='ACTIVE' where contract_id=?", one);
+        jdbc.update("update contract_lines set status='CANCELLED' where contract_id=?", two);
+        entities.clear();
+        assertThat(demand.forProject(first, ids, ContractStatus.ACTIVE).units()).isEqualTo(2);
+        assertThat(demand.forProject(first, ids, ContractStatus.DRAFT).units()).isZero();
+        Long revision = contracts.details(first, one).getFirst().getContract().getRevision();
+        assertThatThrownBy(() -> contracts.revise(first, one, revision, terms(5))).hasMessageContaining("черновую");
+        assertThatThrownBy(() -> contracts.delete(first, one, revision)).hasMessageContaining("подготовке");
+    }
+
+    @Test
+    void contractsCheckActualProjectAccessAndProtectSharedHeader() throws Exception {
+        var lead = account("contract-lead", UserRole.LEAD_ENGINEER, UserRole.ACCOUNTANT);
+        var owner = project("ENG-A", lead);
+        var foreign = project("ENG-B");
+        var customer = header("TEST");
+        String base = "/projects/" + owner.getId() + "/contracts";
+        String outside = "/projects/" + foreign.getId() + "/contracts";
+        var principal = AppPrincipal.from(lead);
+        mvc.perform(post(base).with(user(principal)).with(csrf()).param("customerId", customer.customerId().toString())
+                .param("number", "TEST").param("contractDate", "2026-02-01").param("quantity", "2")
+                .param("dueDate", "2027-01-01").param("status", "ACTIVE")).andExpect(status().is3xxRedirection());
+        admin();
+        var row = contracts.forProject(owner.getId()).getFirst();
+        var contract = row.getContract();
+        Long id = contract.getId();
+        assertThat(contract.getCreatedById()).isEqualTo(lead.getId());
+        assertThat(row.getStatus()).isEqualTo(ContractStatus.DRAFT);
+        mvc.perform(post(outside + "/attach").with(user(principal)).with(csrf()).param("contractId", id.toString()))
+                .andExpect(status().isForbidden());
+        admin();
+        contracts.attach(foreign.getId(), id, terms(1));
+        entities.flush();
+        String path = base + "/" + id;
+        mvc.perform(post(path + "/header").with(user(principal)).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post(outside + "/" + id + "/line").with(user(principal)).with(csrf())).andExpect(status().isForbidden());
+        mvc.perform(post(path + "/delete").with(user(principal)).with(csrf())).andExpect(status().isForbidden());
+        admin();
+        mvc.perform(get(path).with(user(principal))).andExpect(redirectedUrl("/contracts/" + id));
+        assertThat(mvc.perform(get("/contracts/" + id).with(user(principal))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString())
+                .contains("Редактировать проект").doesNotContain("Изменить общие реквизиты", "Удалить черновик");
+        for (var role : List.of(UserRole.USER, UserRole.ACCOUNTANT)) {
+            admin();
+            var observer = AppPrincipal.from(account("reader-" + role.name().toLowerCase(java.util.Locale.ROOT), role));
+            assertThat(
+                    mvc.perform(get("/contracts/" + id).with(user(observer))).andExpect(status().isOk()).andReturn().getResponse()
+                            .getContentAsString())
+                    .contains("ENG-B", "TEST").doesNotContain("Редактировать проект", "Удалить черновик");
+            mvc.perform(post(base).with(csrf()).with(user(observer))).andExpect(status().isForbidden());
+        }
+        admin();
+        Long revision = contract.getRevision();
+        authenticate(lead);
+        contracts.revise(owner.getId(), id, revision, terms(4));
+        entities.flush();
+        assertThat(row.getQuantity()).isEqualTo(4);
+        assertThatThrownBy(() -> contracts.revise(owner.getId(), id, revision, terms(8))).hasMessageContaining("изменён");
+        assertThatThrownBy(() -> contracts.change(owner.getId(), id, contract.getRevision(), customer))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
+    @Test
+    void invalidTermsAndDuplicateMembershipCannotAffectProject() throws Exception {
+        var project = project("CONTRACT-CHECK");
+        Long pid = project.getId();
+        var header = header("TEST");
+        var principal = AppPrincipal.from(users.findByUsername("test-admin").orElseThrow());
+        for (String quantity : List.of("0", "-1", "1.5")) {
+            mvc.perform(post("/projects/" + pid + "/contracts").with(user(principal)).with(csrf()).param("quantity", quantity)
+                    .param("customerId", header.customerId().toString()).param("number", "X")
+                    .param("contractDate", "2026-01-01").param("dueDate", "2027-01-01"))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash().attributeExists("errorMessage"));
+            admin();
+            assertThat(contracts.forProject(pid)).isEmpty();
+        }
+        Long id = contracts.create(pid, header, terms(1));
+        entities.flush();
+        assertThatThrownBy(() -> contracts.attach(pid, id, terms(2))).hasMessageContaining("уже входит");
+        assertThat(contracts.candidates(pid)).noneMatch(c -> c.getId().equals(id));
+        assertThatThrownBy(() -> jdbc.update("delete from projects where id=?", pid))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> jdbc.update("delete from organizations where id=?", header.customerId()))
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+        contracts.delete(pid, id, 0L);
+        entities.flush();
+        assertThat(contracts.forProject(pid)).isEmpty();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void concurrentContractAttachmentAndEditsAreSerialized() throws Exception {
+        admin();
+        var tx = new TransactionTemplate(transactionManager);
+        var ids = tx.execute(status -> {
+            var a = project("RACE-CT-A");
+            var b = project("RACE-CT-B");
+            Long id = contracts.create(a.getId(), header("RACE-CT"), terms(2));
+            return List.of(a.getId(), b.getId(), id);
+        });
+        Long project = ids.get(1);
+        Long contract = ids.getLast();
+        Runnable attach = () -> contracts.attach(project, contract, terms(1));
+        assertThat(race(attach, attach)).containsExactlyInAnyOrder(true, false);
+        var rows = contracts.details(project, contract);
+        assertThat(rows).hasSize(2);
+        Long version = rows.getFirst().getContract().getRevision();
+        Runnable change = () -> contracts.revise(project, contract, version, terms(4));
+        assertThat(race(change, change)).containsExactlyInAnyOrder(true, false);
+    }
+
+    @Test
+    void diagnosticsAndDemandKeepDifferentCatalogIdsAndProjectsSeparate() throws Exception {
+        var first = project("DIAG-A");
+        var second = project("DIAG-B");
+        var supplier = supplier();
+        var a = item("Первый");
+        var b = item("Второй");
+        var one = line(first, order(first, supplier), a);
+        var two = line(second, order(second, supplier), b);
+        var header = header("QA-DIAG");
+        Long id = contracts.create(first.getId(), header, terms(2));
+        contracts.attach(second.getId(), id, terms(1));
+        entities.flush();
+        assertThat(demand.forContract(first.getId(), id, ContractStatus.DRAFT).products())
+                .extracting(ContractDemandService.Product::catalogId).containsExactlyInAnyOrder(a.getId(), b.getId());
+        var sql = java.nio.file.Files.readString(Path.of("docs/contract-diagnostics.sql"));
+        assertThat(jdbc.query(sql, (rs, n) -> rs.getLong("id"))).contains(first.getId(), second.getId());
+        assertThat(one.getRequestedQuantity()).isEqualByComparingTo(two.getRequestedQuantity());
+        var directory = context.getBean(ru.yurch.engflow.service.DirectoryLifecycleService.class);
+        var orgs = ru.yurch.engflow.service.DirectoryLifecycleService.Directory.ORGANIZATIONS;
+        assertThat(directory.preview(orgs, List.of(header.customerId())).getDeletable()).isZero();
+        var duplicate = header("QA-DIAG");
+        contracts.create(first.getId(), duplicate, terms(1));
+        entities.flush();
+        var selection = List.of(header.customerId(), duplicate.customerId());
+        assertThat(directory.mergePreview(orgs, selection, header.customerId()).conflicts()).isNotEmpty();
+    }
+
+    @Test
+    void contractFormCreatesAndActivatesAtomically() throws Exception {
+        var principal = AppPrincipal.from(users.findByUsername("test-admin").orElseThrow());
+        var header = header("FORM32");
+        mvc.perform(post("/projects").with(user(principal)).with(csrf())
+                .param("designation", "FORM-32").param("name", "Test").param("edits[0].number", "FORM32")
+                .param("edits[0].customerId", header.customerId().toString()).param("edits[0].date", "2026-02-01")
+                .param("edits[0].deadline", "2027-02-01").param("edits[0].units", "3"))
+                .andExpect(status().is3xxRedirection());
+        admin();
+        var row = contracts.all().stream().filter(l -> l.getContract().getNumber().equals("FORM32")).findFirst().orElseThrow();
+        Long pid = row.getProject().getId();
+        assertThat(row.getQuantity()).isEqualTo(3);
+        mvc.perform(post("/projects/" + pid).with(user(principal)).with(csrf()).param("designation", "FORM-32")
+                .param("name", "Test").param("edits[0].id", row.getContract().getId().toString()).param("edits[0].revision", "0")
+                .param("edits[0].action", "activate").param("edits[0].units", "3").param("edits[0].deadline", "2027-02-01"))
+                .andExpect(status().is3xxRedirection());
+        admin();
+        assertThat(contracts.summaries().get(pid).active()).isEqualTo(3);
+        assertThatThrownBy(() -> row.revise(9, LocalDate.now())).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void activeContractCanBeSelectedAndAttachedToAnotherProjectFromProjectForm() throws Exception {
+        var lead = account("lead-contract-attach", UserRole.LEAD_ENGINEER);
+        var first = project("ATTACH-ACTIVE-FIRST");
+        var second = project("ATTACH-ACTIVE-SECOND", lead);
+        var id = contracts.create(first.getId(), header("ACTIVE-SHARED-ATTACH"), terms(3));
+        var firstLine = contracts.details(first.getId(), id).getFirst();
+        firstLine.activate();
+        entities.flush();
+        var principal = AppPrincipal.from(lead);
+        String path = "/projects/" + second.getId();
+        String form = mvc.perform(get(path + "/edit").with(user(principal)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(form).contains("Выбрать существующий", "ACTIVE-SHARED-ATTACH", first.getDesignation())
+                .doesNotContain("Нет доступных договоров для присоединения проекта.");
+
+        mvc.perform(post(path).with(user(principal)).with(csrf())
+                .param("designation", second.getDesignation()).param("name", second.getName())
+                .param("edits[0].existing", id.toString()).param("edits[0].units", "2")
+                .param("edits[0].deadline", "2027-02-01"))
+                .andExpect(redirectedUrl(path));
+        admin();
+        var rows = contracts.details(second.getId(), id);
+        assertThat(rows).hasSize(2);
+        assertThat(firstLine.getQuantity()).isEqualTo(3);
+        assertThat(firstLine.getStatus()).isEqualTo(ContractStatus.ACTIVE);
+        var added = rows.stream().filter(l -> l.getProject().getId().equals(second.getId())).findFirst().orElseThrow();
+        assertThat(added.getQuantity()).isEqualTo(2);
+        assertThat(added.getStatus()).isEqualTo(ContractStatus.DRAFT);
+        assertThat(contracts.candidates(second.getId())).noneMatch(c -> c.getId().equals(id));
+        assertThatThrownBy(() -> contracts.attach(second.getId(), id, terms(4))).hasMessageContaining("уже входит");
+    }
+
+    @Test
+    void preliminaryInvoiceNeedsExplicitAssignmentWithoutRescaling() {
+        var project = project("PRE-32");
+        var supplier = supplier();
+        var order = new Procurement();
+        order.setSupplier(supplier);
+        var saved = procurements.create(project.getId(), order);
+        var pl = line(project, saved, item("Preliminary"));
+        var invoice = new SupplierInvoice();
+        invoice.setInvoiceNumber("PRE");
+        invoice.setInvoiceDate(LocalDate.now());
+        var document = invoices.create(project.getId(), saved.getId(), invoice, null);
+        billed(project, saved, pl, document);
+        assertThatThrownBy(() -> invoices.submitForPayment(document.getId())).hasMessageContaining("нет действующего договора");
+        assertThat(document.getPaymentSubmittedDate()).isNull();
+        var id = contracts.create(project.getId(), header("PRE-32"), terms(3));
+        var row = contracts.details(project.getId(), id).getFirst();
+        row.activate();
+        entities.flush();
+        procurements.bindContract(project.getId(), saved.getId(), row.getId());
+        entities.flush();
+        invoices.submitForPayment(document.getId());
+        entities.flush();
+        var product = demand.calculate(Set.of(row.getId())).products().getFirst();
+        assertThat(product.required()).isEqualByComparingTo("6");
+        assertThat(product.balance().ordered()).isEqualByComparingTo("2");
+        assertThat(product.balance().unplanned()).isEqualByComparingTo("4");
+        assertThatThrownBy(() -> procurements.bindContract(project.getId(), saved.getId(), row.getId()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void surplusDoesNotHideAnotherContractsShortage() {
+        var f = fixture();
+        f.firstLine.getProjectItem().getAllocations().getFirst().setQuantity(BigDecimal.ONE);
+        var id = contracts.create(f.first.getId(), header("SECOND32"), terms(3));
+        var row = contracts.details(f.first.getId(), id).getFirst();
+        row.activate();
+        entities.flush();
+        var result = demand.calculate(Set.of(row.getId(), f.firstOrder.getContractLineId()));
+        var balance = result.products().getFirst().balance();
+        assertThat(balance.excess()).isEqualByComparingTo("1");
+        assertThat(balance.unordered()).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void contractWorkspaceCreatesMultiplePurchasesAndReceivesSharedInvoice() throws Exception {
+        var lead = account("batch-lead", UserRole.LEAD_ENGINEER);
+        var first = project("BATCH-FIRST", lead);
+        var second = project("BATCH-SECOND");
+        var supplier = supplier();
+        var catalogItem = item("Batch part");
+        var link = new ru.yurch.engflow.model.ItemSupplier();
+        link.setCatalogItem(catalogItem);
+        link.setSupplier(supplier);
+        entities.persist(link);
+        catalogItem.getItemSuppliers().add(link);
+        var one = engineeringItem(first, catalogItem);
+        var two = engineeringItem(second, catalogItem);
+        Long contract = contracts.create(first.getId(), header("BATCH-SHARED"), terms(3));
+        contracts.attach(second.getId(), contract, terms(2));
+        var members = contracts.details(contract);
+        members.forEach(ru.yurch.engflow.model.ContractLine::activate);
+        Long a = members.stream().filter(l -> l.getProject().getId().equals(first.getId())).findFirst().orElseThrow().getId();
+        Long b = members.stream().filter(l -> l.getProject().getId().equals(second.getId())).findFirst().orElseThrow().getId();
+        entities.flush();
+        var adminPrincipal = AppPrincipal.from(users.findByUsername("test-admin").orElseThrow());
+        String base = "/contracts/" + contract;
+        mvc.perform(get("/projects/" + first.getId() + "/contracts/" + contract)).andExpect(redirectedUrl(base));
+        mvc.perform(get("/projects/" + second.getId() + "/contracts/" + contract)).andExpect(redirectedUrl(base));
+        String contractHtml = mvc.perform(get(base + "/configuration")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(contractHtml).contains("Договор № BATCH-SHARED", "Batch part", "BATCH-FIRST", "BATCH-SECOND")
+                .doesNotContain("Ответственные инженеры:");
+        var filtered = mvc.perform(get(base + "/configuration").param("paths", first.getId() + ":0:0"))
+                .andExpect(status().isOk()).andReturn();
+        var filterView = (ru.yurch.engflow.service.CalculatedConfigurationService.View) filtered.getModelAndView().getModel()
+                .get("configuration");
+        assertThat(filterView.rows()).hasSize(1);
+        assertThat(filterView.rows().getFirst().visible()).isEqualByComparingTo("6");
+        assertThat(filterView.rows().getFirst().product().required()).isEqualByComparingTo("6");
+        assertThat(filterView.rows().getFirst().parts()).hasSize(1);
+        admin();
+        Long another = contracts.create(first.getId(), header("BATCH-ANOTHER"), terms(1));
+        var anotherLine = contracts.details(another).getFirst();
+        anotherLine.activate();
+        entities.flush();
+        var projectView = mvc.perform(get("/projects/" + first.getId() + "/configuration")
+                .param("contractLineIds", a + "," + anotherLine.getId())).andExpect(status().isOk()).andReturn();
+        var projectDemand = (ru.yurch.engflow.service.CalculatedConfigurationService.View) projectView.getModelAndView()
+                .getModel().get("configuration");
+        assertThat(projectDemand.rows().getFirst().product().required()).isEqualByComparingTo("8");
+        String firstOnly = mvc.perform(get(base + "/configuration").param("contractLineIds", a.toString())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(firstOnly).contains(base + "/procurements?contractLineIds=" + a);
+        mvc.perform(get(base + "/configuration").param("contractLineIds", "")).andExpect(status().isOk());
+        mvc.perform(get(base + "/configuration").param("contractLineIds", "9999999")).andExpect(status().isBadRequest());
+        for (String tab : List.of("procurements", "material-transfers", "laser-cutting", "acts")) {
+            mvc.perform(get(base + "/" + tab)).andExpect(status().isOk());
+        }
+        String choiceA = a + ":" + one.getId() + ":" + one.getAllocations().getFirst().getId();
+        String choiceB = b + ":" + two.getId() + ":" + two.getAllocations().getFirst().getId();
+        String scope = a + "," + b;
+        mvc.perform(post("/configuration/purchase-plan").with(user(AppPrincipal.from(lead))).with(csrf())
+                .param("contractId", contract.toString()).param("scope", scope)
+                .param("selection", choiceA, choiceB).param("returnUrl", base + "/configuration"))
+                .andExpect(status().isForbidden());
+
+        var session = new org.springframework.mock.web.MockHttpSession();
+        var preview = mvc.perform(post("/configuration/purchase-plan").session(session).with(user(adminPrincipal)).with(csrf())
+                .param("contractId", contract.toString()).param("scope", scope)
+                .param("selection", choiceA, choiceB).param("returnUrl", base + "/configuration"))
+                .andExpect(status().isOk()).andReturn();
+        String token = (String) preview.getModelAndView().getModel().get("token");
+        assertThat(token).isNotBlank();
+        var result = mvc.perform(post("/configuration/purchase-plan/confirm").session(session).with(user(adminPrincipal)).with(csrf())
+                .param("token", token).param("supplierId", supplier.getId().toString()).param("quantities", "2", "2"))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(result.getResponse().getContentAsString()).contains("Создано закупок: 2");
+        admin();
+        var firstOrder = procurements.findByProject(first.getId()).getFirst();
+        var secondOrder = procurements.findByProject(second.getId()).getFirst();
+        var firstLine = procurements.lines(firstOrder.getId()).getFirst();
+        var secondLine = procurements.lines(secondOrder.getId()).getFirst();
+        assertThat(firstOrder.getContractLineId()).isEqualTo(a);
+        assertThat(secondOrder.getContractLineId()).isEqualTo(b);
+        mvc.perform(post("/configuration/purchase-plan/confirm").session(session).with(user(adminPrincipal)).with(csrf())
+                .param("token", token).param("supplierId", supplier.getId().toString()).param("quantities", "2", "2"))
+                .andExpect(status().isOk());
+        admin();
+        assertThat(procurements.findByProject(first.getId())).hasSize(1);
+        assertThat(procurements.findByProject(second.getId())).hasSize(1);
+        SupplierInvoice invoice = new SupplierInvoice();
+        invoice.setInvoiceNumber("BATCH-ONE");
+        invoice.setInvoiceDate(LocalDate.now());
+        invoice = invoices.create(first.getId(), firstOrder.getId(), invoice, null);
+        var firstBilled = billed(first, firstOrder, firstLine, invoice);
+        var secondBilled = billed(second, secondOrder, secondLine, invoice);
+        invoices.submitForPayment(invoice.getId());
+        invoices.confirmPayment(invoice.getId(), LocalDate.now());
+        deliveries.create(invoice.getId(), null, delivery(firstBilled, "2"));
+        deliveries.create(invoice.getId(), null, delivery(secondBilled, "2"));
+        entities.flush();
+        var product = demand.calculate(Set.of(a, b)).products().getFirst();
+        assertThat(product.required()).isEqualByComparingTo("10");
+        assertThat(product.balance().received()).isEqualByComparingTo("4");
+        assertThat(product.balance().missing()).isEqualByComparingTo("6");
+        String refreshed = mvc.perform(get(base + "/configuration").with(user(adminPrincipal))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(refreshed).contains("procurement-partial-received", "Получено:");
+
+        admin();
+        entities.flush();
+        jdbc.update("update contract_lines set status='COMPLETED',completion_date=current_date where id=?", b);
+        entities.clear();
+        var activeDocuments = mvc.perform(get(base + "/procurements").with(user(adminPrincipal)))
+                .andExpect(status().isOk()).andReturn().getModelAndView().getModel();
+        assertThat((List<?>) activeDocuments.get("documents")).hasSize(1);
+        var historicalDocuments = mvc.perform(get(base + "/procurements").with(user(adminPrincipal)).param("history", "true"))
+                .andExpect(status().isOk()).andReturn().getModelAndView().getModel();
+        assertThat((List<?>) historicalDocuments.get("documents")).hasSize(2);
+        assertThat((List<?>) historicalDocuments.get("editableLines")).isEmpty();
+    }
+
+    private ProjectItem engineeringItem(Project project, CatalogItem catalog) {
+        ProjectItem item = new ProjectItem();
+        item.setProject(project);
+        item.setCatalogItem(catalog);
+        ProjectItemAllocation allocation = new ProjectItemAllocation();
+        allocation.setProjectItem(item);
+        allocation.setQuantity(new BigDecimal("2"));
+        item.getAllocations().add(allocation);
+        entities.persist(item);
+        entities.flush();
+        return item;
+    }
+
+    @Test
+    void filteredAllocationSuggestsOnlySelectedNeedAndRejectsStalePreview() {
+        var project = project("PARTIAL-ALLOC-BATCH");
+        var supplier = supplier();
+        var product = item("Filtered batch part");
+        var source = engineeringItem(project, product);
+        var assembly = new ru.yurch.engflow.model.ProjectAssembly();
+        assembly.setName("Vacuum");
+        assembly.setProject(project);
+        entities.persist(assembly);
+        var subsection = new ru.yurch.engflow.model.ProjectSubsection();
+        subsection.setProjectAssembly(assembly);
+        subsection.setDesignation("CHAMBER");
+        entities.persist(subsection);
+        var allocation = source.getAllocations().getFirst();
+        allocation.setQuantity(BigDecimal.ONE);
+        var detailed = new ProjectItemAllocation();
+        detailed.setProjectItem(source);
+        detailed.setProjectAssembly(assembly);
+        detailed.setProjectSubsection(subsection);
+        detailed.setAppliesFor("COVER");
+        detailed.setQuantity(BigDecimal.ONE);
+        source.getAllocations().add(detailed);
+        entities.persist(detailed);
+        Long contract = contracts.create(project.getId(), header("FILTERED-CONTRACT"), terms(4));
+        var member = contracts.details(contract).getFirst();
+        member.activate();
+        entities.flush();
+        var input = new Procurement();
+        input.setSupplier(supplier);
+        input.setContractLineId(member.getId());
+        var order = procurements.create(project.getId(), input);
+        var requested = new ProcurementLine();
+        requested.setProjectItem(source);
+        requested.setRequestedQuantity(new BigDecimal("3"));
+        var row = procurements.addLine(project.getId(), order.getId(), requested, true);
+        entities.flush();
+
+        var configuration = context.getBean(ru.yurch.engflow.service.CalculatedConfigurationService.class);
+        var filter = new ru.yurch.engflow.service.CalculatedConfigurationService.Filter(null, null, null, null, null,
+                null, null, List.of(project.getId() + ":" + assembly.getId() + ":" + subsection.getId()), null, null);
+        var part = configuration.view(List.of(member), ContractStatus.ACTIVE, filter).rows().getFirst().parts().getFirst();
+        assertThat(part.visible()).isEqualByComparingTo("4");
+        assertThat(part.source().required()).isEqualByComparingTo("8");
+        assertThat(part.source().balance().planned()).isEqualByComparingTo("3");
+        assertThat(part.suggested()).isEqualByComparingTo("4");
+
+        var batch = context.getBean(ru.yurch.engflow.service.BatchProcurementService.class);
+        var selection = new ru.yurch.engflow.service.BatchProcurementService.Selection(project.getId(), null, Set.of(member.getId()),
+                List.of(part.selection()));
+        var preview = batch.plan(selection);
+        assertThat(preview.getFirst().remaining()).isEqualByComparingTo("5");
+        assertThat(preview.getFirst().suggested()).isEqualByComparingTo("4");
+        procurements.updateLineQuantity(project.getId(), order.getId(), row.getId(), new BigDecimal("5"));
+        entities.flush();
+        assertThatThrownBy(() -> batch.create(selection, preview, List.of(new BigDecimal("4")), supplier.getId(), true))
+                .hasMessageContaining("изменились");
+        assertThat(procurements.findByProject(project.getId())).hasSize(1);
+    }
+
+    @Test
+    void sharedInvoiceCostsFollowSelectedContractLinesOnce() {
+        var f = fixture();
+        var first = f.firstOrder.getContractLineId();
+        var second = f.secondOrder.getContractLineId();
+        f.firstBilled.setUnitPrice(BigDecimal.TEN);
+        entities.flush();
+        var subtotal = invoices.contractCosts(List.of(first, first));
+        assertThat(subtotal.totals().get(f.invoice.getCurrencyCode())).isEqualByComparingTo("20");
+        assertThat(subtotal.missingPriceLines()).isZero();
+        assertThat(invoices.contractCosts(List.of(first, second)).missingPriceLines()).isOne();
+        assertThat(invoices.contractCosts(List.of(second)).totals()).isEmpty();
     }
 
     private Fixture fixture() {
@@ -878,6 +1411,7 @@ class SecurityIntegrationTest {
 
     private Procurement order(Project project, Organization supplier) {
         Procurement order = new Procurement();
+        order.assignContract(ru.yurch.engflow.TestContract.active(contractManager, project));
         order.setSupplier(supplier);
         return procurements.create(project.getId(), order);
     }
@@ -895,7 +1429,7 @@ class SecurityIntegrationTest {
         ProcurementLine line = new ProcurementLine();
         line.setProjectItem(item);
         line.setRequestedQuantity(new BigDecimal("2"));
-        return procurements.addLine(project.getId(), order.getId(), line);
+        return procurements.addLine(project.getId(), order.getId(), line, true);
     }
 
     private SupplierInvoiceLine billed(Project project, Procurement order, ProcurementLine line, SupplierInvoice invoice) {

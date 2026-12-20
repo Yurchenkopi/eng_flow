@@ -61,3 +61,9 @@ databaseChangeLog:
       file: db/changelog/changes/030-invoice-payment.yaml
   - include:
       file: db/changelog/changes/031-invoice-receipts.yaml
+  - include:
+      file: db/changelog/changes/032-contracts.yaml
+  - include:
+      file: db/changelog/changes/033-contract-operation-links.yaml
+  - include:
+      file: db/changelog/changes/034-contract-cutover.yaml

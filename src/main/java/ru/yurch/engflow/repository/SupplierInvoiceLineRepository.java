@@ -12,8 +12,13 @@ import ru.yurch.engflow.model.SupplierInvoiceLine;
 
 public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInvoiceLine, Long> {
 
+    @EntityGraph(attributePaths = "supplierInvoice")
+    @Query("select l from SupplierInvoiceLine l where l.procurementLine.procurement.contractLine.id in :ids")
+    List<SupplierInvoiceLine> findForContractLines(@Param("ids") Collection<Long> ids);
+
     @EntityGraph(
             attributePaths = {
+                    "procurementLine.procurement.contractLine.contract",
                     "supplierInvoice",
                     "procurementLine",
                     "procurementLine.procurement",
@@ -25,6 +30,7 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
 
     @EntityGraph(
             attributePaths = {
+                    "procurementLine.procurement.contractLine.contract",
                     "supplierInvoice",
                     "procurementLine",
                     "procurementLine.projectItem",
@@ -36,6 +42,7 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
 
     @EntityGraph(
             attributePaths = {
+                    "procurementLine.procurement.contractLine.contract",
                     "supplierInvoice",
                     "supplierInvoice.supplier",
                     "procurementLine",
@@ -51,6 +58,7 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
 
     @EntityGraph(
             attributePaths = {
+                    "procurementLine.procurement.contractLine.contract",
                     "supplierInvoice",
                     "supplierInvoice.supplier",
                     "procurementLine",
@@ -118,6 +126,7 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
 
     @EntityGraph(
             attributePaths = {
+                    "procurementLine.procurement.contractLine.contract",
                     "supplierInvoice",
                     "supplierInvoice.supplier",
                     "procurementLine",

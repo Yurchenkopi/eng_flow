@@ -59,17 +59,38 @@ public class InvoiceRegistryController {
         return "redirect:/accounting";
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.yurch.engflow.service.ContractService contracts;
+
     @GetMapping
     public String list(
             @RequestParam(defaultValue = "") String query,
             @RequestParam(required = false) Long supplierId,
             @RequestParam(required = false) Long projectId,
+            @RequestParam(required = false) Long contractId,
+            @RequestParam(required = false) String contractLineIds,
             @RequestParam(defaultValue = "date") String sort,
             @RequestParam(defaultValue = "desc") String direction,
             Model model) {
         sort = java.util.Set.of("date", "number", "supplier").contains(sort) ? sort : "date";
         direction = "asc".equals(direction) ? "asc" : "desc";
         var result = invoices.search(query, supplierId, projectId, sort, direction);
+        model.addAttribute("contractId", contractId);
+        model.addAttribute("contracts", contracts.all().stream().map(l -> l.getContract()).distinct().toList());
+        if (projectId != null || contractId != null || contractLineIds != null) {
+            java.util.Set<Long> selected = null;
+            if (contractLineIds != null) {
+                var eligible = contracts.all().stream()
+                        .filter(l -> projectId == null || projectId.equals(l.getProject().getId()))
+                        .filter(l -> contractId == null || contractId.equals(l.getContract().getId())).toList();
+                selected = ContractContext.select(eligible, contractLineIds).stream().map(l -> l.getId())
+                        .collect(java.util.stream.Collectors.toSet());
+                model.addAttribute("contractLineIds", contractLineIds);
+            }
+            var scope = invoices.scopedSummaries(result, projectId, contractId, selected);
+            result = result.stream().filter(i -> scope.containsKey(i.getId())).toList();
+            model.addAttribute("scoped", scope);
+        }
         model.addAttribute("receivable", invoices.receivable(result, null));
         model.addAttribute("invoices", result);
         model.addAttribute("invoiceSummaries", invoices.invoiceSummaries(result));

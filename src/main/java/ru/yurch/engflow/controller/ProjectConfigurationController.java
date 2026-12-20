@@ -3,6 +3,7 @@ package ru.yurch.engflow.controller;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -42,7 +43,57 @@ public class ProjectConfigurationController {
         this.costs = costs;
     }
 
-    @GetMapping
+    @org.springframework.beans.factory.annotation.Autowired
+    private CalculatedConfigurationView calculatedView;
+
+    @GetMapping(params = {"contractLineId", "!contractLineIds"})
+    public String calculated(
+            @PathVariable Long projectId,
+            @RequestParam(required = false) Long contractLineId,
+            @ModelAttribute("filters") ru.yurch.engflow.service.CalculatedConfigurationService.Filter filter,
+            Model model) {
+        if (contractLineId == null) {
+            return "redirect:/projects/" + projectId + "/configuration";
+        }
+        return calculatedSelected(projectId, filter, model);
+    }
+
+    @GetMapping(params = "contractLineIds")
+    public String calculatedSelected(
+            @PathVariable Long projectId,
+            @ModelAttribute("filters") ru.yurch.engflow.service.CalculatedConfigurationService.Filter filter,
+            Model model) {
+        @SuppressWarnings("unchecked")
+        var selected = (java.util.List<ru.yurch.engflow.model.ContractLine>) model.getAttribute("selectedLines");
+        model.addAttribute("project", projectService.findById(projectId));
+        model.addAttribute("contractMode", false);
+        calculatedView.populate(model, selected == null ? java.util.List.of() : selected, ru.yurch.engflow.model.ContractStatus.ACTIVE,
+                filter, "/projects/" + projectId + "/configuration");
+        if (selected != null && selected.size() == 1) {
+            var line = selected.getFirst();
+            model.addAttribute("singleLine", line);
+            model.addAttribute("draftActs", transferActs.findDraftsByProject(projectId).stream()
+                    .filter(a -> line.getId().equals(a.getContractLineId())).toList());
+        }
+        return "project-items/operational";
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private ru.yurch.engflow.service.CalculatedConfigurationService configurationService;
+
+    @GetMapping(params = {"!contractLineId", "!contractLineIds"})
+    public String engineering(
+            @PathVariable Long projectId,
+            @ModelAttribute("filters") ru.yurch.engflow.service.CalculatedConfigurationService.Filter filters,
+            @RequestParam(required = false) Long assemblyId,
+            @RequestParam(required = false) Long createSupplierId,
+            @RequestParam(defaultValue = "name") String sort,
+            @RequestParam(defaultValue = "asc") String direction,
+            Model model) {
+        model.addAttribute("engineeringFilters", filters);
+        return configuration(projectId, filters.search(), assemblyId, filters.supplierId(), createSupplierId, sort, direction, model);
+    }
+
     public String configuration(
             @PathVariable Long projectId,
             @RequestParam(required = false) String search,
@@ -55,6 +106,12 @@ public class ProjectConfigurationController {
         model.addAttribute("project", projectService.findById(projectId));
         model.addAttribute("assemblies", assemblyService.findByProject(projectId));
         var items = itemService.search(projectId, search, assemblyId, supplierId, sort, direction);
+        if (model.getAttribute("engineeringFilters") instanceof ru.yurch.engflow.service.CalculatedConfigurationService.Filter filters) {
+            var view = configurationService.engineering(itemService.findByProject(projectId), items, filters,
+                    ((ru.yurch.engflow.model.Project) model.getAttribute("project")).getDesignation());
+            model.addAttribute("engineering", view);
+            items = view.items();
+        }
         model.addAttribute("items", items);
         model.addAttribute("suppliers", organizations.findSuppliers());
         var transferred = transferActs.transferredByProject(projectId);
@@ -97,7 +154,7 @@ public class ProjectConfigurationController {
             Model model) {
         model.addAttribute("selectedCostItemIds", itemIds == null ? java.util.List.of() : itemIds);
         try {
-            model.addAttribute("costCalculation", costs.calculate(projectId, itemIds));
+            model.addAttribute("costCalculation", costs.forLines(projectId, java.util.List.of(), itemIds));
         } catch (RuntimeException exception) {
             if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
                 throw denied;

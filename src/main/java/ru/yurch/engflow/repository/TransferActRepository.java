@@ -8,8 +8,12 @@ import ru.yurch.engflow.model.TransferAct;
 
 public interface TransferActRepository extends JpaRepository<TransferAct, Long> {
 
+    @EntityGraph(attributePaths = {"contractLine.contract", "project"})
+    List<TransferAct> findByContractLine_IdInOrderByActDateDescIdDesc(java.util.Set<Long> ids);
+
     @EntityGraph(
             attributePaths = {
+                    "contractLine.contract",
                     "project",
                     "manufacturerOrganization",
                     "items",
@@ -25,6 +29,7 @@ public interface TransferActRepository extends JpaRepository<TransferAct, Long> 
 
     @EntityGraph(
             attributePaths = {
+                    "contractLine.contract",
                     "project",
                     "manufacturerOrganization",
                     "items",
@@ -41,6 +46,7 @@ public interface TransferActRepository extends JpaRepository<TransferAct, Long> 
     @Override
     @EntityGraph(
             attributePaths = {
+                    "contractLine.contract",
                     "project",
                     "manufacturerOrganization",
                     "items",

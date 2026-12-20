@@ -5,7 +5,7 @@
         <thead><tr><th>Проект · закупка</th><th>Обозначение</th><th>Наименование</th><th>По счёту</th><th>Ед.</th>
             <th th:text="${entry?'Получено ранее':'Получено'}"></th><th>Остаток</th><th th:if="${entry}">Сейчас</th></tr></thead>
         <tbody><tr th:each="p,s:${positions}" th:with="line=${p.line},order=${line.procurementLine.procurement},item=${line.procurementLine.projectItem.catalogItem},bill=${line.supplierInvoice}">
-            <td><strong th:text="${order.project.designation}"></strong><small class="cell-meta" th:text="${order.displayNumber}"></small>
+            <td><strong th:text="${order.project.designation+' · '+order.contractLabel}"></strong><small class="cell-meta" th:text="${order.displayNumber}"></small>
                 <small class="cell-meta" th:if="${entry and current!=null}" th:text="${'№ '+bill.invoiceNumber+' от '+#temporals.format(bill.invoiceDate,'dd.MM.yyyy')+' · '+(bill.paidDate==null?'Нет оплаты':'Оплачен '+#temporals.format(bill.paidDate,'dd.MM.yyyy'))}"></small></td>
             <td th:text="${item.designation?:'—'}"></td><td th:text="${item.name}"></td>
             <td th:text="${line.quantity.stripTrailingZeros().toPlainString()}"></td><td th:text="${item.unit}"></td>
@@ -37,7 +37,7 @@
         <table class="table data-table mb-0"><thead><tr><th>Дата · автор</th><th>Проект · закупка</th><th>Счёт · позиции</th><th>Примечание</th></tr></thead>
             <tbody><tr th:each="d:${deliveries}" th:with="order=${d.procurement},url=${'/projects/'+order.project.id+'/procurements/'+order.id}">
                 <td><strong th:text="${#temporals.format(d.receivedDate,'dd.MM.yyyy')}"></strong><div th:replace="~{supplier-deliveries/history :: audit(${d})}"></div></td>
-                <td><span th:text="${order.project.designation}"></span><a class="d-block" th:href="${url}" th:text="${order.displayNumber}"></a></td>
+                <td><span th:text="${order.project.designation+' · '+order.contractLabel}"></span><a class="d-block" th:href="${url}" th:text="${order.displayNumber}"></a></td>
                 <td><div th:each="row:${d.lines}" th:with="item=${row.procurementLine.projectItem.catalogItem},bill=${row.supplierInvoiceLine.supplierInvoice}">
                     <a th:href="@{/invoices/{i}(i=${bill.id})}" th:text="${'№ '+bill.invoiceNumber}"></a>
                     <span th:text="${(item.designation?:'')+' '+item.name+' — '+row.quantity.stripTrailingZeros().toPlainString()+' '+item.unit}"></span>

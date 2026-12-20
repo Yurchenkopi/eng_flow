@@ -40,6 +40,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional
 class OrganizationAndTransferActServiceTest {
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager contractManager;
+
     @Autowired
     TransferActItemRepository actItems;
 
@@ -295,6 +298,7 @@ class OrganizationAndTransferActServiceTest {
         other.setDesignation("LASER-OTHER");
         other.setName("Другой проект");
         other = projects.save(other);
+        ru.yurch.engflow.TestContract.active(contractManager, other);
         Long foreignProjectId = other.getId();
         Long laserItemId = laserItem.getId();
         assertThatThrownBy(() -> acts.prepare(foreignProjectId, List.of(), List.of(laserItemId)))
@@ -418,6 +422,7 @@ class OrganizationAndTransferActServiceTest {
         project.setDesignation(designation);
         project.setName("Проект");
         project = projects.save(project);
+        ru.yurch.engflow.TestContract.active(contractManager, project);
         CatalogItem catalog = new CatalogItem();
         catalog.setName(itemName);
         catalog.setMeasurementUnit(units.findByName("шт.").orElseThrow());

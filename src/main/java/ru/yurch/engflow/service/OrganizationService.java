@@ -70,7 +70,12 @@ public class OrganizationService {
 
     @Transactional
     public Organization update(Long id, Organization values) {
+        jdbc.queryForList("select id from organizations where id=? for update", id);
         Organization organization = findById(id);
+        if (!values.getRoles().contains(OrganizationRole.CUSTOMER)
+                && jdbc.queryForObject("select count(*) from contracts where customer_id=?", Long.class, id) > 0) {
+            throw new IllegalArgumentException("Организация используется как заказчик договора");
+        }
         if (!values.getRoles().contains(OrganizationRole.MANUFACTURER)
                 && jdbc.queryForObject("select count(*) from catalog_items where manufacturer_id=?", Long.class, id) > 0) {
             throw new IllegalArgumentException("Организация используется как производитель изделия");

@@ -18,7 +18,7 @@ public class AccountingService {
     private static final String SQL = """
             select i.id,i.invoice_number,i.invoice_date,i.currency_code,i.payment_submitted_date,i.payment_submitted_by_name,
                    i.paid_date,i.payment_confirmed_by_name,i.file_storage_name,o.name,o.short_name,
-                   a.*,p.designation
+                   a.*,case when c.id is null then p.designation else concat(p.designation,' · № ',c.number) end designation
             from supplier_invoices i join organizations o on o.id=i.supplier_id
             left join (
               select l.supplier_invoice_id,l.procurement_line_id,l.quantity,l.unit_price,l.planned_delivery_date,l.delivery_term_type,
@@ -31,6 +31,7 @@ public class AccountingService {
             ) a on a.supplier_invoice_id=i.id
             left join procurement_lines pl on pl.id=a.procurement_line_id
             left join procurements pr on pr.id=pl.procurement_id left join projects p on p.id=pr.project_id
+            left join contract_lines cl on cl.id=pr.contract_line_id left join contracts c on c.id=cl.contract_id
             where i.payment_submitted_date is not null
             """;
     private final JdbcTemplate jdbc;

@@ -229,7 +229,7 @@ public class SupplierDeliveryService {
             reductions.merge(row.getProcurementLine().getProjectItem().getId(), row.getQuantity().subtract(next), BigDecimal::add);
         }
         reductions.values().removeIf(value -> value.signum() <= 0);
-        production.check(reductions);
+        production.check(target.getProcurement().getContractLineId(), reductions);
     }
 
     private void checkRequested(Map<Long, List<SupplierDeliveryLine>> groups, Long excluded) {

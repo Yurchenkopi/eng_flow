@@ -14,7 +14,6 @@ import ru.yurch.engflow.model.ProjectItemAllocation;
 import ru.yurch.engflow.service.OrganizationService;
 import ru.yurch.engflow.service.ProcurementProgress;
 import ru.yurch.engflow.service.ProcurementService;
-import ru.yurch.engflow.service.ProjectItemService;
 import ru.yurch.engflow.service.ProjectService;
 import ru.yurch.engflow.service.SupplierDeliveryService;
 import ru.yurch.engflow.service.SupplierInvoiceService;
@@ -51,7 +50,7 @@ class ProcurementControllerTest {
         supplier.setName("Поставщик");
         when(organizations.findById(22L)).thenReturn(supplier);
         ProcurementController controller = new ProcurementController(mock(ru.yurch.engflow.security.AccessService.class), service,
-                mock(ProjectService.class), mock(ProjectItemService.class),
+                mock(ProjectService.class),
                 organizations, mock(SupplierDeliveryService.class), mock(SupplierInvoiceService.class));
         String view = controller.createFromConfiguration(1L, 22L, List.of(7L), null, false, new ExtendedModelMap(),
                 new RedirectAttributesModelMap());
@@ -95,7 +94,6 @@ class ProcurementControllerTest {
 
     private ProcurementController controller(ProcurementService service) {
         return new ProcurementController(mock(ru.yurch.engflow.security.AccessService.class), service, mock(ProjectService.class),
-                mock(ProjectItemService.class),
                 mock(OrganizationService.class), mock(SupplierDeliveryService.class), mock(SupplierInvoiceService.class));
     }
 }

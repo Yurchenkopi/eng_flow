@@ -177,7 +177,7 @@ class CatalogItemAnalogReplacementServiceTest {
         ProcurementLine line = new ProcurementLine();
         line.setProjectItem(item);
         line.setRequestedQuantity(quantity);
-        procurements.addLine(project.getId(), procurement.getId(), line);
+        procurements.addLine(project.getId(), procurement.getId(), line, true);
         procurements.markRfqSent(project.getId(), procurement.getId());
     }
 }

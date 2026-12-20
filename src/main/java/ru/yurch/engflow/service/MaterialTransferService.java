@@ -34,7 +34,10 @@ public class MaterialTransferService {
     private final MaterialTransferExportService exports;
     private final FileStorageService storage;
 
+    private final ContractDemandService demand;
+
     public MaterialTransferService(
+            ContractDemandService demand,
             MaterialTransferRepository transfers,
             MaterialTransferInvoiceAllocationRepository allocations,
             ProjectService projects,
@@ -43,6 +46,7 @@ public class MaterialTransferService {
             OrganizationService organizations,
             MaterialTransferExportService exports,
             FileStorageService storage) {
+        this.demand = demand;
         this.transfers = transfers;
         this.allocations = allocations;
         this.projects = projects;
@@ -51,6 +55,10 @@ public class MaterialTransferService {
         this.organizations = organizations;
         this.exports = exports;
         this.storage = storage;
+    }
+
+    public List<MaterialTransfer> findByContractLines(java.util.Set<Long> ids) {
+        return ids.isEmpty() ? List.of() : transfers.findByContractLine_IdInOrderByTransferDateDescIdDesc(ids);
     }
 
     public List<MaterialTransfer> findByProject(Long projectId) {
@@ -69,7 +77,8 @@ public class MaterialTransferService {
         for (MaterialTransferItem item : transfer.getItems()) {
             java.util.Set<Long> existing = item.getInvoiceAllocations().stream()
                     .map(value -> value.getSupplierInvoiceLine().getId()).collect(Collectors.toSet());
-            for (SupplierInvoiceLine line : candidates(transfer.getProject().getId(), item.getProjectItem().getId())) {
+            for (SupplierInvoiceLine line : candidates(transfer.getProject().getId(), item.getProjectItem().getId()).stream()
+                    .filter(l -> matches(transfer, l)).toList()) {
                 if (!existing.contains(line.getId())) {
                     MaterialTransferInvoiceAllocation allocation = new MaterialTransferInvoiceAllocation();
                     allocation.setSupplierInvoiceLine(line);
@@ -82,23 +91,29 @@ public class MaterialTransferService {
     }
 
     public MaterialTransfer prepare(Long projectId, Collection<Long> itemIds) {
+        return prepare(projectId, itemIds, null);
+    }
+
+    public MaterialTransfer prepare(Long projectId, Collection<Long> itemIds, Long context) {
         if (itemIds == null || itemIds.isEmpty()) {
             throw new IllegalArgumentException("Выберите позиции для накладной");
         }
         Project project = projects.findById(projectId);
         MaterialTransfer transfer = new MaterialTransfer();
         transfer.setProject(project);
+        transfer.assignContract(demand.require(projectId, context));
         transfer.setTransferDate(LocalDate.now());
         transfer.setRecipientOrganization(new ru.yurch.engflow.model.Organization());
         List<Long> uniqueIds = new ArrayList<>(new LinkedHashSet<>(itemIds));
         Map<Long, List<SupplierInvoiceLine>> candidates = invoiceLines.findForProjectItems(projectId, uniqueIds).stream()
+                .filter(l -> matches(transfer, l))
                 .collect(Collectors.groupingBy(line -> line.getProcurementLine().getProjectItem().getId(),
                         java.util.LinkedHashMap::new, Collectors.toList()));
         for (Long itemId : uniqueIds) {
             ProjectItem projectItem = findProjectItem(projectId, itemId);
             MaterialTransferItem item = new MaterialTransferItem();
             item.setProjectItem(projectItem);
-            item.setQuantity(projectItem.getRequiredQuantity());
+            item.setQuantity(ContractDemandService.required(projectItem.getRequiredQuantity(), transfer.getContractLine()));
             proposeFifo(item, candidates.getOrDefault(itemId, List.of()), null);
             transfer.getItems().add(item);
         }
@@ -109,6 +124,7 @@ public class MaterialTransferService {
     public MaterialTransfer create(MaterialTransfer input) {
         Project project = requireProject(input);
         input.setId(null);
+        input.assignContract(demand.require(project.getId(), input.getContractLineId()));
         input.setProject(project);
         input.setRecipientOrganization(organizations.selectable(requireRecipient(input).getId(), null));
         validateAndAttach(input, null);
@@ -125,6 +141,7 @@ public class MaterialTransferService {
             throw new IllegalArgumentException("Проект накладной нельзя изменить");
         }
         input.setId(id);
+        input.assignContract(current.getContractLine());
         input.setProject(project);
         input.setRecipientOrganization(organizations.selectable(requireRecipient(input).getId(), current.getRecipientOrganization()));
         validateAndAttach(input, id);
@@ -186,9 +203,10 @@ public class MaterialTransferService {
         MaterialTransferItem item = new MaterialTransferItem();
         item.setMaterialTransfer(transfer);
         item.setProjectItem(projectItem);
-        item.setQuantity(projectItem.getRequiredQuantity());
+        item.setQuantity(ContractDemandService.required(projectItem.getRequiredQuantity(), transfer.getContractLine()));
         requirePositive(item.getQuantity(), "Количество передачи должно быть положительным");
-        proposeFifo(item, candidates(transfer.getProject().getId(), projectItemId), transferId);
+        proposeFifo(item, candidates(transfer.getProject().getId(), projectItemId).stream().filter(l -> matches(transfer, l)).toList(),
+                transferId);
         transfer.getItems().add(item);
         validateAndAttach(transfer, transferId);
         transfers.saveAndFlush(transfer);
@@ -232,6 +250,10 @@ public class MaterialTransferService {
         return line.getQuantity().subtract(allocated(lineId, transferId)).max(BigDecimal.ZERO);
     }
 
+    private boolean matches(MaterialTransfer transfer, SupplierInvoiceLine line) {
+        return transfer.getContractLineId().equals(line.getProcurementLine().getProcurement().getContractLineId());
+    }
+
     private void proposeFifo(MaterialTransferItem item, List<SupplierInvoiceLine> lines, Long transferId) {
         BigDecimal remaining = item.getQuantity();
         for (SupplierInvoiceLine line : lines) {
@@ -255,6 +277,7 @@ public class MaterialTransferService {
         if (transfer.getTransferDate() == null || transfer.getItems() == null || transfer.getItems().isEmpty()) {
             throw new IllegalArgumentException("Укажите дату и хотя бы одну позицию");
         }
+        var usedLines = new java.util.HashSet<Long>();
         for (MaterialTransferItem item : transfer.getItems()) {
             if (item.getProjectItem() == null || item.getProjectItem().getId() == null) {
                 throw new IllegalArgumentException("Не выбрана позиция комплектации");
@@ -265,7 +288,7 @@ public class MaterialTransferService {
             item.setProjectItem(persisted);
             item.setMaterialTransfer(transfer);
             BigDecimal total = BigDecimal.ZERO;
-            java.util.Set<Long> usedLines = new java.util.HashSet<>();
+
             for (MaterialTransferInvoiceAllocation allocation : item.getInvoiceAllocations()) {
                 if (allocation.getQuantity() == null || allocation.getQuantity().signum() == 0) {
                     continue;
@@ -281,7 +304,7 @@ public class MaterialTransferService {
                     throw new IllegalArgumentException("Строка счета указана повторно");
                 }
                 if (!line.getProcurementLine().getProjectItem().getId().equals(persisted.getId())
-                        || !line.getProcurementLine().getProcurement().getProject().getId()
+                        || !matches(transfer, line) || !line.getProcurementLine().getProcurement().getProject().getId()
                                 .equals(transfer.getProject().getId())) {
                     throw new IllegalArgumentException("Строка счета не относится к выбранной позиции проекта");
                 }

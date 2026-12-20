@@ -10,6 +10,7 @@ public interface SupplierDeliveryRepository extends JpaRepository<SupplierDelive
 
     @EntityGraph(
             attributePaths = {
+                    "procurement.contractLine.contract",
                     "procurement",
                     "procurement.project",
                     "procurement.supplier",
@@ -23,6 +24,7 @@ public interface SupplierDeliveryRepository extends JpaRepository<SupplierDelive
 
     @EntityGraph(
             attributePaths = {
+                    "procurement.contractLine.contract",
                     "procurement",
                     "procurement.project",
                     "procurement.supplier",
@@ -36,6 +38,7 @@ public interface SupplierDeliveryRepository extends JpaRepository<SupplierDelive
 
     @EntityGraph(
             attributePaths = {
+                    "procurement.contractLine.contract",
                     "procurement",
                     "procurement.project",
                     "procurement.supplier",

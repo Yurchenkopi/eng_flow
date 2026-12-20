@@ -8,7 +8,7 @@
     <header class="page-header"><div><h1 class="page-title" th:text="${editing?'Редактирование акта № '+transferAct.displayNumber:'Новый акт приема-передачи'}"></h1><p class="page-subtitle" th:text="${transferAct.project.designation+' — '+transferAct.project.name}"></p></div></header>
     <th:block th:with="postUrl=${editing}?@{/transfer-acts/{id}(id=${transferAct.id})}:@{/transfer-acts}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card form-card-wide" method="post" th:object="${transferAct}" th:action="${editing}?@{/transfer-acts/{id}(id=${transferAct.id})}:@{/transfer-acts}">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
-        <input type="hidden" th:field="*{project.id}">
+        <input type="hidden" th:field="*{project.id}"><input type="hidden" th:field="*{contractLineId}"><p class="cell-meta" th:if="*{contractLine!=null}" th:text="*{contractLabel}"></p>
         <input type="hidden" th:field="*{id}">
         <div class="flash-message flash-error" th:if="${#fields.hasGlobalErrors()}" th:each="error:${#fields.globalErrors()}" th:text="${error}"></div>
         <div class="form-section"><div class="form-grid">

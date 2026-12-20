@@ -1,0 +1,64 @@
+databaseChangeLog:
+  - changeSet:
+      id: 034-contract-cutover
+      author: engflow
+      preConditions:
+        - onFail: HALT
+        - onFailMessage: "Сначала проверьте соответствия документов по docs/contract-mapping.sql"
+        - sqlCheck:
+            expectedResult: "0"
+            sql: |
+              SELECT count(*) FROM (
+                SELECT contract_line_id FROM transfer_acts
+                UNION ALL SELECT contract_line_id FROM material_transfers
+                UNION ALL SELECT contract_line_id FROM laser_cutting_orders
+                UNION ALL SELECT p.contract_line_id FROM procurements p
+                  JOIN procurement_lines l ON l.procurement_id=p.id
+                  JOIN supplier_invoice_lines b ON b.procurement_line_id=l.id
+                  JOIN supplier_invoices i ON i.id=b.supplier_invoice_id
+                  WHERE i.payment_submitted_date IS NOT NULL OR i.paid_date IS NOT NULL
+                  OR EXISTS (SELECT 1 FROM supplier_delivery_lines r WHERE r.supplier_invoice_line_id=b.id)
+              ) d LEFT JOIN contract_lines c ON c.id=d.contract_line_id WHERE c.id IS NULL OR c.status<>'ACTIVE'
+        - sqlCheck:
+            expectedResult: "0"
+            sql: |
+              SELECT count(*) FROM supplier_invoices i WHERE (i.payment_submitted_date IS NOT NULL OR i.paid_date IS NOT NULL)
+              AND NOT EXISTS (SELECT 1 FROM supplier_invoice_lines l WHERE l.supplier_invoice_id=i.id)
+        - sqlCheck:
+            expectedResult: "0"
+            sql: |
+              SELECT count(*) FROM transfer_act_items t JOIN transfer_acts a ON a.id=t.transfer_act_id
+              JOIN laser_cutting_items l ON l.id=t.laser_cutting_item_id JOIN laser_cutting_orders o ON o.id=l.laser_cutting_order_id
+              WHERE o.contract_line_id<>a.contract_line_id
+        - sqlCheck:
+            expectedResult: "0"
+            sql: |
+              SELECT count(*) FROM material_transfer_invoice_allocations a
+              JOIN material_transfer_items t ON t.id=a.material_transfer_item_id
+              JOIN material_transfers h ON h.id=t.material_transfer_id
+              JOIN supplier_invoice_lines s ON s.id=a.supplier_invoice_line_id
+              JOIN procurement_lines p ON p.id=s.procurement_line_id JOIN procurements o ON o.id=p.procurement_id
+              WHERE o.contract_line_id IS NULL OR o.contract_line_id<>h.contract_line_id OR p.project_item_id<>t.project_item_id
+        - sqlCheck:
+            expectedResult: "0"
+            sql: |
+              SELECT count(*) FROM (
+                SELECT a.contract_line_id,pa.project_item_id,sum(t.quantity) sent
+                FROM transfer_acts a JOIN transfer_act_items t ON t.transfer_act_id=a.id
+                JOIN project_item_allocations pa ON pa.id=t.project_item_allocation_id
+                WHERE a.transferred GROUP BY a.contract_line_id,pa.project_item_id
+              ) s LEFT JOIN (
+                SELECT p.contract_line_id,l.project_item_id,sum(r.quantity) received
+                FROM procurements p JOIN procurement_lines l ON l.procurement_id=p.id
+                JOIN supplier_delivery_lines r ON r.procurement_line_id=l.id
+                GROUP BY p.contract_line_id,l.project_item_id
+              ) d ON d.contract_line_id=s.contract_line_id AND d.project_item_id=s.project_item_id
+              WHERE s.sent>coalesce(d.received,0) AND EXISTS (
+                SELECT 1 FROM procurement_lines l JOIN procurements p ON p.id=l.procurement_id
+                WHERE l.project_item_id=s.project_item_id AND p.contract_line_id IS NOT NULL)
+      changes:
+        - sql: |
+            ALTER TABLE transfer_acts ALTER COLUMN contract_line_id SET NOT NULL;
+            ALTER TABLE material_transfers ALTER COLUMN contract_line_id SET NOT NULL;
+            ALTER TABLE laser_cutting_orders ALTER COLUMN contract_line_id SET NOT NULL;
+            ALTER TABLE projects DROP COLUMN quantity;

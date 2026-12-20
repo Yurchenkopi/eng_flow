@@ -13,6 +13,7 @@ public interface ProcurementLineRepository extends JpaRepository<ProcurementLine
 
     @EntityGraph(
             attributePaths = {
+                    "procurement.contractLine.contract",
                     "projectItem",
                     "projectItem.catalogItem",
                     "projectItem.catalogItem.measurementUnit",
@@ -55,4 +56,10 @@ public interface ProcurementLineRepository extends JpaRepository<ProcurementLine
     @Query("select coalesce(sum(line.requestedQuantity),0) from ProcurementLine line where "
             + "line.procurement.id=:procurementId")
     BigDecimal requestedByProcurement(@Param("procurementId") Long procurementId);
+
+    @org.springframework.data.jpa.repository.Query("""
+            select coalesce(sum(l.requestedQuantity),0) from ProcurementLine l where l.projectItem.id=:item
+            and l.procurement.deletedAt is null and coalesce(l.procurement.contractLine.id,0L)=:context
+            """)
+    BigDecimal plannedInContext(Long item, Long context);
 }

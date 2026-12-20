@@ -16,7 +16,7 @@
         <tbody>
         <tr class="data-row-clickable" th:each="act:${acts}" th:attr="data-href=@{/transfer-acts/{id}(id=${act.id})}">
             <td th:if="${permissions.project(project.id)}" class="selection-cell"><input class="form-check-input act-delete-check" type="checkbox" name="actIds" th:value="${act.id}" form="act-delete-selection" aria-label="Выбрать акт"></td>
-            <td class="fw-semibold" th:text="${act.displayNumber}"></td><td th:text="${#temporals.format(act.actDate,'dd.MM.yyyy')}"></td>
+            <td class="fw-semibold" th:text="${act.displayNumber+' · '+act.contractLabel}"></td><td th:text="${#temporals.format(act.actDate,'dd.MM.yyyy')}"></td>
             <td><span class="status-badge" th:classappend="${act.transferred}?' status-transferred':' status-draft'" th:text="${act.transferred}?'Передано':'Черновик'"></span></td>
             <td th:text="${act.deliveredBy}"></td><td th:text="${act.receivedBy}"></td><td th:text="${#lists.size(act.items)}"></td>
         </tr>

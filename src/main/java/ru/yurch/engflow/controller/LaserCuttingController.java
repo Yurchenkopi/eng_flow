@@ -43,7 +43,9 @@ public class LaserCuttingController {
     @GetMapping
     public String list(@PathVariable Long projectId, Model model) {
         model.addAttribute("project", projects.findById(projectId));
-        model.addAttribute("orders", service.findByProject(projectId));
+        model.addAttribute("orders", service.findByProject(projectId).stream().filter(
+                doc -> ContractContext.includes(model, doc.getContractLineId()))
+                .toList());
         return "laser-cutting/list";
     }
 
@@ -91,7 +93,8 @@ public class LaserCuttingController {
         model.addAttribute("order", order);
         model.addAttribute("remaining", order.getItems().stream().collect(java.util.stream.Collectors.toMap(
                 LaserCuttingItem::getId, service::remaining)));
-        model.addAttribute("draftActs", transferActs.findDraftsByProject(projectId));
+        model.addAttribute("draftActs", transferActs.findDraftsByProject(projectId).stream()
+                .filter(a -> a.getContractLineId().equals(order.getContractLineId())).toList());
         return "laser-cutting/details";
     }
 

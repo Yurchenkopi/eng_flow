@@ -123,6 +123,14 @@ public class AccessService {
         return canCreateAt(path);
     }
 
+    public boolean contract(Long id) {
+        return admin() || lead() && jdbc.queryForObject("""
+                select count(*) from contracts c where c.id=? and not exists (
+                    select 1 from contract_lines l where l.contract_id=c.id and not exists (
+                        select 1 from project_responsible_engineers r where r.project_id=l.project_id and r.app_user_id=?))
+                """, Long.class, id, userId()) > 0;
+    }
+
     public boolean invoice(Long id) {
         if (admin()) {
             return true;
@@ -201,6 +209,13 @@ public class AccessService {
         if (projectPath.matches()) {
             long projectId = Long.parseLong(projectPath.group(1));
             String rest = projectPath.group(2);
+            if (rest.startsWith("/contracts/")) {
+                var header = java.util.regex.Pattern.compile("/contracts/([0-9]+)/header").matcher(rest);
+                if (header.matches()) {
+                    return project(projectId) && contract(Long.valueOf(header.group(1)));
+                }
+                return !rest.endsWith("/delete") && project(projectId);
+            }
             if (rest.equals("/configuration/cost")) {
                 return true;
             }
@@ -339,6 +354,12 @@ public class AccessService {
             case "OrganizationService" -> method.equals("create") && lead();
             case "CatalogItemAnalogService", "ItemSupplierService" ->
                 method.equals("add") || method.equals("create") ? lead() && createdItems().contains(args[0]) : false;
+            case "ContractService" -> switch (method) {
+                case "saveProject" -> args[0] == null ? lead() : project((Long) args[0]);
+                case "create", "attach", "revise" -> project((Long) args[0]);
+                case "change" -> project((Long) args[0]) && contract((Long) args[1]);
+                default -> false;
+            };
             case "ProjectService" -> method.equals("create") ? lead() : method.equals("update") && project((Long) args[0]);
             case "ProjectItemService" -> Set.of("create", "update", "delete", "deleteSelected").contains(method) && project((Long) args[0])
                     && (method.equals("create") || ownedContext("item", args, method.equals("deleteSelected")));
@@ -348,9 +369,13 @@ public class AccessService {
                     && project(projectOf("assembly", ((ru.yurch.engflow.model.ProjectAssembly) args[0]).getId()));
             case "ProjectItemAnalogReplacementService" ->
                 method.equals("replace") && project((Long) args[0]) && ownedContext("item", args, false);
-            case "ProcurementService" -> Set.of("create", "createFromConfiguration", "update", "markRfqSent", "cancelRfqSent",
-                    "addLine", "updateLineQuantity", "deleteLine", "delete").contains(method) && project((Long) args[0])
-                    && (method.equals("create") || method.equals("createFromConfiguration") || ownedContext("procurement", args, false));
+            case "ProcurementService" -> Set
+                    .of("bindContract", "create", "createFromConfiguration", "update", "markRfqSent", "cancelRfqSent",
+                            "addLine", "addLines", "createWithLines", "updateLineQuantity", "deleteLine", "delete")
+                    .contains(method) && project((Long) args[0])
+                    && (method.equals("create") || method.equals("createWithLines") || method.equals("createFromConfiguration")
+                            || ownedContext("procurement", args, false));
+            case "BatchProcurementService" -> method.equals("create") && lead();
             case "SupplierDeliveryService" -> Set.of("create", "update", "delete").contains(method) && delivery(method, args);
             case "SupplierInvoiceService" -> invoiceOperation(method, args);
             case "TransferActService" -> actOperation(method, args);

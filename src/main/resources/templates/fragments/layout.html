@@ -38,16 +38,40 @@
     </div>
 </nav>
 
-<div th:fragment="projectNavigation(project, active)">
-<div class="text-muted small mb-2" th:if="${!permissions.project(project.id)}">Только просмотр</div>
-<div class="text-muted small mb-2" th:text="${'Ответственные инженеры: '+(#strings.isEmpty(project.responsibleSummary)?'Не назначены':project.responsibleSummary)}"></div>
-<nav class="nav nav-tabs project-navigation" aria-label="Разделы проекта">
-    <a class="nav-link" th:classappend="${active == 'configuration'} ? ' active'" th:attr="aria-current=${active == 'configuration' ? 'page' : null}" th:href="@{/projects/{id}/configuration(id=${project.id})}">Комплектация</a>
-    <a class="nav-link" th:classappend="${active == 'procurements'} ? ' active'" th:attr="aria-current=${active == 'procurements' ? 'page' : null}" th:href="@{/projects/{id}/procurements(id=${project.id})}">Закупки</a>
-    <a class="nav-link" th:classappend="${active == 'material-transfers'} ? ' active'" th:attr="aria-current=${active == 'material-transfers' ? 'page' : null}" th:href="@{/material-transfers/projects/{id}(id=${project.id})}">Накладные</a>
-    <a class="nav-link" th:classappend="${active == 'laser-cutting'} ? ' active'" th:attr="aria-current=${active == 'laser-cutting' ? 'page' : null}" th:href="@{/projects/{id}/laser-cutting(id=${project.id})}">Лазерная резка</a>
-    <a class="nav-link" th:classappend="${active == 'acts'} ? ' active'" th:attr="aria-current=${active == 'acts' ? 'page' : null}" th:href="@{/projects/{id}/transfer-acts(id=${project.id})}">Акты</a>
-</nav></div>
+<div th:fragment="projectNavigation(project, active)" th:with="base=${'/projects/'+project.id},suffix=${scopeSuffix?:''}">
+    <div class="text-muted small mb-2" th:if="${!permissions.project(project.id)}">Только просмотр</div>
+    <div class="text-muted small mb-2" th:text="${'Ответственные инженеры: '+(#strings.isEmpty(project.responsibleSummary)?'Не назначены':project.responsibleSummary)}"></div>
+    <nav class="nav nav-tabs project-navigation" aria-label="Разделы проекта">
+        <a class="nav-link" th:classappend="${active=='configuration'}?'active'" th:attr="aria-current=${active=='configuration'?'page':null}" th:href="@{${base+'/configuration'+suffix}}">Комплектация</a>
+        <a class="nav-link" th:classappend="${active=='procurements'}?'active'" th:attr="aria-current=${active=='procurements'?'page':null}" th:href="@{${base+'/procurements'+suffix}}">Закупки</a>
+        <a class="nav-link" th:classappend="${active=='material-transfers'}?'active'" th:attr="aria-current=${active=='material-transfers'?'page':null}" th:href="@{${'/material-transfers/projects/'+project.id+suffix}}">Накладные</a>
+        <a class="nav-link" th:classappend="${active=='laser-cutting'}?'active'" th:attr="aria-current=${active=='laser-cutting'?'page':null}" th:href="@{${base+'/laser-cutting'+suffix}}">Лазерная резка</a>
+        <a class="nav-link" th:classappend="${active=='acts'}?'active'" th:attr="aria-current=${active=='acts'?'page':null}" th:href="@{${base+'/transfer-acts'+suffix}}">Акты</a>
+    </nav>
+    <div th:if="${activeLines!=null and !activeLines.empty}">
+        <div th:replace="~{fragments/layout :: contractSelection(${active=='material-transfers'?'/material-transfers/projects/'+project.id:base+'/'+(active=='acts'?'transfer-acts':active)},true)}"></div>
+    </div>
+</div>
+
+<div th:fragment="contractSelection(path,projectMode)" class="d-flex gap-2 align-items-center my-2 flex-wrap">
+    <a th:if="${projectMode}" data-reset-context class="btn btn-sm" th:classappend="${selectedIds==null?'btn-primary':'btn-outline-secondary'}" th:href="@{${path}}">На одну установку</a>
+    <details class="context-picker" th:if="${projectMode or activeLines.size()>1}">
+        <summary class="btn btn-sm btn-outline-primary" th:text="${selectedIds==null?'Выбрать договоры':scopeLabel}"></summary>
+        <form class="content-card p-3 context-options" method="get" th:action="@{${path}}" data-context-picker>
+            <input type="hidden" name="contractLineIds" th:value="${scopeValue?:''}"><input th:if="${history==true}" type="hidden" name="history" value="true">
+            <div class="d-flex gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-context-all>Выбрать все</button><button type="button" class="btn btn-sm btn-outline-secondary" data-context-none>Снять выбор</button></div>
+            <label class="form-check d-block py-1" th:each="line:${activeLines}">
+                <input type="checkbox" class="form-check-input" data-context-line th:value="${line.id}" th:checked="${selectedIds!=null and selectedIds.contains(line.id)}">
+                <span th:text="${(projectMode?'№ '+line.contract.number+' · '+line.contract.customer.name:line.project.designation+' · '+line.project.name)+' · '+line.quantity+' уст.'}"></span>
+                <small class="cell-meta" th:text="${line.status.label}"></small>
+            </label>
+            <button type="submit" class="btn btn-primary btn-sm mt-2">Применить</button>
+        </form>
+    </details>
+    <span th:if="${!projectMode and activeLines.size()<=1}" class="small text-muted" th:text="${scopeLabel}"></span>
+    <a th:if="${!projectMode and activeLines.size()==1 and selectedIds.empty}" class="btn btn-outline-primary btn-sm"
+       th:href="@{${path+(history==true?'?history=true':'')}}">Выбрать проект</a>
+</div>
 
 <form th:fragment="projectScope(path,mine)" method="get" th:action="@{${path}}" class="d-flex gap-2 mb-3"
  th:if="${permissions.admin() or permissions.lead()}">

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Договоры')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide" th:with="base=${'/projects/'+project.id+'/contracts'}">
+    <a class="back-link" th:href="@{/projects/{id}(id=${project.id})}">← К проекту</a>
+    <header class="page-header"><div>
+        <h1 class="page-title" >Договоры</h1>
+        <p class="page-subtitle" th:text="${project.designation+' — '+project.name}"></p>
+    </div></header>
+    <nav th:replace="~{fragments/layout :: projectNavigation(${project}, 'contracts')}"></nav>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <div class="contract-actions mb-3" th:if="${permissions.project(project.id)}">
+        <details name="add" th:open="${failed=='create'}">
+            <summary class="btn btn-primary btn-sm">+ Создать договор</summary>
+            <form method="post" class="content-card contract-fields" th:action="${base}" th:with="retry=${failed=='create' and input!=null}">
+                <th:block th:replace="~{contracts/fragments :: headerFields}"></th:block>
+                <th:block th:replace="~{contracts/fragments :: terms}"></th:block>
+                <button class="btn btn-primary btn-sm">Создать</button>
+                <small class="text-muted" th:if="${customers.isEmpty()}">Добавьте организацию с ролью «Заказчик».</small>
+            </form>
+        </details>
+        <details name="add" th:unless="${candidates.isEmpty()}" th:open="${failed=='attach'}">
+            <summary class="btn btn-outline-primary btn-sm">Добавить в существующий договор</summary>
+            <form method="post" class="content-card contract-fields" th:action="${base+'/attach'}" th:with="retry=${failed=='attach' and input!=null}">
+                <label class="contract-wide">Договор<select class="form-select form-select-sm" name="contractId" required>
+                    <option value="">Выберите договор</option>
+                    <option th:each="c:${candidates}" th:value="${c.id}" th:selected="${retry and c.id==input.contractId}"
+                        th:text="${'№ '+c.number+' от '+#temporals.format(c.contractDate,'dd.MM.yyyy')+' · '+c.customer.name}"></option>
+                </select></label>
+                <th:block th:replace="~{contracts/fragments :: terms}"></th:block>
+                <button class="btn btn-primary btn-sm">Добавить проект</button>
+            </form>
+        </details>
+    </div>
+    <section class="content-card">
+        <div class="content-card-header"><h2>Договоры проекта</h2>
+            <a th:unless="${rows.isEmpty()}" class="btn btn-sm btn-outline-primary" th:href="${base+'/demand'}">Рассчитать потребность</a>
+        </div>
+        <div class="empty-state" th:if="${rows.isEmpty()}">Проект пока не включён в договоры</div>
+        <div class="table-responsive" th:unless="${rows.isEmpty()}">
+            <table class="table data-table mb-0"><thead><tr><th>Договор</th><th>Дата</th><th>Заказчик</th><th>Установок</th><th>Срок изготовления</th><th>Состояние</th></tr></thead>
+                <tbody><tr th:each="l:${rows}" th:with="c=${l.contract}">
+                    <td><a th:href="${base+'/'+c.id}" th:text="${'№ '+c.number}"></a></td><td th:text="${#temporals.format(c.contractDate,'dd.MM.yyyy')}"></td>
+                    <td th:text="${c.customer.name}"></td><td th:text="${l.quantity}"></td><td th:text="${#temporals.format(l.dueDate,'dd.MM.yyyy')}"></td>
+                    <td><span class="contract-tag" th:text="${l.status.label}"></span></td>
+                </tr></tbody>
+            </table>
+        </div>
+    </section>
+    <p class="cell-meta mt-2">Черновики используются для расчёта потребности. Закупки и производство по-прежнему учитываются по проекту.</p>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body></html>

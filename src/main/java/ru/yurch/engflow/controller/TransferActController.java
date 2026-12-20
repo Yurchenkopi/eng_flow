@@ -55,12 +55,13 @@ public class TransferActController {
     @GetMapping("/new")
     public String createForm(
             @RequestParam Long projectId,
+            @RequestParam(required = false) Long contractLineId,
             @RequestParam(required = false) List<Long> allocationIds,
             @RequestParam(required = false) List<Long> laserItemIds,
             Model model,
             RedirectAttributes redirect) {
         try {
-            TransferAct act = service.prepare(projectId, allocationIds, laserItemIds);
+            TransferAct act = service.prepare(projectId, allocationIds, laserItemIds, contractLineId);
             model.addAttribute("transferAct", act);
             formData(act, false, model);
             return "transfer-acts/form";
@@ -99,11 +100,12 @@ public class TransferActController {
                             && service.remainingForAct(value, act.getId()).signum() > 0)
                     .toList();
             var laserSources = laserCutting.findItemsByProject(act.getProject().getId()).stream()
+                    .filter(l -> l.getLaserCuttingOrder().getContractLineId().equals(act.getContractLineId()))
                     .filter(value -> service.remainingLaserForAct(value, act.getId()).signum() > 0).toList();
             java.util.Map<Long, java.math.BigDecimal> configurationTransferred = new java.util.LinkedHashMap<>();
             java.util.Map<Long, java.math.BigDecimal> configurationAvailable = new java.util.LinkedHashMap<>();
             for (var source : configurationSources) {
-                configurationTransferred.put(source.getId(), service.transferred(source.getId()));
+                configurationTransferred.put(source.getId(), service.transferred(source.getId(), act.getContractLineId()));
                 configurationAvailable.put(source.getId(), service.remainingForAct(source, act.getId()));
             }
             java.util.Map<Long, java.math.BigDecimal> laserTransferred = new java.util.LinkedHashMap<>();
@@ -301,15 +303,17 @@ public class TransferActController {
         model.addAttribute("available",
                 act.getItems().stream().filter(line -> line.getProjectItemAllocation() != null)
                         .collect(java.util.stream.Collectors.toMap(line -> line.getProjectItemAllocation().getId(),
-                                line -> service.remaining(line.getProjectItemAllocation()), (left, right) -> left)));
+                                line -> service.remaining(line.getProjectItemAllocation(), act), (left, right) -> left)));
         model.addAttribute("laserAvailable",
                 act.getItems().stream().filter(line -> line.getLaserCuttingItem() != null)
                         .collect(java.util.stream.Collectors.toMap(line -> line.getLaserCuttingItem().getId(),
                                 line -> laserCutting.remainingForAct(line.getLaserCuttingItem(), act.getId()),
                                 (left, right) -> left)));
         if (act.getProject() != null && act.getProject().getId() != null) {
-            model.addAttribute("laserItems", laserCutting.findItemsByProject(act.getProject().getId()).stream()
-                    .filter(item -> laserCutting.remainingForAct(item, act.getId()).signum() > 0).toList());
+            model.addAttribute("laserItems",
+                    laserCutting.findItemsByProject(act.getProject().getId()).stream()
+                            .filter(l -> l.getLaserCuttingOrder().getContractLineId().equals(act.getContractLineId()))
+                            .filter(item -> laserCutting.remainingForAct(item, act.getId()).signum() > 0).toList());
         }
     }
 

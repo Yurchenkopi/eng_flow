@@ -49,12 +49,12 @@ class ProjectConfigurationControllerTest {
         when(costs.plannedDeliveries(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.anyCollection(),
                 org.mockito.ArgumentMatchers.anyMap())).thenReturn(Map.of());
         ProjectCostCalculation calculation = new ProjectCostCalculation(List.of(), Map.of("RUB", new BigDecimal("125.50")), 0, 0);
-        when(costs.calculate(1L, List.of(2L))).thenReturn(calculation);
+        when(costs.forLines(1L, List.of(), List.of(2L))).thenReturn(calculation);
 
         ExtendedModelMap model = new ExtendedModelMap();
         assertThat(controller.calculateCost(1L, List.of(2L), model)).isEqualTo("project-items/configuration");
 
-        verify(costs).calculate(1L, List.of(2L));
+        verify(costs).forLines(1L, List.of(), List.of(2L));
         assertThat(model.get("costCalculation")).isSameAs(calculation);
         assertThat(model.get("selectedCostItemIds")).isEqualTo(List.of(2L));
         assertThat(model.get("errorMessage")).isNull();

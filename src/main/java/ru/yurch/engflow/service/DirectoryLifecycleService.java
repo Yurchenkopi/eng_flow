@@ -55,6 +55,7 @@ public class DirectoryLifecycleService {
 
     private static final List<Reference> ORGANIZATION_REFERENCES = List.of(
             new Reference("catalog_items", "manufacturer_id", "Изделия производителя", "/catalog-items"),
+            new Reference("contracts", "customer_id", "Договоры заказчика", "/projects"),
             new Reference("projects", "customer_id", "Проекты заказчика", "/projects"),
             new Reference("procurements", "supplier_id", "Закупки (включая удалённые номера)", "/projects"),
             new Reference("supplier_invoices", "supplier_id", "Счета", "/invoices"),
@@ -65,8 +66,14 @@ public class DirectoryLifecycleService {
     private final NamedParameterJdbcTemplate jdbc;
     private final EntityManager entities;
     private final ProjectItemService projectItems;
+    private final ru.yurch.engflow.security.CurrentUserService current;
 
-    public DirectoryLifecycleService(NamedParameterJdbcTemplate jdbc, EntityManager entities, ProjectItemService projectItems) {
+    public DirectoryLifecycleService(
+            NamedParameterJdbcTemplate jdbc,
+            EntityManager entities,
+            ProjectItemService projectItems,
+            ru.yurch.engflow.security.CurrentUserService current) {
+        this.current = current;
         this.jdbc = jdbc;
         this.entities = entities;
         this.projectItems = projectItems;
@@ -179,6 +186,12 @@ public class DirectoryLifecycleService {
         Map<String, Object> params = Map.of("ids", ids);
         if (directory == Directory.ORGANIZATIONS) {
             if (count("""
+                    select count(*) from (select number from contracts where customer_id in (:ids)
+                    group by number having count(*)>1) duplicates
+                    """, params) > 0) {
+                conflicts.add("У заказчиков совпадают номера договоров. Проверьте реквизиты до объединения");
+            }
+            if (count("""
                     select count(*) from (select project_id,sequence_number from procurements where supplier_id in (:ids)
                     group by project_id,sequence_number having count(*)>1) collisions
                     """, params) > 0) {
@@ -275,6 +288,10 @@ public class DirectoryLifecycleService {
                             and p.is_primary=s.is_primary)
                         """, transfer);
                 jdbc.update("update contacts set organization_id=:primary where organization_id=:source", transfer);
+                jdbc.update("""
+                        update contracts set revision=revision+1,updated_at=current_timestamp,updated_by_id=:actor
+                        where customer_id=:source
+                        """, Map.of("source", source, "actor", current.require().id()));
                 for (Reference reference : ORGANIZATION_REFERENCES) {
                     jdbc.update("update " + reference.table + " set " + reference.column + "=:primary where "
                             + reference.column + "=:source", transfer);

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Договор')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide">
+    <th:block th:replace="~{contracts/workspace :: header}"></th:block>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <div class="table-actions">
+        <a th:if="${hasHistorical and history!=true}" class="btn btn-secondary btn-sm" th:href="@{${contractBase+'/'+tab+'?history=true'}}">Все документы договора</a>
+        <a th:if="${history==true}" class="btn btn-secondary btn-sm" th:href="@{${contractBase+'/'+tab}}">Документы действующих проектов</a>
+        <a th:if="${tab=='procurements'}" class="btn btn-secondary btn-sm"
+           th:href="@{/invoices(contractId=${contract.id},contractLineIds=${scopeValue})}">Счета выбранных проектов</a>
+        <a th:if="${editableLines.size()==1}" th:with="line=${editableLines[0]}" class="btn btn-primary btn-sm"
+           th:href="@{${tab=='procurements'?'/projects/'+line.project.id+'/procurements/new?contractLineId='+line.id:
+                        tab=='laser-cutting'?'/projects/'+line.project.id+'/laser-cutting/new?contractLineId='+line.id:
+                        contractBase+'/configuration?contractLineIds='+line.id}}"
+           th:text="${tab=='procurements'?'+ Создать закупку':tab=='laser-cutting'?'+ Создать заказ':tab=='acts'?'Создать акт из комплектации':'Для накладной'}"></a>
+        <details class="context-picker" th:if="${editableLines.size()>1}">
+            <summary class="btn btn-primary btn-sm" th:text="${tab=='procurements'?'+ Создать закупку':tab=='laser-cutting'?'+ Создать заказ':tab=='acts'?'Создать акт из комплектации':'Для накладной'}"></summary>
+            <div class="content-card p-2 context-options">
+                <th:block th:each="line:${editableLines}">
+                    <a class="btn btn-sm btn-outline-primary d-block mb-1"
+                        th:href="@{${tab=='procurements'?'/projects/'+line.project.id+'/procurements/new?contractLineId='+line.id:
+                        tab=='laser-cutting'?'/projects/'+line.project.id+'/laser-cutting/new?contractLineId='+line.id:
+                        contractBase+'/configuration?contractLineIds='+line.id}}"
+                        th:text="${line.project.designation+' · '+line.quantity+' уст.'}"></a>
+                </th:block>
+            </div>
+        </details>
+    </div>
+    <section class="content-card">
+        <div class="table-responsive"><table class="table data-table mb-0">
+            <thead><tr><th>Проект</th><th>Документ</th><th>Дата</th><th>Организация / участники</th><th>Статус</th><th>Примечание</th></tr></thead>
+            <tbody>
+            <tr th:each="doc:${documents}" th:classappend="${tab=='procurements'?statuses[doc.id].cssClass:''}">
+                <td><a th:href="@{/projects/{p}(p=${doc.project.id})}" th:text="${doc.project.designation}"></a></td>
+                <td>
+                    <a th:if="${tab=='procurements'}" th:href="@{/projects/{p}/procurements/{i}(p=${doc.project.id},i=${doc.id},contractReturn=${scopeValue},contractReturnHistory=${history})}" th:text="${doc.displayNumber}"></a>
+                    <a th:if="${tab=='material-transfers'}" th:href="@{/material-transfers/{i}(i=${doc.id},contractReturn=${scopeValue},contractReturnHistory=${history})}">Накладная</a>
+                    <a th:if="${tab=='laser-cutting'}" th:href="@{/projects/{p}/laser-cutting/{i}(p=${doc.project.id},i=${doc.id},contractReturn=${scopeValue},contractReturnHistory=${history})}">Заказ лазерной резки</a>
+                    <a th:if="${tab=='acts'}" th:href="@{/transfer-acts/{i}(i=${doc.id},contractReturn=${scopeValue},contractReturnHistory=${history})}" th:text="${'Акт № '+doc.displayNumber}"></a>
+                </td>
+                <td th:text="${#temporals.format(tab=='material-transfers'?doc.transferDate:tab=='acts'?doc.actDate:doc.createdAt,'dd.MM.yyyy')}"></td>
+                <td th:text="${tab=='procurements'?doc.supplier.name:tab=='material-transfers'?doc.recipientOrganization.name:tab=='laser-cutting'?doc.manufacturerOrganization.name:doc.deliveredBy+' / '+doc.receivedBy}"></td>
+                <td th:text="${tab=='procurements'?statuses[doc.id].displayName:tab=='laser-cutting'?doc.status.displayName:tab=='acts'?(doc.transferred?'Передано':'Черновик'):'—'}"></td>
+                <td th:text="${doc.notes?:'—'}"></td>
+            </tr>
+            <tr th:if="${documents.empty}"><td colspan="6"><div class="empty-state">Документы отсутствуют</div></td></tr>
+            </tbody>
+        </table></div>
+    </section>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block></body></html>

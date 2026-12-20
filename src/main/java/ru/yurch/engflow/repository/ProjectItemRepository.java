@@ -11,8 +11,21 @@ import ru.yurch.engflow.model.ProjectItem;
 
 public interface ProjectItemRepository extends JpaRepository<ProjectItem, Long> {
 
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select i from ProjectItem i where i.id in :ids order by i.id")
+    List<ProjectItem> lockItems(@Param("ids") java.util.Collection<Long> ids);
+
     @Query("select item.catalogItem.id,count(distinct item.project.id) from ProjectItem item group by item.catalogItem.id")
     List<Object[]> catalogUsageCounts();
+
+    @EntityGraph(
+            attributePaths = {
+                    "project",
+                    "catalogItem.measurementUnit",
+                    "allocations",
+                    "allocations.projectAssembly",
+                    "allocations.projectSubsection"})
+    List<ProjectItem> findByProjectIdInOrderByIdAsc(java.util.Set<Long> projectIds);
 
     @EntityGraph(
             attributePaths = {

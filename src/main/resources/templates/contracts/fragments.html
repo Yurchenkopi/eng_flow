@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org"><body>
+<th:block th:fragment="headerFields">
+    <label>Номер договора<input class="form-control form-control-sm" name="number" maxlength="100" required
+        th:value="${retry?input.number:(contract!=null?contract.number:null)}"></label>
+    <label>Дата заключения<input class="form-control form-control-sm" type="date" name="contractDate" required
+        th:value="${retry?input.contractDate:(contract!=null?contract.contractDate:null)}"></label>
+    <label class="contract-wide">Заказчик<select class="form-select form-select-sm" name="customerId" required>
+        <option value="">Выберите заказчика</option>
+        <option th:each="c:${customers}" th:value="${c.id}" th:text="${c.name}"
+                th:selected="${c.id==(retry?input.customerId:(contract!=null?contract.customer.id:null))}"></option>
+    </select></label>
+    <label class="contract-wide">Примечание<input class="form-control form-control-sm" name="notes"
+        th:value="${retry?input.notes:(contract!=null?contract.notes:null)}"></label>
+</th:block>
+<th:block th:fragment="terms">
+    <label>Установок<input class="form-control form-control-sm" style="width:9rem" name="quantity" type="number" min="1" step="1" max="2147483647" required
+        th:value="${retry?input.quantity:(line!=null?line.quantity:1)}"></label>
+    <label>Срок изготовления<input class="form-control form-control-sm" name="dueDate" type="date" required
+        th:value="${retry?input.dueDate:(line!=null?line.dueDate:null)}"></label>
+</th:block>
+<section class="content-card mt-3" th:fragment="calculation(combined)">
+    <div class="content-card-header">
+        <h2>Плановая потребность <span class="contract-tag" th:text="${draft==false?'В работе':'Черновики'}">Черновики</span></h2>
+        <span class="small text-muted" th:text="${'Установок · '+demand.units}"></span>
+    </div>
+    <div class="empty-state" th:if="${demand.products.isEmpty()}" th:text="${demand.units==0?'Нет выбранных позиций в подготовке':'Комплектация пока не заполнена'}"></div>
+    <div class="table-responsive" th:unless="${demand.products.isEmpty()}">
+        <table class="table data-table mb-0 contract-demand">
+            <thead><tr><th>Обозначение</th><th>Наименование</th><th>Ед.</th><th class="text-end">На установку</th><th class="text-end">Требуется</th></tr></thead>
+            <tbody th:each="product:${demand.products}">
+                <tr><td><strong th:text="${product.designation?:'—'}"></strong></td><td th:text="${product.name}"></td>
+                    <td th:text="${product.unit}"></td>
+                    <td class="text-end" th:text="${combined and product.parts.size()>1?'По проектам':product.parts[0].perUnit.stripTrailingZeros().toPlainString()}"></td>
+                    <td class="text-end"><strong th:text="${product.required.stripTrailingZeros().toPlainString()}"></strong></td></tr>
+                <tr><td colspan="5" class="pt-0">
+                    <details>
+                        <summary class="small text-primary">Состав потребности</summary>
+                        <div th:each="part:${product.parts}" class="contract-breakdown">
+                            <strong th:text="${part.designation+' · № '+part.number}"></strong>
+                            <b th:text="${part.perUnit.stripTrailingZeros().toPlainString()+' × '+part.units+' = '+part.required.stripTrailingZeros().toPlainString()+' '+product.unit}"></b>
+                            <th:block th:each="a:${part.allocations}">
+                                <span th:text="${(a.assembly?:'Без раздела')+' / '+(a.subsection?:'Без подраздела')+(a.appliesFor!=null?' · Для '+a.appliesFor:'')}"></span>
+                                <span th:text="${a.perUnit.stripTrailingZeros().toPlainString()+' × '+part.units+' = '+a.required.stripTrailingZeros().toPlainString()+' '+product.unit}"></span>
+                            </th:block>
+                        </div>
+                    </details>
+                </td></tr>
+            </tbody>
+        </table>
+    </div>
+</section>
+</body></html>

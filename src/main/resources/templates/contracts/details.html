@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Договор')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide">
+    <th:block th:replace="~{contracts/workspace :: header}"></th:block>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <p class="preserve-lines" th:if="${contract.notes!=null}" th:text="${contract.notes}"></p>
+    <section class="content-card">
+        <div class="content-card-header"><h2>Состав договора</h2></div>
+        <div class="table-responsive"><table class="table data-table mb-0">
+            <thead><tr><th>Проект</th><th>Наименование</th><th>Установок</th><th>Срок изготовления</th><th>Состояние</th><th th:if="${canEditProjects}">Действия</th></tr></thead>
+            <tbody><tr th:each="line:${rows}" th:with="p=${line.project}">
+                <td><a th:href="@{/projects/{id}(id=${p.id})}" th:text="${p.designation}"></a></td>
+                <td th:text="${p.name}"></td><td th:text="${line.quantity}"></td>
+                <td th:text="${#temporals.format(line.dueDate,'dd.MM.yyyy')}"></td>
+                <td><span class="contract-tag" th:text="${line.status.label}"></span></td>
+                <td th:if="${canEditProjects}"><a th:if="${permissions.project(p.id)}" class="btn btn-secondary btn-sm" th:href="@{/projects/{id}/edit(id=${p.id})}">Редактировать проект</a></td>
+            </tr></tbody>
+        </table></div>
+    </section>
+    <div class="page-toolbar mt-3">
+        <strong>Затраты выбранных проектов по строкам счетов</strong>
+        <span class="money-value" th:each="v:${cost.totals}" th:text="${@money.format(v.value,v.key)}"></span>
+        <small th:if="${cost.missingPriceLines>0}" th:text="${'Без цены — '+cost.missingPriceLines}"></small>
+        <small th:if="${cost.totals.empty and cost.missingPriceLines==0}">Нет строк счетов</small>
+    </div>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block></body></html>

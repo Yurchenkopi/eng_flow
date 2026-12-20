@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Создание закупок')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav><main class="app-container-wide">
+    <a class="back-link" th:href="@{${returnUrl}}">← К комплектации</a>
+    <h1 class="page-title mb-3">Создание закупок</h1>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <form method="post" th:action="@{/configuration/purchase-plan/confirm}" id="batch-confirm">
+        <input type="hidden" name="token" th:value="${token}">
+        <div class="page-toolbar batch-toolbar">
+            <label for="supplier" class="form-label mb-0">Поставщик</label>
+            <select id="supplier" class="form-select form-select-sm w-auto" name="supplierId" required>
+                <option value="">Выберите поставщика</option><option th:each="s:${suppliers}" th:value="${s.id}" th:selected="${s.id==supplierId}" th:text="${s.shortName?:s.name}"></option>
+            </select>
+            <label class="form-check small mb-0"><input type="checkbox" class="form-check-input" name="allowUnlistedSupplier" value="true" th:checked="${allowUnlisted}"> Разрешить вне списка поставщиков</label>
+            <strong class="ms-auto" data-order-count></strong>
+        </div>
+        <section class="content-card">
+            <div class="table-responsive"><table class="table data-table mb-0"><thead><tr><th>Изделие</th><th>Проект</th><th>Договор</th><th>Выбранная потребность</th><th>Не запланировано</th><th>Закупаемое количество</th><th>Ед.</th></tr></thead>
+                <tbody><th:block th:each="row,stat:${rows}">
+                    <tr class="table-light" th:if="${stat.first or rows[stat.index-1].catalogId!=row.catalogId}">
+                        <td colspan="5"><button class="btn btn-ghost btn-sm" type="button" th:attr="data-toggle-product=${row.catalogId}" aria-expanded="true">▾</button><strong th:text="${(row.designation?:'—')+' — '+row.name}"></strong></td>
+                        <td><strong th:attr="data-product-total=${row.catalogId}"></strong></td><td th:text="${row.unit}"></td>
+                    </tr>
+                    <tr th:attr="data-row-suppliers=${#strings.setJoin(row.suppliers,',')},data-detail-product=${row.catalogId}">
+                        <td class="text-muted ps-4" th:text="${row.designation?:row.name}"></td><td th:text="${row.project}"></td>
+                        <td th:text="${'№ '+row.contract}"></td><td th:text="${row.selectedNeed.stripTrailingZeros().toPlainString()}"></td>
+                        <td th:text="${row.remaining.stripTrailingZeros().toPlainString()}"></td>
+                        <td><input class="form-control form-control-sm" name="quantities" type="number" min="0" required
+                            th:max="${row.remaining}" th:step="${row.step}" th:value="${quantities[stat.index].stripTrailingZeros().toPlainString()}"
+                            th:attr="data-line=${row.lineId},data-catalog=${row.catalogId}">
+                            <small class="text-warning d-none" data-supplier-warning>Поставщик отсутствует в каталоге</small></td>
+                        <td th:text="${row.unit}"></td>
+                    </tr>
+                </th:block></tbody></table></div>
+        </section>
+        <div class="form-actions"><button class="btn btn-primary" type="submit">Создать закупки</button><a class="btn btn-outline-secondary" th:href="@{${returnUrl}}">Отмена</a></div>
+    </form>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script>
+const form = document.getElementById('batch-confirm');
+const quantities = [...form.querySelectorAll('input[name=quantities]')];
+function update() {
+    const totals = new Map(), orders = new Set(), supplier = form.elements.supplierId.value;
+    quantities.forEach(input => {
+        const value = Number(input.value);
+        if (value > 0) orders.add(input.dataset.line);
+        totals.set(input.dataset.catalog, (totals.get(input.dataset.catalog) || 0) + value);
+        const row = input.closest('tr');
+        row.querySelector('[data-supplier-warning]').classList.toggle('d-none',
+            !supplier || row.dataset.rowSuppliers.split(',').includes(supplier));
+    });
+    form.querySelectorAll('[data-product-total]').forEach(label =>
+        label.textContent = (totals.get(label.dataset.productTotal) || 0).toLocaleString('ru-RU', {maximumFractionDigits:4}));
+    form.querySelector('[data-order-count]').textContent = 'Будет создано закупок: ' + orders.size;
+}
+form.querySelectorAll('[data-toggle-product]').forEach(button => button.addEventListener('click', () => {
+    const open = button.getAttribute('aria-expanded') === 'true';
+    button.setAttribute('aria-expanded', String(!open));
+    button.textContent = open ? '▸' : '▾';
+    form.querySelectorAll('[data-detail-product="'+button.dataset.toggleProduct+'"]').forEach(row => row.classList.toggle('d-none', open));
+}));
+form.addEventListener('input', update);
+form.addEventListener('submit', () => form.querySelector('button[type=submit]').disabled = true);
+update();
+</script></body></html>

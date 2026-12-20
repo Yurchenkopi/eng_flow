@@ -11,8 +11,15 @@ erDiagram
     PROJECT ||--o{ PROJECT_RESPONSIBLE_ENGINEER : managed_by
     APP_USER o|--o{ SUPPLIER_DELIVERY : registered_by
     ORGANIZATION ||--o{ CONTACT : has
-    ORGANIZATION ||--o{ PROJECT : customer_for
+    ORGANIZATION o|--o{ PROJECT : legacy_customer
+    ORGANIZATION ||--o{ CONTRACT : customer
+    CONTRACT ||--|{ CONTRACT_LINE : includes
+    PROJECT ||--o{ CONTRACT_LINE : specified_by
     PROJECT o|--o{ PROJECT : based_on
+    CONTRACT_LINE o|--o{ PROCUREMENT : supplies
+    CONTRACT_LINE ||--o{ TRANSFER_ACT : scopes
+    CONTRACT_LINE ||--o{ MATERIAL_TRANSFER : scopes
+    CONTRACT_LINE ||--o{ LASER_CUTTING_ORDER : scopes
     PROJECT ||--o{ PROJECT_IMAGE : has
     PROJECT ||--o{ PROJECT_ASSEMBLY : contains
     PROJECT ||--o{ PROJECT_ITEM : requires
@@ -39,15 +46,15 @@ erDiagram
 
 ## 2. Project
 
-**Назначение:** одна конструкция/установка по одной КД и одному заказу. Несколько физических экземпляров учитываются количеством.
+**Назначение:** инженерное описание типа установки по КД. Проект существует независимо от договоров. Количество установок для планирования задаётся в ContractLine.
 
-Поля: `id`, `designation` (обязательное, уникальное), `name`, `modificationName`, `customer -> Organization`, `status`, `quantity`, `completionDate` (nullable), `description`, `basedOnProject -> Project` (nullable), `createdAt`, `updatedAt`.
+Поля: `id`, `designation` (обязательное, уникальное), `name`, `modificationName`, `customer -> Organization`, `status`, `completionDate` (nullable), `description`, `basedOnProject -> Project` (nullable), `createdAt`, `updatedAt`.
 
 Статусы: `DESIGN`, `PRODUCTION`, `COMPLETED`.
 
 Связи:
 
-- `Organization 1:N Project`: организация является заказчиком нескольких проектов; у проекта один заказчик.
+- `Organization 1:N Project`: прежняя необязательная связь с заказчиком проекта. Заказчики по договорам определяются независимо.
 - Самоссылка `Project 1:N Project`: исходный проект может быть основой нескольких новых; у нового проекта не более одного `basedOnProject`.
 - `Project 1:N ProjectImage`, `ProjectAssembly`, `ProjectItem`, `Procurement`, `TransferAct`.
 
@@ -59,7 +66,7 @@ erDiagram
 - `designation` обязательно и уникально; жесткая валидация формата пока отсутствует.
 - `basedOnProject` означает происхождение и возможное копирование; проекты не синхронизируются после создания. Закупки, счета, приходы и `completionDate` динамически не наследуются.
 
-`TODO / Open Question`: обязательность заказчика, нормализация обозначения, ограничения количества и точный состав копируемых данных.
+`TODO / Open Question`: нормализация обозначения и точный состав копируемых данных.
 
 ## 3. ProjectImage
 
@@ -182,11 +189,11 @@ Tentative decision: пара `catalogItem + supplier` предполагаетс
 - в одном проекте пара `project + catalogItem` уникальна;
 - `requiredQuantity` вычисляется как сумма дробных quantities allocations;
 - отдельного поля единицы нет; `requiredQuantity` использует единицу связанного `CatalogItem`.
-- `requiredQuantity` автоматически не умножается на количество физических экземпляров `Project.quantity`.
+- `requiredQuantity` — норма на одну установку. Множитель для производства берётся из ContractLine.
 - В UI список потребностей называется «Комплектация»; порядковый номер строки вычисляется при отображении и не является полем модели.
 - Поиск/autocomplete каталога и создание новой позиции на основе существующей являются UI-операциями и не меняют связи модели.
 
-`TODO / Open Question`: будущая семантика `requiredQuantity` относительно `Project.quantity`, изменение потребности после заказа, учет собственного наличия.
+`TODO / Open Question`: изменение потребности после заказа, учет собственного наличия.
 
 ### 9.1. ProjectItemAllocation
 
@@ -218,7 +225,7 @@ Tentative decision: пара `catalogItem + supplier` предполагаетс
 
 Связи: `Procurement 1:N ProcurementLine`; `ProjectItem 1:N ProcurementLine`; `ProcurementLine 1:N SupplierInvoiceLine`.
 
-Правила: ProjectItem принадлежит проекту Procurement; количество положительное и дробное; пара `procurement + projectItem` уникальна; одна потребность может находиться в Procurement нескольких поставщиков; суммарно запрошенное количество по всем поставщикам не превышает `requiredQuantity`.
+Правила: ProjectItem принадлежит проекту Procurement; количество положительное и дробное; пара `procurement + projectItem` уникальна; одна потребность может находиться в Procurement нескольких поставщиков; суммарно запрошенное количество по всем поставщикам одной позиции договора ограничено её расчётной потребностью.
 
 ## 12. SupplierInvoice
 
@@ -446,3 +453,15 @@ paymentSubmittedAt. Первый определяет право ведущег�
 
 
 Рабочий стол бухгалтера классифицирует переданные счета целиком. До оплаты счёт относится к категории «К оплате» независимо от исторических приходов. После оплаты полностью закрытый счёт завершён, наличие открытой просроченной строки даёт просрочку, остальные ожидают поставки. Срок без даты не создаёт просрочки.
+
+## Contract и ContractLine, этап 3.2
+
+Contract объединяет номер, дату, организацию-заказчика, примечание, ревизию и аудит изменений. Заказчик проекта сохранён только для истории. ContractLine связывает договор с проектом однократно, хранит положительное целое quantity, срок due_date, статус и фактическую дату завершения. Количество установок хранится только здесь. Сумма ACTIVE и COMPLETED даёт договорное количество, COMPLETED — изготовленное, DRAFT — план. CANCELLED исключается. Доступен переход DRAFT → ACTIVE. Завершение до появления снимков не разрешено.
+
+Procurement.contract_line_id допускает NULL для предварительной закупки. Для TransferAct, MaterialTransfer и LaserCuttingOrder связь обязательна. Составные внешние ключи проверяют совпадение проекта. Счёт может охватывать несколько договоров. Принадлежность определяется цепочкой SupplierDeliveryLine → SupplierInvoiceLine → ProcurementLine → Procurement → ContractLine. В заголовке счёта нет дублирующей ссылки. В акте сохраняется источник — распределение либо строка резки того же контекста.
+
+[Расчёты и переход](contracts.md) описывают границы суммирования, проверки и миграцию.
+
+## Этап 3.3. Расчётные представления
+
+Произвольный набор активных ContractLine задаётся контекстом URL. Договорный контекст не зависит от конкретного Project. Иерархия расчётной комплектации образуется из CatalogItem, ContractLine и исходных ProjectItemAllocation. Не вводятся дополнительные сохраняемые комплектации, объединённые закупки или распределения закупочных количеств по подразделам. Массовое создание сохраняет отдельные Procurement с существующими связями и документами; общая сумма счёта вычисляется отдельно от суммы строк выбранного контекста. Схема 034 сохраняется.

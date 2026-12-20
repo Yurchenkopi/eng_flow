@@ -42,7 +42,7 @@ class ProjectServiceTest {
 
         assertThat(savedProject.getDesignation()).isEqualTo("ИТ319.00.00.000");
         assertThat(savedProject.getStatus()).isEqualTo(ProjectStatus.DESIGN);
-        assertThat(savedProject.getQuantity()).isEqualTo(1);
+        assertThat(savedProject.getCompletionDate()).isNull();
         verify(projectRepository).save(project);
     }
 

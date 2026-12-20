@@ -276,6 +276,9 @@ public class SupplierInvoiceService {
         value.setSupplierInvoice(invoice);
         value.setProcurementLine(procurementLine);
         value.setNotes(trim(value.getNotes()));
+        if (invoice.getPaymentSubmittedDate() != null && !active(procurementLine.getProcurement())) {
+            throw new IllegalArgumentException("В переданный на оплату счёт нельзя добавить предварительную закупку");
+        }
         normalizeLine(value, invoice.getPaymentSubmittedDate());
         return lines.save(value);
     }
@@ -349,10 +352,34 @@ public class SupplierInvoiceService {
     }
 
     private void submissionAuthor(SupplierInvoice invoice) {
+        if (invoice.getId() == null) {
+            throw new IllegalArgumentException("Сначала добавьте позиции счёта");
+        }
+        lines.flush();
+        var rows = lines(invoice.getId());
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Сначала добавьте позиции счёта");
+        }
+        var errors = new java.util.ArrayList<String>();
+        for (var row : rows) {
+            var pl = row.getProcurementLine();
+            var order = pl.getProcurement();
+            if (!active(order)) {
+                errors.add("Закупка № " + order.getSequenceNumber() + " · " + order.getProject().getDesignation() + " · "
+                        + pl.getProjectItem().getCatalogItem().getDesignation() + " — нет действующего договора");
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new IllegalArgumentException(String.join(", ", errors));
+        }
         var actor = currentUser.require();
         invoice.setPaymentSubmittedById(actor.id());
         invoice.setPaymentSubmittedByName(actor.fullName());
         invoice.setPaymentSubmittedAt(java.time.Instant.now());
+    }
+
+    private boolean active(ru.yurch.engflow.model.Procurement order) {
+        return order.getContractLine() != null && order.getContractLine().getStatus() == ru.yurch.engflow.model.ContractStatus.ACTIVE;
     }
 
     private void lockProcurement(Long id) {
@@ -407,6 +434,31 @@ public class SupplierInvoiceService {
         return invoiceSummary(invoice.getCurrencyCode(), lines(invoiceId));
     }
 
+    public Map<Long, InvoiceAmountSummary> scopedSummaries(List<SupplierInvoice> documents, Long project, Long contract) {
+        return scopedSummaries(documents, project, contract, null);
+    }
+
+    public Map<Long, InvoiceAmountSummary> scopedSummaries(
+            List<SupplierInvoice> documents,
+            Long project,
+            Long contract,
+            Set<Long> selectedLines) {
+        if (documents.isEmpty()) {
+            return Map.of();
+        }
+        var ids = documents.stream().map(SupplierInvoice::getId).collect(java.util.stream.Collectors.toSet());
+        var selected = lines.findForInvoices(ids).stream().filter(row -> {
+            var order = row.getProcurementLine().getProcurement();
+            return (project == null || project.equals(order.getProject().getId())) &&
+                    (contract == null || order.getContractLine() != null && contract.equals(order.getContractLine().getContract().getId()))
+                    && (selectedLines == null || selectedLines.contains(order.getContractLineId()));
+        }).toList();
+        var result = new LinkedHashMap<Long, InvoiceAmountSummary>();
+        groupByInvoice(selected)
+                .forEach((id, rows) -> result.put(id, invoiceSummary(rows.getFirst().getSupplierInvoice().getCurrencyCode(), rows)));
+        return result;
+    }
+
     public Map<Long, InvoiceAmountSummary> invoiceSummaries(List<SupplierInvoice> procurementInvoices) {
         if (procurementInvoices.isEmpty()) {
             return Map.of();
@@ -420,9 +472,17 @@ public class SupplierInvoiceService {
     }
 
     public ProcurementFinancialSummary financialSummary(Long procurementId) {
+        return summarizeCosts(lines.findByProcurementId(procurementId));
+    }
+
+    public ProcurementFinancialSummary contractCosts(Collection<Long> lineIds) {
+        return summarizeCosts(lineIds.isEmpty() ? List.of() : lines.findForContractLines(lineIds));
+    }
+
+    private ProcurementFinancialSummary summarizeCosts(List<SupplierInvoiceLine> billed) {
         Map<String, BigDecimal> totals = new LinkedHashMap<>();
         int missing = 0;
-        for (SupplierInvoiceLine line : lines.findByProcurementId(procurementId)) {
+        for (SupplierInvoiceLine line : billed) {
             if (line.getUnitPrice() == null) {
                 missing++;
             } else {

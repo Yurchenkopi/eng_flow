@@ -8,10 +8,13 @@ import ru.yurch.engflow.model.LaserCuttingOrder;
 
 public interface LaserCuttingOrderRepository extends JpaRepository<LaserCuttingOrder, Long> {
 
-    @EntityGraph(attributePaths = {"project", "manufacturerOrganization", "items"})
+    @EntityGraph(attributePaths = {"contractLine.contract", "project", "manufacturerOrganization"})
+    List<LaserCuttingOrder> findByContractLine_IdInOrderByCreatedAtDesc(java.util.Set<Long> ids);
+
+    @EntityGraph(attributePaths = {"contractLine.contract", "project", "manufacturerOrganization", "items"})
     List<LaserCuttingOrder> findByProjectIdOrderByCreatedAtDesc(Long projectId);
 
     @Override
-    @EntityGraph(attributePaths = {"project", "manufacturerOrganization", "items"})
+    @EntityGraph(attributePaths = {"contractLine.contract", "project", "manufacturerOrganization", "items"})
     Optional<LaserCuttingOrder> findById(Long id);
 }

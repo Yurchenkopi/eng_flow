@@ -101,7 +101,7 @@ body {
 .autocomplete-option.active { background: #eaf2f8; }
 .toolbar,.page-toolbar { align-items: center; background: var(--surface); border: 1px solid var(--border); border-radius: .4rem; display: grid; gap: .5rem; grid-template-columns: minmax(260px,1fr) 230px auto auto; margin-bottom: .7rem; padding: .6rem; }
 .configuration-toolbar { grid-template-columns:minmax(260px,1fr) 220px 220px auto auto; }
-.invoice-registry-toolbar { grid-template-columns:minmax(260px,1fr) 220px 220px auto auto; }
+.invoice-registry-toolbar { grid-template-columns:minmax(260px,1fr) repeat(3,minmax(140px,210px)) auto auto; }
 .selection-toolbar { align-items: center; display: flex; justify-content: space-between; margin: .45rem 0; }
 .selection-toolbar span { color: var(--app-muted); font-size: .8rem; }
 .role-badge { background: #edf3f7; border-radius: 999px; color: #46647c; display: inline-block; font-size: .72rem; margin-right: .25rem; padding: .16rem .45rem; }
@@ -182,7 +182,7 @@ body {
 .procurement-order { --status-bg: #e5f1ff; --status-hover: #cfE3f8; }
 .procurement-partial-received { --status-bg: #edf8f0; --status-hover: #d7eedf; }
 .procurement-received { --status-bg: #def3e6; --status-hover: #c7e6d3; }
-.table .data-row-clickable > td, .table .clickable-row > td {
+.table .data-row-clickable > td, .table .clickable-row > td, .table .calculated-status-row > td {
     --bs-table-bg: var(--status-bg, #fff);
     --bs-table-bg-state: transparent;
     --bs-table-bg-type: transparent;
@@ -190,7 +190,7 @@ body {
     box-shadow: none;
     transition: background-color .12s ease;
 }
-.table .data-row-clickable:hover > td, .table .clickable-row:hover > td {
+.table .data-row-clickable:hover > td, .table .clickable-row:hover > td, .table .calculated-status-row:hover > td {
     --bs-table-bg: var(--status-hover, var(--row-hover));
     background-color: var(--status-hover, var(--row-hover));
 }
@@ -375,3 +375,37 @@ body {
 }
 
 @media (max-width:760px) { .accounting-metrics { grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); } }
+
+.contract-actions, .contract-fields {
+    display: flex;
+    align-items: end;
+    flex-wrap: wrap;
+    gap: .65rem;
+}
+.contract-actions details[open] { flex: 1 0 100%; order: 1; }
+.contract-fields { padding: .8rem; font-size: .88rem; }
+details .contract-fields { margin-top: .6rem; background: #f7f9fc; }
+.contract-fields label { min-width: 9rem; max-width: 100%; font-weight: 500; }
+.contract-fields .contract-wide { flex: 1 1 14rem; }
+.contract-fields label :is(input, select) { margin-top: .3rem; }
+.contract-tag { display: inline-block; font-size: .78rem; font-weight: 500; color: #355880; background: #edf3fa; border-radius: .45rem; padding: .2rem .55rem; }
+.contract-demand, .contract-breakdown { font-variant-numeric: tabular-nums; }
+.contract-breakdown { display: grid; grid-template-columns: 1fr auto; gap: .3rem 1rem; margin-top: .5rem; padding: .65rem 1rem; font-size: .87rem; background: #f7f9fc; }
+.contract-breakdown > :nth-child(even) { text-align: right; }
+
+/* Contract context and calculation controls */
+.context-picker { position: relative; }
+.context-picker > summary { list-style: none; }
+.context-picker > summary::after { content: ' ▾'; }
+.context-options { position: absolute; z-index: 20; min-width: 20rem; max-width: min(36rem, 90vw); max-height: 65vh; overflow-y: auto; box-shadow: 0 4px 16px #23374b20; }
+.configuration-table .configuration-selected > td { box-shadow: inset 0 2px 0 #7daae4, inset 0 -2px 0 #7daae4; }
+.configuration-table .calculated-child td { font-size: .9rem; }
+
+.calculation-toolbar { display:flex; flex-wrap:wrap; gap:.5rem; }
+.calculation-toolbar > input[name=search] { flex:1 1 270px; min-width:200px; width:auto; }
+.calculation-toolbar > select { width:220px; }
+.configuration-table > thead th:nth-child(6), .configuration-table .configuration-parent > td:nth-child(6) { width:19%; max-width:19rem; }
+.configuration-table > thead th:nth-child(10), .configuration-table .configuration-parent > td:nth-child(10) { min-width:150px; }
+.configuration-table .calculated-status-row.configuration-selected > td { box-shadow:inset 0 2px 0 #7daae4,inset 0 -2px 0 #7daae4; }
+.batch-toolbar { display:flex; flex-wrap:wrap; }
+.batch-toolbar select { max-width:min(36rem,100%); }

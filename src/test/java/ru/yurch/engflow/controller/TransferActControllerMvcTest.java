@@ -53,8 +53,8 @@ class TransferActControllerMvcTest {
     @Test
     void createFormHasTodayInBackingObject() throws Exception {
         TransferAct act = formAct(LocalDate.now());
-        when(service.prepare(1L, List.of(2L), null)).thenReturn(act);
-        when(service.remaining(any())).thenReturn(BigDecimal.ONE);
+        when(service.prepare(1L, List.of(2L), null, null)).thenReturn(act);
+        when(service.remaining(any(), any())).thenReturn(BigDecimal.ONE);
         mvc.perform(get("/transfer-acts/new").param("projectId", "1").param("allocationIds", "2")).andExpect(status().isOk())
                 .andExpect(view().name("transfer-acts/form"))
                 .andExpect(model().attribute("transferAct", hasProperty("actDate", is(LocalDate.now()))));
@@ -66,7 +66,7 @@ class TransferActControllerMvcTest {
         TransferAct act = formAct(saved);
         act.setId(9L);
         when(service.findById(9L)).thenReturn(act);
-        when(service.remaining(any())).thenReturn(BigDecimal.ONE);
+        when(service.remaining(any(), any())).thenReturn(BigDecimal.ONE);
         mvc.perform(get("/transfer-acts/9/edit")).andExpect(status().isOk())
                 .andExpect(model().attribute("transferAct", hasProperty("actDate", is(saved))));
     }

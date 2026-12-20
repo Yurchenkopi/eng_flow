@@ -29,13 +29,19 @@ import ru.yurch.engflow.service.Dashboard.ProjectRow;
 @Service
 public class DashboardService {
 
+    private record Scope(long line, long item) {
+    }
+
     private static final int PAGE_SIZE = 25;
     private static final String LINES = """
-            select l.project_item_id, p.id, p.project_id, p.sequence_number, p.rfq_sent_at, o.name supplier,
-                   pr.designation project, coalesce(c.designation,c.name) product, u.name unit, l.requested_quantity,
+            select p.contract_line_id,l.project_item_id, p.id, p.project_id, p.sequence_number, p.rfq_sent_at, o.name supplier,
+                   concat(pr.designation,' · № ',ct.number) project,
+                coalesce(c.designation,c.name) product, u.name unit, l.requested_quantity,
                    coalesce(i.ordered,0) ordered, coalesce(i.dated,0) dated,
                    i.deadline, coalesce(d.received,0) received, d.last_receipt
             from procurement_lines l join procurements p on p.id=l.procurement_id
+            join contract_lines cl on cl.id=p.contract_line_id and cl.status='ACTIVE'
+            join contracts ct on ct.id=cl.contract_id
             join projects pr on pr.id=p.project_id join organizations o on o.id=p.supplier_id
             join project_items pi on pi.id=l.project_item_id join catalog_items c on c.id=pi.catalog_item_id
             join measurement_units u on u.id=c.measurement_unit_id
@@ -56,19 +62,22 @@ public class DashboardService {
             order by p.id,l.id
             """;
     private static final String ITEMS = """
-            select p.id,p.designation,p.name,p.status,i.id item_id, coalesce(c.designation,c.name) product,
-                   u.name unit,i.created_at, coalesce(sum(a.quantity),0) required_qty,
-                   coalesce(sum(case when a.project_subsection_id is not null then a.quantity else 0 end),0) detailed,
+            select cl.id contract_line_id,ct.number contract_number,p.id,p.designation,p.name,p.status,i.id item_id,
+                coalesce(c.designation,c.name) product,
+                   u.name unit,i.created_at, coalesce(sum(a.quantity),0)*cl.quantity required_qty,
+                   coalesce(sum(case when a.project_subsection_id is not null then a.quantity else 0 end),0)*cl.quantity detailed,
                    coalesce(sum(t.transferred),0) transferred
-            from projects p left join project_items i on i.project_id=p.id
+            from projects p left join contract_lines cl on cl.project_id=p.id and cl.status='ACTIVE'
+            left join contracts ct on ct.id=cl.contract_id left join project_items i on i.project_id=cl.project_id
             left join catalog_items c on c.id=i.catalog_item_id
             left join measurement_units u on u.id=c.measurement_unit_id
             left join project_item_allocations a on a.project_item_id=i.id
-            left join (select ai.project_item_allocation_id,sum(ai.quantity) transferred
+            left join (select act.contract_line_id,ai.project_item_allocation_id,sum(ai.quantity) transferred
                 from transfer_act_items ai join transfer_acts act on act.id=ai.transfer_act_id
-                where act.transferred=true group by ai.project_item_allocation_id) t on t.project_item_allocation_id=a.id
+                where act.transferred=true group by act.contract_line_id,ai.project_item_allocation_id) t
+                on t.project_item_allocation_id=a.id and t.contract_line_id=cl.id
             where p.status in ('DESIGN','PRODUCTION')
-            group by p.id,p.designation,p.name,p.status,i.id,c.designation,c.name,u.name,i.created_at
+            group by p.id,p.designation,p.name,p.status,cl.id,ct.number,cl.quantity,i.id,c.designation,c.name,u.name,i.created_at
             order by p.designation,i.id
             """;
     private static final String INVOICES = """
@@ -99,7 +108,7 @@ public class DashboardService {
         Long mineUser = mine ? current.require().id() : null;
         LocalDate today = LocalDate.now();
         List<Issue> issues = new ArrayList<>();
-        Map<Long, Quantities> quantities = new HashMap<>();
+        Map<Scope, Quantities> quantities = new HashMap<>();
         String lineSql = mineUser == null
                 ? LINES
                 : LINES.replace("order by p.id", "and exists (select 1 from project_responsible_engineers pre"
@@ -123,7 +132,7 @@ public class DashboardService {
             }
             if (row.getObject("item_id") != null) {
                 long item = row.getLong("item_id");
-                project.add(row, quantities.getOrDefault(item, new Quantities()), issues);
+                project.add(row, quantities.getOrDefault(new Scope(row.getLong("contract_line_id"), item), new Quantities()), issues);
             }
         }, scopeArgs);
         readInvoices(issues, mineUser);
@@ -174,9 +183,10 @@ public class DashboardService {
     private static void readLine(
             ResultSet row,
             LocalDate today,
-            Map<Long, Quantities> quantities,
+            Map<Scope, Quantities> quantities,
             List<Issue> issues) throws SQLException {
-        Quantities q = quantities.computeIfAbsent(row.getLong("project_item_id"), ignored -> new Quantities());
+        Quantities q = quantities.computeIfAbsent(new Scope(row.getLong("contract_line_id"), row.getLong("project_item_id")),
+                ignored -> new Quantities());
         BigDecimal planned = row.getBigDecimal("requested_quantity");
         BigDecimal received = row.getBigDecimal("received");
         q.planned = q.planned.add(planned);
@@ -246,8 +256,8 @@ public class DashboardService {
             if (required.signum() > 0) {
                 coverage = coverage.add(q.received.min(required).divide(required, MathContext.DECIMAL128));
             }
-            String product = row.getString("product");
-            String path = "/projects/" + id + "/items/" + row.getLong("item_id") + "/edit";
+            String product = row.getString("product") + " · № " + row.getString("contract_number");
+            String path = "/projects/" + id + "/configuration?contractLineId=" + row.getLong("contract_line_id");
             BigDecimal missing = required.subtract(q.ordered).max(BigDecimal.ZERO);
             if (missing.signum() > 0) {
                 issues.add(new Issue(Category.DEMAND, designation, "", product, row.getDate("created_at").toLocalDate(),

@@ -49,6 +49,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
                 + "DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE")
 class MaterialTransferServiceTest {
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager contractManager;
+
     @TempDir
     static Path storageRoot;
 
@@ -299,6 +302,7 @@ class MaterialTransferServiceTest {
         project.setDesignation(designation);
         project.setName("Проект");
         project = projects.save(project);
+        ru.yurch.engflow.TestContract.active(contractManager, project);
         Organization recipient = new Organization();
         recipient.setName("Получатель " + designation);
         recipient = organizations.save(recipient);
@@ -318,6 +322,7 @@ class MaterialTransferServiceTest {
         item.getAllocations().add(allocation);
         item = projectItems.save(item);
         Procurement procurement = new Procurement();
+        procurement.assignContract(ru.yurch.engflow.TestContract.active(contractManager, project));
         procurement.setProject(project);
         procurement.setSupplier(supplier);
         procurement.setSequenceNumber(1);

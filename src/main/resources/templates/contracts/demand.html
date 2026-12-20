@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Потребность по договорам')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide" th:with="base=${'/projects/'+project.id+'/contracts'}">
+    <a class="back-link" th:href="${base}">← К договорам проекта</a>
+    <header class="page-header"><div>
+        <h1 class="page-title" >Потребность по договорам</h1>
+        <p class="page-subtitle" th:text="${project.designation+' — '+project.name}"></p>
+    </div><a class="btn btn-sm btn-secondary" th:href="@{/projects/{id}/configuration(id=${project.id})}">На одну установку</a></header>
+    <nav th:replace="~{fragments/layout :: projectNavigation(${project}, 'contracts')}"></nav>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <form class="content-card contract-fields" method="get" th:unless="${rows.isEmpty()}">
+        <strong>Договоры в подготовке</strong>
+        <label th:each="l:${rows}" class="d-flex align-items-center gap-2">
+            <input class="form-check-input m-0" type="checkbox" name="ids" th:value="${l.contract.id}" th:checked="${selected.contains(l.contract.id)}">
+            <span th:text="${'№ '+l.contract.number+' · '+(l.contract.customer.shortName?:l.contract.customer.name)+' × '+l.quantity}"></span>
+        </label>
+        <button class="btn btn-primary btn-sm">Рассчитать</button>
+    </form>
+    <div th:replace="~{contracts/fragments :: calculation(false)}"></div>
+    <script>
+        const choices = [...document.querySelectorAll('input[name=ids]')];
+        for (const box of choices) box.onchange = () => choices[0].required = !choices.some(c => c.checked);
+    </script>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body></html>

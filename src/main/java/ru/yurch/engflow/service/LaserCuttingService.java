@@ -24,17 +24,25 @@ public class LaserCuttingService {
     private final ProjectService projects;
     private final OrganizationService organizations;
 
+    private final ContractDemandService demand;
+
     public LaserCuttingService(
+            ContractDemandService demand,
             LaserCuttingOrderRepository orders,
             LaserCuttingItemRepository items,
             TransferActItemRepository transferItems,
             ProjectService projects,
             OrganizationService organizations) {
+        this.demand = demand;
         this.orders = orders;
         this.items = items;
         this.transferItems = transferItems;
         this.projects = projects;
         this.organizations = organizations;
+    }
+
+    public List<LaserCuttingOrder> findByContractLines(java.util.Set<Long> ids) {
+        return ids.isEmpty() ? List.of() : orders.findByContractLine_IdInOrderByCreatedAtDesc(ids);
     }
 
     public List<LaserCuttingOrder> findByProject(Long projectId) {
@@ -59,6 +67,7 @@ public class LaserCuttingService {
     @Transactional
     public LaserCuttingOrder create(LaserCuttingOrder order) {
         order.setId(null);
+        order.assignContract(demand.require(order.getProject().getId(), order.getContractLineId()));
         attachAndValidate(order);
         organizations.selectable(order.getManufacturerOrganization().getId(), null);
         return orders.save(order);

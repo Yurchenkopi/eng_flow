@@ -1,0 +1,22 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="header">
+    <a class="back-link" th:href="@{/projects}">← К проектам</a>
+    <header class="page-header">
+        <div><h1 class="page-title" th:text="${'Договор № '+contract.number}"></h1>
+            <p class="page-subtitle" th:text="${contract.customer.name+' · от '+#temporals.format(contract.contractDate,'dd.MM.yyyy')}"></p>
+        </div>
+    </header>
+    <nav class="nav nav-tabs project-navigation" th:with="suffix=${planning==true or history==true?'':scopeSuffix},docSuffix=${history==true?scopeSuffix+'&amp;history=true':suffix}">
+        <a class="nav-link" th:classappend="${tab=='overview'?'active':''}" th:href="@{${contractBase+suffix}}">Общие сведения</a>
+        <a class="nav-link" th:classappend="${tab=='configuration'?'active':''}" th:href="@{${contractBase+'/configuration'+suffix}}">Комплектация</a>
+        <a class="nav-link" th:classappend="${tab=='procurements'?'active':''}" th:href="@{${contractBase+'/procurements'+docSuffix}}">Закупки</a>
+        <a class="nav-link" th:classappend="${tab=='material-transfers'?'active':''}" th:href="@{${contractBase+'/material-transfers'+docSuffix}}">Накладные</a>
+        <a class="nav-link" th:classappend="${tab=='laser-cutting'?'active':''}" th:href="@{${contractBase+'/laser-cutting'+docSuffix}}">Лазерная резка</a>
+        <a class="nav-link" th:classappend="${tab=='acts'?'active':''}" th:href="@{${contractBase+'/acts'+docSuffix}}">Акты</a>
+    </nav>
+    <th:block th:unless="${planning==true}"><div th:replace="~{fragments/layout :: contractSelection(${tab=='overview'?contractBase:contractBase+'/'+tab},false)}"></div></th:block>
+    <div class="table-actions" th:if="${hasDrafts and tab=='configuration'}">
+        <a th:if="${planning!=true}" data-reset-context class="btn btn-outline-secondary btn-sm" th:href="@{${contractBase+'/configuration?planning=true'}}">План по черновикам</a>
+        <a th:if="${planning==true}" class="btn btn-outline-secondary btn-sm" th:href="@{${contractBase+'/configuration'}}">К действующей потребности</a>
+        <span th:if="${planning==true}" class="text-muted small">Планируемая потребность черновых позиций</span>
+    </div>
+</th:block>

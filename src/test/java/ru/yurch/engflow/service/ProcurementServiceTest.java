@@ -56,6 +56,15 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
         properties = "spring.datasource.url=jdbc:h2:mem:eng_flow_procurement;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE")
 class ProcurementServiceTest {
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager contractManager;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.transaction.support.TransactionTemplate contractTx;
+
+    private Long activeLine(Project project) {
+        return contractTx.execute(status -> ru.yurch.engflow.TestContract.active(contractManager, project).getId());
+    }
+
     @TempDir
     static Path storageRoot;
 
@@ -710,6 +719,7 @@ class ProcurementServiceTest {
         allocation.setProjectSubsection(subsection);
         TransferAct act = new TransferAct();
         act.setProject(active);
+        act.assignContract(order.getContractLine());
         act.setNumber(1);
         act.setYear(2026);
         act.setDeliveredBy("A");
@@ -823,6 +833,7 @@ class ProcurementServiceTest {
 
     private Procurement procurement(Project project, Organization supplier) {
         Procurement value = new Procurement();
+        value.setContractLineId(activeLine(project));
         value.setSupplier(supplier);
         return procurements.create(project.getId(), value);
     }
@@ -831,7 +842,7 @@ class ProcurementServiceTest {
         ProcurementLine line = new ProcurementLine();
         line.setProjectItem(item);
         line.setRequestedQuantity(new BigDecimal(quantity));
-        return procurements.addLine(procurement.getProject().getId(), procurement.getId(), line);
+        return procurements.addLine(procurement.getProject().getId(), procurement.getId(), line, true);
     }
 
     private SupplierInvoice invoice(Project project, Procurement procurement, String number) {

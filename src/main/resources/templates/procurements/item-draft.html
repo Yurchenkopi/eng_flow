@@ -1,0 +1,16 @@
+<th:block xmlns:th="http://www.thymeleaf.org" th:fragment="editor">
+    <h2 class="section-heading">Позиции закупки</h2>
+    <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+        <select class="form-select form-select-sm w-auto" data-draft-choice aria-label="Позиция комплектации"><option value="">Выберите позицию</option></select>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-draft-add disabled>Добавить строку</button>
+        <button type="button" class="btn btn-outline-primary btn-sm" data-draft-all disabled
+            title="Добавить все еще не запланированные позиции комплектации для выбранного поставщика">Добавить все позиции</button>
+        <small class="text-muted" data-draft-status>Укажите договор и поставщика</small>
+    </div>
+    <div class="table-responsive"><table class="table data-table mb-0">
+        <thead><tr><th>Изделие</th><th>Количество</th><th>Ед.</th><th>Остаток к закупке</th><th></th></tr></thead>
+        <tbody data-draft-rows>
+        <tr th:each="item:${draftItems}" th:attr="data-id=${item.itemId},data-quantity=${item.quantity}"></tr>
+        </tbody>
+    </table></div>
+</th:block>

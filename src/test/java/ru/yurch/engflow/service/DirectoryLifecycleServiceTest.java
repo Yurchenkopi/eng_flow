@@ -362,6 +362,12 @@ class DirectoryLifecycleServiceTest {
     }
 
     private long insert(String table, Map<String, ?> values) {
+        if (List.of("transfer_acts", "material_transfers", "laser_cutting_orders").contains(table)) {
+            var params = new java.util.HashMap<String, Object>(values);
+            var project = entities.find(Project.class, values.get("project_id"));
+            params.put("contract_line_id", ru.yurch.engflow.TestContract.active(entities, project).getId());
+            values = params;
+        }
         return new org.springframework.jdbc.core.simple.SimpleJdbcInsert(jdbc).withTableName(table)
                 .usingColumns(values.keySet().toArray(String[]::new)).usingGeneratedKeyColumns("id").executeAndReturnKey(values)
                 .longValue();

@@ -42,6 +42,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
                 "spring.datasource.url=jdbc:h2:mem:eng_flow_currency;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE"})
 class CurrencyAndFinancialCalculationTest {
 
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager contractManager;
+
     @Autowired
     SupplierInvoiceService invoices;
     @Autowired
@@ -215,6 +218,7 @@ class CurrencyAndFinancialCalculationTest {
 
     private Procurement procurement(Project project, String supplierName) {
         Procurement value = new Procurement();
+        value.assignContract(ru.yurch.engflow.TestContract.active(contractManager, project));
         value.setSupplier(supplier(supplierName));
         return procurements.create(project.getId(), value);
     }
@@ -238,7 +242,7 @@ class CurrencyAndFinancialCalculationTest {
         ProcurementLine line = new ProcurementLine();
         line.setProjectItem(item);
         line.setRequestedQuantity(new BigDecimal(quantity));
-        return procurements.addLine(procurement.getProject().getId(), procurement.getId(), line);
+        return procurements.addLine(procurement.getProject().getId(), procurement.getId(), line, true);
     }
 
     private SupplierInvoice invoice(Project project, Procurement procurement, String number, String currency) {

@@ -16,7 +16,6 @@ import ru.yurch.engflow.model.ProcurementLine;
 import ru.yurch.engflow.model.ProjectItem;
 import ru.yurch.engflow.service.OrganizationService;
 import ru.yurch.engflow.service.ProcurementService;
-import ru.yurch.engflow.service.ProjectItemService;
 import ru.yurch.engflow.service.ProjectService;
 import ru.yurch.engflow.service.SupplierDeliveryService;
 import ru.yurch.engflow.service.SupplierInvoiceService;
@@ -28,7 +27,6 @@ public class ProcurementController {
     private final ru.yurch.engflow.security.AccessService access;
     private final ProcurementService service;
     private final ProjectService projects;
-    private final ProjectItemService projectItems;
     private final OrganizationService organizations;
     private final SupplierDeliveryService deliveries;
     private final SupplierInvoiceService invoices;
@@ -37,14 +35,12 @@ public class ProcurementController {
             ru.yurch.engflow.security.AccessService access,
             ProcurementService service,
             ProjectService projects,
-            ProjectItemService projectItems,
             OrganizationService organizations,
             SupplierDeliveryService deliveries,
             SupplierInvoiceService invoices) {
         this.access = access;
         this.service = service;
         this.projects = projects;
-        this.projectItems = projectItems;
         this.organizations = organizations;
         this.deliveries = deliveries;
         this.invoices = invoices;
@@ -58,7 +54,9 @@ public class ProcurementController {
             Model model) {
         sort = java.util.Set.of("supplier", "sequence", "created", "status").contains(sort) ? sort : "created";
         direction = "asc".equals(direction) ? "asc" : "desc";
-        var procurements = service.findByProject(projectId, sort, direction);
+        var procurements = service.findByProject(projectId, sort, direction).stream()
+                .filter(p -> ContractContext.includes(model, p.getContractLineId()))
+                .toList();
         model.addAttribute("sort", sort);
         model.addAttribute("direction", direction);
         model.addAttribute("project", projects.findById(projectId));
@@ -79,9 +77,15 @@ public class ProcurementController {
     }
 
     @PostMapping
-    public String create(@PathVariable Long projectId, @ModelAttribute Procurement procurement, RedirectAttributes redirect, Model model) {
+    public String create(
+            @PathVariable Long projectId,
+            @ModelAttribute Procurement procurement,
+            @RequestParam(required = false) java.util.List<Long> lineItemIds,
+            @RequestParam(required = false) java.util.List<BigDecimal> lineQuantities,
+            RedirectAttributes redirect,
+            Model model) {
         try {
-            Procurement saved = service.create(projectId, procurement);
+            Procurement saved = service.createWithLines(projectId, procurement, requested(lineItemIds, lineQuantities));
             redirect.addFlashAttribute("successMessage", "Закупка создана");
             return redirect(projectId, saved.getId());
         } catch (RuntimeException exception) {
@@ -89,10 +93,71 @@ public class ProcurementController {
                 throw denied;
             }
             model.addAttribute("errorMessage", exception.getMessage());
+            procurement.setId(null);
             model.addAttribute("procurement", procurement);
+            if (lineItemIds != null && lineQuantities != null && lineItemIds.size() == lineQuantities.size()) {
+                model.addAttribute("draftItems", requested(lineItemIds, lineQuantities));
+            }
             formData(projectId, "Новая закупка", model);
             return "procurements/form";
         }
+    }
+
+    public record AvailableOption(Long id, String label, BigDecimal remaining, BigDecimal step, String unit) {
+    }
+
+    @GetMapping("/available-items")
+    @org.springframework.web.bind.annotation.ResponseBody
+    public java.util.List<AvailableOption> availableItems(
+            @PathVariable Long projectId,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) Long contractLineId,
+            @RequestParam(required = false) Long procurementId) {
+        if (!access.project(projectId)) {
+            throw new org.springframework.security.access.AccessDeniedException("Недостаточно прав на проект");
+        }
+        if (procurementId != null) {
+            var order = service.find(projectId, procurementId);
+            supplierId = order.getSupplier().getId();
+            contractLineId = order.getContractLineId();
+        } else if (supplierId == null || contractLineId == null) {
+            return java.util.List.of();
+        }
+        return service.availableItems(projectId, contractLineId, supplierId, procurementId).stream().map(a -> {
+            var item = a.item().getCatalogItem();
+            return new AvailableOption(a.item().getId(), java.util.Objects.toString(item.getDesignation(), "") + " — " + item.getName(),
+                    a.remaining(), item.getQuantityStep(), item.getUnit());
+        }).toList();
+    }
+
+    @PostMapping("/{id}/lines/bulk")
+    public String addLines(
+            @PathVariable Long projectId,
+            @PathVariable Long id,
+            @RequestParam(required = false) java.util.List<Long> lineItemIds,
+            @RequestParam(required = false) java.util.List<BigDecimal> lineQuantities,
+            RedirectAttributes redirect) {
+        try {
+            service.addLines(projectId, id, requested(lineItemIds, lineQuantities));
+            redirect.addFlashAttribute("successMessage", "Позиции добавлены в закупку");
+        } catch (IllegalArgumentException | IllegalStateException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+        }
+        return redirect(projectId, id);
+    }
+
+    private java.util.List<ProcurementService.RequestedItem> requested(java.util.List<Long> ids, java.util.List<BigDecimal> quantities) {
+        if (ids == null || ids.isEmpty()) {
+            return java.util.List.of();
+        }
+        if (quantities == null || ids.size() != quantities.size()) {
+            throw new IllegalArgumentException("Для каждой позиции укажите количество");
+        }
+        var result = new java.util.ArrayList<ProcurementService.RequestedItem>();
+        for (int i = 0; i < ids.size(); i++) {
+            result.add(new ProcurementService.RequestedItem(ids.get(i), quantities.get(i)));
+        }
+        return result;
     }
 
     @GetMapping("/from-configuration")
@@ -104,13 +169,20 @@ public class ProcurementController {
             Model model,
             RedirectAttributes redirect) {
         try {
-            var selected = service.selectedForConfiguration(projectId, procurementSupplierId, itemIds, allowUnlistedSupplier);
+            Long scope = (Long) model.getAttribute("scopeId");
+            var selected = scope == null
+                    ? service.selectedForConfiguration(projectId, procurementSupplierId, itemIds, allowUnlistedSupplier)
+                    : service.selectedForConfiguration(projectId, procurementSupplierId, itemIds, allowUnlistedSupplier, scope);
+            var contract = scope == null ? null : service.context(projectId, scope);
+            model.addAttribute("chosen", contract);
             model.addAttribute("project", projects.findById(projectId));
             model.addAttribute("supplier", organizations.findById(procurementSupplierId));
             model.addAttribute("items", selected);
             model.addAttribute("allowUnlistedSupplier", allowUnlistedSupplier);
             model.addAttribute("remaining", selected.stream().collect(Collectors.toMap(ProjectItem::getId,
-                    item -> item.getRequiredQuantity().subtract(service.progress(item).plannedQuantity()))));
+                    item -> !model.containsAttribute("activeLines")
+                            ? item.getRequiredQuantity().subtract(service.progress(item).plannedQuantity())
+                            : service.remaining(item, contract))));
             return "procurements/configuration-draft";
         } catch (RuntimeException exception) {
             if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
@@ -134,8 +206,12 @@ public class ProcurementController {
             return configurationDraft(projectId, procurementSupplierId, itemIds, allowUnlistedSupplier, model, redirect);
         }
         try {
-            Procurement saved = service.createFromConfiguration(projectId, procurementSupplierId, itemIds, requestedQuantities,
-                    allowUnlistedSupplier);
+            Long scope = (Long) model.getAttribute("scopeId");
+            Procurement saved = model.containsAttribute("activeLines")
+                    ? service.createFromConfiguration(projectId, procurementSupplierId, itemIds, requestedQuantities, allowUnlistedSupplier,
+                            scope == null && model.containsAttribute("preliminary") ? 0L : scope)
+                    : service.createFromConfiguration(projectId, procurementSupplierId, itemIds, requestedQuantities,
+                            allowUnlistedSupplier);
             redirect.addFlashAttribute("successMessage", "Закупка создана");
             return redirect(projectId, saved.getId());
         } catch (RuntimeException exception) {
@@ -147,14 +223,34 @@ public class ProcurementController {
         }
     }
 
+    @PostMapping("/{id}/bind")
+    public String bind(
+            @PathVariable Long projectId,
+            @PathVariable Long id,
+            @RequestParam Long contractLineId,
+            RedirectAttributes redirect) {
+        try {
+            service.bindContract(projectId, id, contractLineId);
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            redirect.addFlashAttribute("errorMessage", ex.getMessage());
+        }
+        return redirect(projectId, id);
+    }
+
     @GetMapping("/{id}")
     public String details(@PathVariable Long projectId, @PathVariable Long id, Model model) {
         Procurement procurement = service.find(projectId, id);
         var procurementLines = service.lines(id);
-        var availableItems = projectItems.findByProject(projectId);
+        var available = service.availableItems(projectId, procurement.getContractLineId(), procurement.getSupplier().getId(), id);
+        var availableItems = available.stream().map(ProcurementService.AvailableItem::item).toList();
+        var remainingToPlan = available.stream()
+                .collect(Collectors.toMap(a -> a.item().getId(), ProcurementService.AvailableItem::remaining));
         model.addAttribute("project", procurement.getProject());
         model.addAttribute("procurement", procurement);
         model.addAttribute("procurementLines", procurementLines);
+        if (procurement.getContractLine() == null) {
+            model.addAttribute("comparison", service.comparison(projectId, procurementLines));
+        }
         var procurementInvoices = service.invoices(id);
         model.addAttribute("receivable", invoices.receivable(procurementInvoices, id));
         model.addAttribute("invoices", procurementInvoices);
@@ -167,8 +263,7 @@ public class ProcurementController {
         model.addAttribute("status", service.status(procurement));
         model.addAttribute("newLine", new ProcurementLine());
         model.addAttribute("projectItems", availableItems);
-        model.addAttribute("remainingToPlan", availableItems.stream().collect(Collectors.toMap(ProjectItem::getId,
-                item -> item.getRequiredQuantity().subtract(service.progress(item).plannedQuantity()).max(BigDecimal.ZERO))));
+        model.addAttribute("remainingToPlan", remainingToPlan);
         model.addAttribute("lineMax", procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, service::maxAllowed)));
         model.addAttribute("lineEditable",
                 procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, service::isLineQuantityEditable)));

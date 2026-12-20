@@ -4,10 +4,11 @@
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide">
-    <a class="back-link" th:href="@{/projects/{p}/laser-cutting(p=${order.project.id})}">← К лазерной резке</a>
+    <a th:unless="${param.contractReturn!=null and order.contractLine!=null}" class="back-link" th:href="@{/projects/{p}/laser-cutting(p=${order.project.id})}">← К лазерной резке</a>
+    <a class="back-link" th:if="${param.contractReturn!=null and order.contractLine!=null}" th:href="@{/contracts/{c}/laser-cutting(c=${order.contractLine.contract.id},contractLineIds=${param.contractReturn[0]},history=${param.contractReturnHistory!=null?param.contractReturnHistory[0]:false})}">← К разделу договора</a>
     <header class="page-header">
         <div>
-            <h1 class="page-title">Заказ лазерной резки</h1>
+            <h1 class="page-title">Заказ лазерной резки</h1><small class="cell-meta" th:if="${order!=null and order.contractLine!=null}" th:text="${order.contractLabel}"></small>
             <p class="page-subtitle" th:text="${order.manufacturerOrganization.shortName?:order.manufacturerOrganization.name}"></p>
         </div>
         <div class="header-actions">
@@ -34,10 +35,10 @@
         <button id="add-laser-to-act-button" class="btn btn-primary btn-sm" type="submit" form="add-laser-to-act" disabled>Добавить в существующий акт</button>
     </div>
     <th:block th:with="createUrl=@{/transfer-acts/new}"><th:block th:if="${permissions.project(order.project.id)}"><form id="create-laser-act" method="get" th:action="@{/transfer-acts/new}">
-        <input type="hidden" name="projectId" th:value="${order.project.id}">
+        <input type="hidden" name="contractLineId" th:value="${order.contractLineId}"><input type="hidden" name="projectId" th:value="${order.project.id}">
     </form></th:block></th:block>
     <th:block th:with="postUrl=@{/transfer-acts/add-laser}"><th:block th:if="${permissions.project(order.project.id)}"><form id="add-laser-to-act" method="post" th:action="@{/transfer-acts/add-laser}">
-        <input type="hidden" name="projectId" th:value="${order.project.id}">
+        <input type="hidden" name="contractLineId" th:value="${order.contractLineId}"><input type="hidden" name="projectId" th:value="${order.project.id}">
     </form></th:block></th:block>
     <section class="content-card mt-3">
         <div class="content-card-header"><h2>Позиции</h2></div>

@@ -38,7 +38,10 @@ public class TransferActService {
     private final LaserCuttingService laserCutting;
     private final OrganizationService organizations;
 
+    private final ContractDemandService demand;
+
     public TransferActService(
+            ContractDemandService demand,
             ProductionBalance production,
             TransferActRepository acts,
             TransferActItemRepository items,
@@ -48,6 +51,7 @@ public class TransferActService {
             ru.yurch.engflow.repository.LaserCuttingItemRepository laserItems,
             LaserCuttingService laserCutting,
             OrganizationService organizations) {
+        this.demand = demand;
         this.production = production;
         this.acts = acts;
         this.items = items;
@@ -61,6 +65,10 @@ public class TransferActService {
 
     public List<TransferAct> findAll() {
         return acts.findAllByOrderByYearDescNumberDesc();
+    }
+
+    public List<TransferAct> findByContractLines(java.util.Set<Long> ids) {
+        return ids.isEmpty() ? List.of() : acts.findByContractLine_IdInOrderByActDateDescIdDesc(ids);
     }
 
     public List<TransferAct> findByProject(Long projectId) {
@@ -83,7 +91,12 @@ public class TransferActService {
     }
 
     public TransferAct prepare(Long projectId, List<Long> allocationIds, List<Long> laserItemIds) {
+        return prepare(projectId, allocationIds, laserItemIds, null);
+    }
+
+    public TransferAct prepare(Long projectId, List<Long> allocationIds, List<Long> laserItemIds, Long context) {
         TransferAct act = new TransferAct();
+        act.assignContract(demand.require(projectId, context));
         act.setActDate(java.time.LocalDate.now());
         act.setProject(projects.findById(projectId));
         ru.yurch.engflow.model.Organization defaultManufacturer = organizations.findDefaultTransferActManufacturer();
@@ -96,7 +109,7 @@ public class TransferActService {
             if (allocation.getProjectSubsection() == null) {
                 throw new IllegalArgumentException("Для передачи в цех необходимо указать подраздел");
             }
-            BigDecimal remaining = remaining(allocation);
+            BigDecimal remaining = remaining(allocation, act);
             if (remaining.signum() <= 0) {
                 throw new IllegalArgumentException(
                         "Все требуемое количество для «" + allocation.getProjectItem().getCatalogItem().getName() + "» уже передано в цех");
@@ -132,6 +145,7 @@ public class TransferActService {
         Project project = requireProject(act, false);
         act.setId(null);
         act.setProject(project);
+        act.assignContract(demand.require(project.getId(), act.getContractLineId()));
         act.setManufacturerOrganization(organizations.selectable(requireManufacturer(act).getId(), null));
         act.setTransferred(false);
         int year = act.getActDate().getYear();
@@ -184,6 +198,14 @@ public class TransferActService {
 
     @Transactional
     public void finalizeAct(Long id) {
+        jdbc.queryForList("select id from transfer_acts where id=? for update", id);
+        jdbc.queryForList("""
+                select id from contract_lines where id=(select contract_line_id from transfer_acts where id=?) for update
+                """, id);
+        jdbc.queryForList("""
+                select id from project_items where id in (select a.project_item_id from project_item_allocations a
+                join transfer_act_items t on t.project_item_allocation_id=a.id where t.transfer_act_id=?) order by id for update
+                """, id);
         TransferAct act = findById(id);
         requireDraft(act);
         if (act.getItems().isEmpty()) {
@@ -193,7 +215,7 @@ public class TransferActService {
         Map<Long, BigDecimal> quantities = new java.util.TreeMap<>();
         act.getItems().stream().filter(row -> row.getProjectItemAllocation() != null).forEach(
                 row -> quantities.merge(row.getProjectItemAllocation().getProjectItem().getId(), row.getQuantity(), BigDecimal::add));
-        production.check(quantities);
+        production.check(act.getContractLineId(), quantities);
         act.setTransferred(true);
     }
 
@@ -282,7 +304,7 @@ public class TransferActService {
                     .filter(line -> line.getProjectItemAllocation() != null)
                     .filter(line -> Objects.equals(line.getProjectItemAllocation().getId(), source.getId()))
                     .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
-            BigDecimal quantity = remaining(source).subtract(current).max(BigDecimal.ZERO);
+            BigDecimal quantity = remaining(source, act).subtract(current).max(BigDecimal.ZERO);
             if (quantity.signum() <= 0) {
                 throw new IllegalArgumentException("Позиция «" + source.getProjectItem().getCatalogItem().getName()
                         + "» уже полностью включена в акт");
@@ -324,6 +346,24 @@ public class TransferActService {
         return items.transferredByProject(projectId).stream().collect(Collectors.toMap(row -> (Long) row[0], row -> (BigDecimal) row[1]));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    public BigDecimal transferred(Long allocation, Long context) {
+        return jdbc.queryForObject("""
+                select coalesce(sum(t.quantity),0) from transfer_act_items t join transfer_acts a on a.id=t.transfer_act_id
+                where t.project_item_allocation_id=? and a.transferred and a.contract_line_id=?
+                """, BigDecimal.class, allocation, context);
+    }
+
+    public BigDecimal remaining(ProjectItemAllocation allocation, TransferAct act) {
+        var line = act.getContractLine() == null
+                ? demand.require(act.getProject().getId(), act.getContractLineId())
+                : act.getContractLine();
+        return ContractDemandService.required(allocation.getQuantity(), line)
+                .subtract(transferred(allocation.getId(), line.getId())).max(BigDecimal.ZERO);
+    }
+
     public BigDecimal remaining(ProjectItemAllocation allocation) {
         return allocation.getQuantity().subtract(transferred(allocation.getId())).max(BigDecimal.ZERO);
     }
@@ -334,7 +374,7 @@ public class TransferActService {
                 .filter(line -> line.getProjectItemAllocation() != null)
                 .filter(line -> Objects.equals(line.getProjectItemAllocation().getId(), allocation.getId()))
                 .map(TransferActItem::getQuantity).reduce(BigDecimal.ZERO, BigDecimal::add);
-        return remaining(allocation).subtract(current).max(BigDecimal.ZERO);
+        return remaining(allocation, act).subtract(current).max(BigDecimal.ZERO);
     }
 
     public BigDecimal remainingLaserForAct(LaserCuttingItem source, Long actId) {
@@ -395,7 +435,7 @@ public class TransferActService {
         }
         requested.forEach((id, quantity) -> {
             ProjectItemAllocation allocation = findAllocation(project.getId(), id);
-            BigDecimal available = remaining(allocation);
+            BigDecimal available = remaining(allocation, act);
             if (quantity.compareTo(available) > 0) {
                 throw new IllegalArgumentException("Передаваемое количество для «" + allocation.getProjectItem().getCatalogItem().getName()
                         + "» превышает остаток " + available.stripTrailingZeros().toPlainString());
@@ -403,6 +443,9 @@ public class TransferActService {
         });
         requestedLaser.forEach((id, quantity) -> {
             LaserCuttingItem source = findLaserItem(project.getId(), id);
+            if (!act.getContractLineId().equals(source.getLaserCuttingOrder().getContractLineId())) {
+                throw new IllegalArgumentException("Заказ резки относится к другому договору");
+            }
             BigDecimal available = laserCutting.remainingForAct(source, act.getId());
             if (quantity.compareTo(available) > 0) {
                 throw new IllegalArgumentException("Передаваемое количество для «" + source.getName()

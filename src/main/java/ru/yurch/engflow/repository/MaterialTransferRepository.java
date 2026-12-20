@@ -8,8 +8,12 @@ import ru.yurch.engflow.model.MaterialTransfer;
 
 public interface MaterialTransferRepository extends JpaRepository<MaterialTransfer, Long> {
 
+    @EntityGraph(attributePaths = {"contractLine.contract", "project", "recipientOrganization"})
+    List<MaterialTransfer> findByContractLine_IdInOrderByTransferDateDescIdDesc(java.util.Set<Long> ids);
+
     @EntityGraph(
             attributePaths = {
+                    "contractLine.contract",
                     "project",
                     "recipientOrganization",
                     "items",
@@ -21,6 +25,7 @@ public interface MaterialTransferRepository extends JpaRepository<MaterialTransf
     @Override
     @EntityGraph(
             attributePaths = {
+                    "contractLine.contract",
                     "project",
                     "recipientOrganization",
                     "items",
