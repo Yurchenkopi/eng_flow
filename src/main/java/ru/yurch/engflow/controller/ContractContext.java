@@ -19,6 +19,7 @@ import ru.yurch.engflow.service.ContractService;
 @ControllerAdvice(
         assignableTypes = {
                 ProjectConfigurationController.class,
+                ContractController.class,
                 ProcurementController.class,
                 LaserCuttingController.class,
                 ProjectTransferActController.class,
@@ -105,6 +106,10 @@ public class ContractContext {
                 ? "?contractLineId=" + value
                 : "?contractLineIds=" + value);
         model.addAttribute("scopeLabel", label + " · " + units + " уст.");
+        model.addAttribute("scopeTitle", !selected.isEmpty() && selected.size() == eligible.size()
+                ? (project ? "Все договоры" : "Все проекты")
+                : label);
+        model.addAttribute("scopeUnits", units);
         model.addAttribute("scopeId", selected.size() == 1 ? selected.getFirst().getId() : null);
     }
 

@@ -14,19 +14,21 @@
     <form th:if="${operational}" class="configuration-tiles" method="get" th:action="@{${configurationPath}}" aria-label="Быстрые фильтры">
         <input type="hidden" name="contractLineIds" th:value="${scopeValue}">
         <th:block th:replace="~{project-items/workspace :: preserveFilters(false)}"></th:block>
-        <button th:each="tile : ${configuration.counts}" class="configuration-tile" type="submit" name="quick"
+        <button th:each="tile : ${configuration.counts}" class="configuration-tile summary-tile" type="submit" name="quick"
                 th:value="${tile.key}" th:attr="aria-pressed=${tile.key==configuration.quick}">
             <span th:text="${tile.key.label}"></span><strong th:text="${tile.value}"></strong>
         </button>
     </form>
     <div th:unless="${operational}" class="configuration-tiles" aria-label="Быстрые фильтры">
-        <button type="button" class="configuration-tile" aria-pressed="true"><span>Всего позиций</span><strong th:text="${rows}"></strong></button>
+        <button type="button" class="configuration-tile summary-tile" aria-pressed="true"><span>Всего позиций</span><strong th:text="${rows}"></strong></button>
         <button th:each="label : ${ {'Не запрошено','Ожидается счёт','Ожидается поставка','К передаче в цех'} }"
-                class="configuration-tile" type="button" disabled title="Доступно для действующих договоров">
+                class="configuration-tile summary-tile" type="button" disabled title="Доступно для действующих договоров">
             <span th:text="${label}"></span><strong>—</strong>
         </button>
     </div>
 </div>
+
+<div class="table-actions workspace-actions" th:fragment="engineeringActions(project)"><a class="btn btn-secondary btn-sm" th:href="@{/projects/{id}/assemblies(id=${project.id})}">Разделы</a><th:block th:with="createUrl=@{/projects/{id}/items/new(id=${project.id})}"><th:block th:if="${permissions.canCreateAt(createUrl)}"><a class="btn btn-primary btn-sm" th:href="@{/projects/{id}/items/new(id=${project.id})}">+ Добавить позицию</a></th:block></th:block></div>
 
 <div th:fragment="tree(operational, contractMode)" class="configuration-tree-toolbar">
     <strong>Раскрытие дерева</strong>
@@ -59,5 +61,8 @@
        th:if="${required!=null?required.signum()>0:sent.signum()>0}"
        th:classappend="${required!=null and sent.compareTo(required)<0?'workshop-incomplete':''}"
        th:text="${'В цехе '+sent.stripTrailingZeros().toPlainString()+(required!=null?' / '+required.stripTrailingZeros().toPlainString():'')}"></small>
+<div class="filter-footer" th:fragment="applyFilter">
+    <button type="button" class="btn btn-primary btn-sm" data-apply-filter>Применить</button>
+</div>
 </body>
 </html>

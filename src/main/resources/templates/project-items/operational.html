@@ -7,24 +7,23 @@
     <th:block th:if="${contractMode}"><th:block th:replace="~{contracts/workspace :: header}"></th:block></th:block>
     <th:block th:unless="${contractMode}">
         <a class="back-link" th:href="@{/projects/{p}(p=${project.id})}">← К проекту</a>
-        <header class="page-header"><div class="configuration-title"><h1 class="page-title" th:text="${project.designation}"></h1>
-            <p class="page-subtitle" th:text="${project.name}"></p></div></header>
         <nav th:replace="~{fragments/layout :: projectNavigation(${project},'configuration')}"></nav>
     </th:block>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <div th:replace="~{project-items/workspace :: tiles(${configuration.rows.size()}, ${!planning})}"></div>
     <div th:if="${!planning and activeLines!=null and !activeLines.empty}">
         <div th:replace="~{fragments/layout :: contractSelection(${configurationPath}, ${!contractMode})}"></div>
     </div>
-    <form class="page-toolbar configuration-toolbar calculation-toolbar" id="calculated-filters" data-configuration-filters method="get" th:action="@{${configurationPath}}">
+    <div th:replace="~{project-items/workspace :: tiles(${configuration.rows.size()}, ${!planning})}"></div>
+    <section class="content-card workspace-panel">
+<form class="page-toolbar configuration-toolbar calculation-toolbar" id="calculated-filters" data-configuration-filters method="get" th:action="@{${configurationPath}}">
         <input th:unless="${planning}" type="hidden" name="quick" th:value="${configuration.quick}">
         <input type="hidden" name="contractLineIds" th:value="${scopeValue}">
         <input th:if="${planning}" type="hidden" name="planning" value="true">
-        <input class="form-control" name="search" th:value="${filters.search}" placeholder="Обозначение, наименование, производитель или раздел">
+        <label class="workspace-search"><input type="search" aria-label="Поиск изделий в комплектации" class="form-control" name="search" th:value="${filters.search}" placeholder="Обозначение, наименование, производитель или раздел"></label>
         <select class="form-select" name="supplierId"><option value="">Все поставщики</option>
             <option th:each="s:${suppliers}" th:value="${s.id}" th:selected="${s.id==filters.supplierId}" th:text="${s.shortName?:s.name}"></option>
         </select>
-        <details class="context-picker">
+        <details class="context-picker" data-composite>
             <summary class="btn btn-secondary btn-sm">Разделы и подразделы</summary>
             <div class="content-card context-options p-3" data-allocation-tree>
                 <div th:each="p:${configuration.tree}" class="mb-2" data-tree-branch>
@@ -37,9 +36,10 @@
                         </label>
                     </div>
                 </div>
+                <div th:replace="~{project-items/workspace :: applyFilter}"></div>
             </div>
         </details>
-        <details class="context-picker">
+        <details class="context-picker" data-composite>
             <summary class="btn btn-secondary btn-sm">Дополнительно</summary>
             <div class="content-card context-options context-narrow p-3">
                 <label class="form-label w-100">Производитель<input class="form-control form-control-sm" name="manufacturer" th:value="${filters.manufacturer}"></label>
@@ -58,13 +58,17 @@
                     <option value="quantity" th:selected="${filters.sort=='quantity'}">Количество</option><option value="manufacturer" th:selected="${filters.sort=='manufacturer'}">Производитель</option>
                     <option value="section" th:selected="${filters.sort=='section'}">Раздел</option></select></label>
                 <select class="form-select form-select-sm mb-2" name="direction" aria-label="Направление"><option value="asc">По возрастанию</option><option value="desc" th:selected="${filters.direction=='desc'}">По убыванию</option></select>
+                <div th:replace="~{project-items/workspace :: applyFilter}"></div>
             </div>
         </details>
         <a class="btn btn-ghost btn-sm" th:href="@{${configurationPath+(planning?'?planning=true':'?contractLineIds='+scopeValue)}}">Сбросить</a>
     </form>
-    <div th:if="${!filters.summary().isEmpty()}" class="small text-muted mb-2" th:text="${filters.summary()}"></div>
-    <div th:if="${configuration.filtered}" class="text-muted small mb-2">Количество отражает выбранные распределения. Закупочные показатели относятся к полной потребности позиции договора.</div>
-    <div th:replace="~{project-items/workspace :: tree(true, ${contractMode})}"></div>
+    <div th:if="${!filters.summary().isEmpty()}" class="configuration-table-tools text-muted small" th:text="${filters.summary()}"></div>
+    <div th:if="${configuration.filtered}" class="configuration-table-tools text-muted small">Количество отражает выбранные распределения. Закупочные показатели относятся к полной потребности позиции договора.</div>
+
+    <th:block th:if="${!contractMode}">
+        <div th:replace="~{project-items/workspace :: engineeringActions(${project})}"></div>
+    </th:block>
     <div class="table-actions configuration-bulk" data-product-actions hidden>
         <strong data-selection-count aria-live="polite"></strong>
         <form id="batch-buy" class="d-flex flex-wrap gap-2" method="post" th:action="@{/configuration/purchase-plan}" th:if="${canBuy}">
@@ -114,7 +118,7 @@
             <strong th:each="v:${cost.totals}" th:text="${@money.format(v.value,v.key)+' '}"></strong>
             <small th:if="${cost.missingPriceLines>0}" th:text="${'Без цены: '+cost.missingPriceLines}"></small></span>
     </div>
-    <section class="content-card">
+    <div th:replace="~{project-items/workspace :: tree(true, ${contractMode})}"></div>
         <div class="table-responsive"><table class="table data-table configuration-table mb-0" id="calculated-table">
             <thead><tr><th class="selection-cell"><input th:unless="${planning}" class="form-check-input" type="checkbox" data-select-visible aria-label="Выбрать все изделия"></th><th>№</th><th>Обозначение</th><th>Наименование</th><th>Производитель</th><th>Поставщик</th><th>Количество</th><th>Ед.</th><th>Раздел</th><th>Закупка</th><th>Примечание</th></tr></thead>
             <tbody th:each="row,stat:${configuration.rows}" th:with="p=${row.product},root=${'p'+p.catalogId}">
@@ -172,5 +176,6 @@
             </tbody>
             <tbody th:if="${configuration.rows.empty}"><tr><td colspan="11"><div class="empty-state">Нет позиций в выбранном контексте</div></td></tr></tbody>
         </table></div>
+        <div class="workspace-footer" th:text="${'Показано изделий: '+configuration.rows.size()+' из '+configuration.counts.get(T(ru.yurch.engflow.service.CalculatedConfigurationService.QuickFilter).ALL)}"></div>
     </section>
 </main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script th:src="@{/js/calculated-configuration.js}"></script></body></html>

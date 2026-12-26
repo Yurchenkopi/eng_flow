@@ -1,21 +1,31 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <body>
-<nav th:fragment="navigation(activePage)" class="navbar navbar-expand-lg app-header">
+<nav th:fragment="navigation(activePage)" class="app-header" aria-label="Главная навигация">
     <div class="app-header-inner">
-        <a class="navbar-brand fw-semibold" th:href="@{/}">EngFlow</a>
-        <div class="navbar-nav">
-            <a class="nav-link" th:classappend="${activePage == 'home'} ? ' active'" th:href="@{/}">Главная</a>
-            <a class="nav-link" th:classappend="${activePage == 'projects'} ? ' active'" th:href="@{/projects}">Проекты</a>
-            <a class="nav-link" th:classappend="${activePage == 'invoices'} ? ' active'" th:href="@{/invoices}">Счета</a>
-            <a class="nav-link" th:classappend="${activePage == 'catalog-items'} ? ' active'" th:href="@{/catalog-items}">Изделия</a>
-            <a class="nav-link" th:classappend="${activePage == 'organizations'} ? ' active'" th:href="@{/organizations}">Организации</a>
-            <a class="nav-link" th:if="${permissions.admin()}" th:classappend="${activePage=='users'}?'active'" th:href="@{/admin/users}">Пользователи</a>
+        <a class="navbar-brand" th:href="@{/}" aria-label="EngFlow — главная">
+            <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span>Eng<span class="brand-accent">Flow</span></span>
+        </a>
+        <button type="button" class="btn app-menu-toggle" aria-expanded="false" aria-controls="app-menu">
+            <span aria-hidden="true">☰</span> Меню
+        </button>
+        <div class="navbar-nav" id="app-menu">
+            <a class="nav-link" th:classappend="${activePage == 'home'} ? ' active'" th:attr="aria-current=${activePage=='home'?'page':null}" th:href="@{/}">Главная</a>
+            <a class="nav-link" th:classappend="${activePage == 'projects'} ? ' active'" th:attr="aria-current=${activePage=='projects'?'page':null}" th:href="@{/projects}">Проекты</a>
+            <a class="nav-link" th:classappend="${activePage == 'invoices'} ? ' active'" th:attr="aria-current=${activePage=='invoices'?'page':null}" th:href="@{/invoices}">Счета</a>
+            <a class="nav-link" th:classappend="${activePage == 'catalog-items'} ? ' active'" th:attr="aria-current=${activePage=='catalog-items'?'page':null}" th:href="@{/catalog-items}">Изделия</a>
+            <a class="nav-link" th:classappend="${activePage == 'organizations'} ? ' active'" th:attr="aria-current=${activePage=='organizations'?'page':null}" th:href="@{/organizations}">Организации</a>
+            <a class="nav-link" th:if="${permissions.admin()}" th:classappend="${activePage=='users'}?'active'" th:attr="aria-current=${activePage=='users'?'page':null}" th:href="@{/admin/users}">Пользователи</a>
+        </div>
             <div class="account-menu" th:if="${currentUser!=null}">
                 <button class="account-toggle" type="button" aria-label="Учётная запись" title="Учётная запись"
                         aria-expanded="false" aria-controls="account-panel">
-                    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/>
-                        <path d="M5 19c1-6 13-6 14 0"/></svg><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                    <svg class="account-icon" aria-hidden="true" viewBox="0 0 24 24">
+                        <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+                    </svg>
+                    <span class="account-name" th:text="${currentUser.fullName}"></span>
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
                 <div id="account-panel" class="account-panel" hidden>
                     <div class="account-person"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/>
@@ -34,38 +44,55 @@
                     <form method="post" th:action="@{/logout}"><button class="dropdown-item"><svg viewBox="0 0 24 24">
                         <path d="M10 3H4v18h6m-1-9h12m-5-5 5 5-5 5"/></svg>Выйти из системы</button></form>
                 </div>
-                <script defer th:src="@{/js/account.js}"></script>
             </div>
-        </div>
+        <script defer th:src="@{/js/account.js}"></script>
     </div>
 </nav>
 
 <div th:fragment="projectNavigation(project, active)" th:with="base=${'/projects/'+project.id},suffix=${scopeSuffix?:''}">
-    <div class="text-muted small mb-2" th:if="${!permissions.project(project.id)}">Только просмотр</div>
-    <div class="text-muted small mb-2" th:text="${'Ответственные инженеры: '+(#strings.isEmpty(project.responsibleSummary)?'Не назначены':project.responsibleSummary)}"></div>
+    <header class="page-header project-heading">
+        <div>
+            <div class="project-identity">
+                <h1 class="page-title" th:text="${project.designation}"></h1>
+                <span class="page-subtitle" th:text="${project.name}"></span>
+            </div>
+            <span class="page-subtitle" th:if="${!permissions.project(project.id)}">Только просмотр · </span>
+            <span class="page-subtitle" th:text="${'Ответственные инженеры: '+(#strings.isEmpty(project.responsibleSummary)?'Не назначены':project.responsibleSummary)}"></span>
+        </div>
+        <a th:if="${active=='configuration' and selectedIds==null}" class="btn btn-outline-primary btn-sm"
+           th:href="@{/projects/{id}/contracts/demand(id=${project.id})}">План по черновикам</a>
+        <a th:if="${active=='overview' and permissions.project(project.id)}" class="btn btn-secondary btn-sm"
+           th:href="@{/projects/{id}/edit(id=${project.id})}">Редактировать</a>
+    </header>
     <nav class="nav nav-tabs project-navigation" aria-label="Разделы проекта">
+        <a class="nav-link" th:classappend="${active=='overview'}?'active'" th:attr="aria-current=${active=='overview'?'page':null}"
+           th:href="@{${base+suffix}}">Общие сведения</a>
+        <a class="nav-link" th:classappend="${active=='contracts'}?'active'" th:attr="aria-current=${active=='contracts'?'page':null}"
+           th:href="@{${base+'/contracts'+suffix}}">Договоры</a>
         <a class="nav-link" th:classappend="${active=='configuration'}?'active'" th:attr="aria-current=${active=='configuration'?'page':null}" th:href="@{${base+'/configuration'+suffix}}">Комплектация</a>
         <a class="nav-link" th:classappend="${active=='procurements'}?'active'" th:attr="aria-current=${active=='procurements'?'page':null}" th:href="@{${base+'/procurements'+suffix}}">Закупки</a>
         <a class="nav-link" th:classappend="${active=='material-transfers'}?'active'" th:attr="aria-current=${active=='material-transfers'?'page':null}" th:href="@{${'/material-transfers/projects/'+project.id+suffix}}">Накладные</a>
         <a class="nav-link" th:classappend="${active=='laser-cutting'}?'active'" th:attr="aria-current=${active=='laser-cutting'?'page':null}" th:href="@{${base+'/laser-cutting'+suffix}}">Лазерная резка</a>
         <a class="nav-link" th:classappend="${active=='acts'}?'active'" th:attr="aria-current=${active=='acts'?'page':null}" th:href="@{${base+'/transfer-acts'+suffix}}">Акты</a>
     </nav>
-    <div th:if="${configurationWorkspace!=true and activeLines!=null and !activeLines.empty}">
+    <div th:if="${active!='overview' and active!='contracts' and configurationWorkspace!=true and activeLines!=null and !activeLines.empty}">
         <div th:replace="~{fragments/layout :: contractSelection(${active=='material-transfers'?'/material-transfers/projects/'+project.id:base+'/'+(active=='acts'?'transfer-acts':active)},true)}"></div>
     </div>
 </div>
 
-<div th:fragment="contractSelection(path,projectMode)" class="d-flex gap-2 align-items-center my-2 flex-wrap">
-    <a th:if="${projectMode and configurationWorkspace!=true}" data-reset-context class="btn btn-sm" th:classappend="${selectedIds==null?'btn-primary':'btn-outline-secondary'}" th:href="@{${path}}">На одну установку</a>
-    <form th:if="${projectMode and configurationWorkspace==true}" method="get" th:action="@{${path}}">
-        <th:block th:replace="~{project-items/workspace :: preserveFilters(false)}"></th:block>
-        <button type="submit" class="btn btn-sm" th:classappend="${selectedIds==null?'btn-primary':'btn-outline-secondary'}"
-                th:attr="aria-pressed=${selectedIds==null}">На одну установку</button>
-    </form>
+<div th:fragment="contractSelection(path,projectMode)" class="workspace-context">
+    <strong th:text="${projectMode?'Контекст проекта':'Проекты договора'}"></strong>
+    <a th:if="${projectMode and configurationWorkspace!=true}" data-reset-context class="btn btn-sm" th:classappend="${selectedIds==null?'btn-primary':'btn-outline-secondary'}" th:href="@{${path}}">Все записи</a>
+    <div th:if="${projectMode and configurationWorkspace==true}" class="workspace-switch" aria-label="Режим комплектации">
+        <form method="get" th:action="@{${path}}">
+            <th:block th:replace="~{project-items/workspace :: preserveFilters(false)}"></th:block>
+            <button type="submit" class="btn" th:attr="aria-pressed=${selectedIds==null}">На одну установку</button>
+        </form>
+        <button type="button" class="btn" data-open-context th:attr="aria-pressed=${selectedIds!=null}">По договорам</button>
+    </div>
     <details class="context-picker" th:if="${projectMode or activeLines.size()>1}">
         <summary class="btn btn-sm btn-outline-primary"
-                 th:classappend="${configurationWorkspace==true and selectedIds!=null?'context-active':''}"
-                 th:text="${configurationWorkspace==true?(projectMode?'По договорам':'По проектам'):(selectedIds==null?'Выбрать договоры':scopeLabel)}"></summary>
+                 th:text="${selectedIds!=null and !selectedIds.empty ? scopeTitle : (projectMode?'Выбрать договоры':'Выбрать проекты')}"></summary>
         <form class="content-card p-3 context-options" method="get" th:action="@{${path}}" data-context-picker>
             <th:block th:if="${configurationWorkspace}">
                 <th:block th:replace="~{project-items/workspace :: preserveFilters(true)}"></th:block>
@@ -81,8 +108,8 @@
             <button th:if="${configurationWorkspace!=true}" type="submit" class="btn btn-primary btn-sm mt-2">Применить</button>
         </form>
     </details>
-    <span th:if="${(!projectMode and activeLines.size()<=1) or (configurationWorkspace==true and selectedIds!=null)}"
-          class="small text-muted" th:text="${scopeLabel}"></span>
+    <span th:if="${selectedIds!=null}"
+          class="small text-muted" th:text="${scopeUnits+' уст. · '+selectedIds.size()+(projectMode?' дог.':' пр.')}"></span>
     <a th:if="${!projectMode and activeLines.size()==1 and selectedIds.empty}" class="btn btn-outline-primary btn-sm"
        th:href="@{${path+(history==true?'?history=true':'')}}">Выбрать проект</a>
 </div>
@@ -90,6 +117,7 @@
 <form th:fragment="projectScope(path,mine)" method="get" th:action="@{${path}}" class="d-flex gap-2 mb-3"
  th:if="${permissions.admin() or permissions.lead()}">
 <input th:if="${category!=null}" type="hidden" name="category" th:value="${category}">
+<input th:if="${contractView==true}" type="hidden" name="view" value="contracts">
 <select name="mine" class="form-select form-select-sm w-auto">
 <option value="true" th:selected="${mine}">Мои проекты</option><option value="false" th:selected="${!mine}">Все проекты</option>
 </select><button class="btn btn-sm btn-outline-secondary">Показать</button></form>
@@ -102,7 +130,7 @@
     <title th:text="${title + ' — EngFlow'}">EngFlow</title>
     <link th:href="@{/css/bootstrap.min.css}" rel="stylesheet">
     <link th:href="@{/css/app.css}" rel="stylesheet">
-    <style id="interface-theme" th:attr="data-interface-style=${currentUser.settings.style}" th:if="${currentUser!=null}" th:text="${currentUser.settings.css()}"></style>
+    <style id="interface-theme" th:attr="data-interface-style=${currentUser.settings.style},data-dark-header=${currentUser.settings.darkHeader}" th:if="${currentUser!=null}" th:text="${currentUser.settings.css()}"></style>
 </th:block>
 
 <div th:fragment="messages" class="flash-stack" th:if="${successMessage != null or errorMessage != null}">

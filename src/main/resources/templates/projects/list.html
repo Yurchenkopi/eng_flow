@@ -4,28 +4,64 @@
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide" th:with="hasActions=${permissions.hasProjectActions(projects)}">
-    <div class="d-flex justify-content-between align-items-start mb-3">
-        <div class="page-heading"><h1>Проекты</h1><p>Конструкции и установки EngFlow</p></div>
-        <th:block th:with="createUrl=@{/projects/new}"><th:block th:if="${permissions.canCreateAt(createUrl)}"><a class="btn btn-primary" th:href="@{/projects/new}">Новый проект</a></th:block></th:block>
-    </div>
+    <header class="page-header align-items-center gap-2 flex-wrap">
+        <h1 class="page-title" th:text="${contractView?'Договоры':'Проекты'}"></h1>
+        <nav class="workspace-switch" aria-label="Реестр проектов и договоров">
+            <a class="btn" th:attr="aria-current=${!contractView?'page':null}" th:href="@{/projects(mine=${mine})}">Проекты</a>
+            <a class="btn" th:attr="aria-current=${contractView?'page':null}"
+               th:href="@{/projects(view='contracts',mine=${mine})}">Договоры</a>
+        </nav>
+    </header>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <th:block th:replace="~{fragments/layout :: projectScope('/projects',${mine})}"></th:block>
-    <section class="content-card">
-        <div class="table-responsive">
+    <section class="content-card workspace-panel">
+        <div class="table-actions workspace-actions register-controls" th:if="${permissions.admin() or permissions.lead()}">
+            <th:block th:replace="~{fragments/layout :: projectScope('/projects',${mine})}"></th:block>
+            <a th:if="${!contractView and permissions.canCreateAt('/projects/new')}" class="btn btn-primary" th:href="@{/projects/new}">Новый проект</a>
+        </div>
+        <div class="table-responsive" th:unless="${contractView}">
             <table class="table table-sm app-table mb-0 align-middle">
-                <thead><tr><th>Обозначение</th><th>Наименование</th><th>Модификация</th><th>Заказчик</th><th>Ответственные инженеры</th><th>Статус</th><th class="text-end" title="В работе и изготовлено">По договорам</th><th>Завершен</th><th th:if="${hasActions}">Действия</th></tr></thead>
+                <thead><tr><th>Проект</th><th>Наименование</th><th>Статус</th><th class="text-end">Позиций в работе</th><th>Получено по комплектации</th><th>Модификация</th><th>Заказчик</th><th>Ответственные инженеры</th><th class="text-end" title="В работе и изготовлено">По договорам</th><th>Завершен</th><th th:if="${hasActions}">Действия</th></tr></thead>
                 <tbody>
                 <tr class="data-row-clickable" th:each="project : ${projects}" th:attr="data-href=@{/projects/{id}(id=${project.id})}">
                     <td class="text-nowrap"><a class="fw-semibold" th:href="@{/projects/{id}(id=${project.id})}" th:text="${project.designation}"></a></td>
                     <td th:text="${project.name}"></td>
+                    <td><span class="status-badge" th:classappend="${' status-' + #strings.toLowerCase(project.status.name())}" th:text="${project.status.displayName}"></span></td>
+                    <td class="text-end" th:text="${coverage[project.id]?.items ?: '—'}"></td>
+                    <td th:with="progress=${coverage[project.id]}">
+                        <span th:if="${progress==null}">—</span>
+                        <th:block th:if="${progress!=null}">
+                            <span th:text="${progress.percent+' %'}"></span>
+                            <progress class="coverage-meter" max="100" th:value="${progress.percent}"
+                                      th:attr="aria-label=${'Получено по комплектации проекта '+project.designation}"></progress>
+                        </th:block>
+                    </td>
                     <td th:text="${project.modificationName ?: '—'}"></td>
                     <td th:text="${summaries[project.id]?.customers ?: '—'}"></td>
-                    <td th:text="${project.responsibleSummary?:'—'}"></td><td><span class="status-badge" th:classappend="${' status-' + #strings.toLowerCase(project.status.name())}" th:text="${project.status.displayName}"></span></td>
+                    <td th:text="${project.responsibleSummary?:'—'}"></td>
                     <td class="text-end" th:text="${summaries[project.id]?.total() ?: 0}"></td>
                     <td class="text-nowrap" th:text="${project.completionDate != null ? #temporals.format(project.completionDate, 'dd.MM.yyyy') : '—'}"></td>
                     <td class="text-end" th:if="${hasActions}"><a th:if="${permissions.project(project.id)}" class="btn btn-sm btn-outline-secondary" th:href="@{/projects/{id}/edit(id=${project.id})}">Изменить</a></td>
                 </tr>
-                <tr th:if="${#lists.isEmpty(projects)}"><td th:colspan="${hasActions ? 9 : 8}" class="empty-state">Проекты пока не созданы</td></tr>
+                <tr th:if="${#lists.isEmpty(projects)}"><td th:colspan="${hasActions ? 11 : 10}" class="empty-state">Проекты пока не созданы</td></tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="table-responsive" th:if="${contractView}">
+            <table class="table data-table mb-0 align-middle">
+                <thead><tr><th>Договор</th><th>Дата</th><th>Заказчик</th><th>Проекты</th><th class="text-end">Установок</th></tr></thead>
+                <tbody>
+                <tr th:each="entry : ${registry}" th:with="contract=${entry.key}" class="data-row-clickable"
+                    th:attr="data-href=@{/contracts/{id}(id=${contract.id})}">
+                    <td><a class="fw-semibold" th:href="@{/contracts/{id}(id=${contract.id})}" th:text="${'№ '+contract.number}"></a></td>
+                    <td th:text="${#temporals.format(contract.contractDate,'dd.MM.yyyy')}"></td>
+                    <td th:text="${contract.customer.name}"></td>
+                    <td><div th:each="line : ${entry.value}">
+                        <a th:href="@{/projects/{id}(id=${line.project.id})}" th:text="${line.project.designation}"></a>
+                        <small class="text-muted" th:text="${' · '+line.status.label}"></small>
+                    </div></td>
+                    <td class="text-end" th:text="${#aggregates.sum(entry.value.![quantity])}"></td>
+                </tr>
+                <tr th:if="${registry.empty}"><td colspan="5" class="empty-state">По выбранным условиям договоров нет</td></tr>
                 </tbody>
             </table>
         </div>

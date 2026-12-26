@@ -1,4 +1,17 @@
 (() => {
+    const globalToggle = document.querySelector('.app-menu-toggle');
+    const globalPanel = document.getElementById('app-menu');
+    const showNavigation = open => globalToggle?.setAttribute('aria-expanded', String(open));
+    globalToggle?.addEventListener('click', () => showNavigation(globalToggle.getAttribute('aria-expanded') === 'false'));
+    document.addEventListener('click', event => {
+        if (!globalPanel?.contains(event.target) && !globalToggle?.contains(event.target)) showNavigation(false);
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && globalToggle?.getAttribute('aria-expanded') === 'true') {
+            showNavigation(false);
+            globalToggle.focus();
+        }
+    });
     const toggle = document.querySelector('.account-toggle');
     const panel = document.getElementById('account-panel');
     if (!toggle || !panel) return;

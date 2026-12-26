@@ -107,6 +107,28 @@ public class DashboardService {
         Long mineUser = mine ? current.require().id() : null;
         LocalDate today = LocalDate.now();
         List<Issue> issues = new ArrayList<>();
+        var projects = readProjects(mineUser, today, issues);
+        readInvoices(issues, mineUser);
+        Map<Category, Long> counts = new EnumMap<>(Category.class);
+        for (Category category : Category.values()) {
+            counts.put(category, 0L);
+        }
+        issues.forEach(issue -> counts.merge(issue.category(), 1L, Long::sum));
+        List<Issue> selected = issues.stream().filter(issue -> filter == null || issue.category() == filter)
+                .sorted(Comparator.comparing(Issue::category).thenComparing(Issue::date).thenComparing(Issue::subject)).toList();
+        int pageSize = current.settings().pageSize();
+        int pages = Math.max(1, (selected.size() + pageSize - 1) / pageSize);
+        int page = Math.max(1, Math.min(requestedPage, pages));
+        return new Dashboard(projects, counts,
+                selected.subList((page - 1) * pageSize, Math.min(page * pageSize, selected.size())), page, pages);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<ProjectRow> projectCoverage(boolean mine) {
+        return readProjects(mine ? current.require().id() : null, LocalDate.now(), new ArrayList<>());
+    }
+
+    private List<ProjectRow> readProjects(Long mineUser, LocalDate today, List<Issue> issues) {
         Map<Scope, Quantities> quantities = new HashMap<>();
         String lineSql = mineUser == null
                 ? LINES
@@ -134,19 +156,7 @@ public class DashboardService {
                 project.add(row, quantities.getOrDefault(new Scope(row.getLong("contract_line_id"), item), new Quantities()), issues);
             }
         }, scopeArgs);
-        readInvoices(issues, mineUser);
-        Map<Category, Long> counts = new EnumMap<>(Category.class);
-        for (Category category : Category.values()) {
-            counts.put(category, 0L);
-        }
-        issues.forEach(issue -> counts.merge(issue.category(), 1L, Long::sum));
-        List<Issue> selected = issues.stream().filter(issue -> filter == null || issue.category() == filter)
-                .sorted(Comparator.comparing(Issue::category).thenComparing(Issue::date).thenComparing(Issue::subject)).toList();
-        int pageSize = current.settings().pageSize();
-        int pages = Math.max(1, (selected.size() + pageSize - 1) / pageSize);
-        int page = Math.max(1, Math.min(requestedPage, pages));
-        return new Dashboard(projects.values().stream().map(ProjectSummary::row).toList(), counts,
-                selected.subList((page - 1) * pageSize, Math.min(page * pageSize, selected.size())), page, pages);
+        return projects.values().stream().map(ProjectSummary::row).toList();
     }
 
     private void readInvoices(List<Issue> issues, Long mineUser) {

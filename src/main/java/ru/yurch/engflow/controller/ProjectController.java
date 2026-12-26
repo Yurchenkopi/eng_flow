@@ -38,6 +38,7 @@ public class ProjectController {
     private final ProjectService projectService;
     private final OrganizationService organizationService;
     private final ProjectItemService projectItemService;
+    private final ru.yurch.engflow.service.DashboardService dashboard;
 
     public ProjectController(
             ContractService contracts,
@@ -45,18 +46,21 @@ public class ProjectController {
             ru.yurch.engflow.security.UserAdministrationService users,
             ProjectService projectService,
             OrganizationService organizationService,
-            ProjectItemService projectItemService) {
+            ProjectItemService projectItemService,
+            ru.yurch.engflow.service.DashboardService dashboard) {
         this.contracts = contracts;
         this.access = access;
         this.users = users;
         this.projectService = projectService;
         this.organizationService = organizationService;
         this.projectItemService = projectItemService;
+        this.dashboard = dashboard;
     }
 
     @ModelAttribute
     public void formReferenceData(Model model, @PathVariable(required = false) Long id) {
         var rows = contracts.all();
+        model.addAttribute("contractRows", rows);
         model.addAttribute("summaries", contracts.summaries(rows));
         model.addAttribute("memberCounts", rows.stream().collect(java.util.stream.Collectors.groupingBy(
                 l -> l.getContract().getId(), java.util.stream.Collectors.counting())));
@@ -73,11 +77,28 @@ public class ProjectController {
     }
 
     @GetMapping
-    public String list(@org.springframework.web.bind.annotation.RequestParam(required = false) Boolean mine, Model model) {
+    public String list(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Boolean mine,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String view,
+            @ModelAttribute(value = "contractRows", binding = false) java.util.List<ru.yurch.engflow.model.ContractLine> contractRows,
+            Model model) {
         boolean onlyMine = mine == null ? access.lead() && !access.admin() : mine;
+        var projects = projectService.findAll().stream()
+                .filter(p -> !onlyMine || p.getResponsibleEngineers().stream().anyMatch(u -> u.getId().equals(access.userId())))
+                .toList();
         model.addAttribute("mine", onlyMine);
-        model.addAttribute("projects", projectService.findAll().stream()
-                .filter(p -> !onlyMine || p.getResponsibleEngineers().stream().anyMatch(u -> u.getId().equals(access.userId()))).toList());
+        model.addAttribute("projects", projects);
+        boolean contractView = "contracts".equals(view);
+        model.addAttribute("contractView", contractView);
+        if (contractView) {
+            var ids = projects.stream().map(Project::getId).collect(java.util.stream.Collectors.toSet());
+            var rows = contractRows.stream().filter(line -> ids.contains(line.getProject().getId())).toList();
+            model.addAttribute("registry", rows.stream().collect(java.util.stream.Collectors.groupingBy(
+                    ru.yurch.engflow.model.ContractLine::getContract, java.util.LinkedHashMap::new, java.util.stream.Collectors.toList())));
+        } else {
+            model.addAttribute("coverage", dashboard.projectCoverage(onlyMine).stream().collect(
+                    java.util.stream.Collectors.toMap(ru.yurch.engflow.service.Dashboard.ProjectRow::id, row -> row)));
+        }
         return "projects/list";
     }
 
@@ -115,7 +136,16 @@ public class ProjectController {
     }
 
     @GetMapping("/{id}")
-    public String details(@PathVariable Long id, Model model) {
+    public String details(
+            @PathVariable Long id,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) Long contractLineId,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) String contractLineIds,
+            Model model) {
+        if (contractLineId != null || contractLineIds != null) {
+            var active = ContractContext.active(contracts.forProject(id));
+            String ids = contractLineIds != null ? contractLineIds : contractLineId.toString();
+            ContractContext.populate(model, active, ContractContext.select(active, ids), true);
+        }
         model.addAttribute("project", projectService.findById(id));
         var items = projectItemService.findByProject(id);
         model.addAttribute("configurationCount", items.size());

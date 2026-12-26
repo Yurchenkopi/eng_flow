@@ -7,8 +7,8 @@
     <div class="page-heading mb-3"><h1>Рабочий стол инженера</h1></div>
     <th:block th:replace="~{fragments/layout :: projectScope('/',${mine})}"></th:block>
     <div class="dashboard-metrics mb-3">
-        <a class="metric-card" href="#projects"><span>Активные проекты</span><strong th:text="${desk.projects.size()}"></strong></a>
-        <a class="metric-card" th:classappend="${category==metric.key}?'selected'" th:each="metric : ${desk.counts}" th:href="@{/#attention(mine=${mine},category=${metric.key})}">
+        <a class="summary-tile" href="#projects"><span>Активные проекты</span><strong th:text="${desk.projects.size()}"></strong></a>
+        <a class="summary-tile" th:attr="aria-current=${category==metric.key?'true':null}" th:each="metric : ${desk.counts}" th:href="@{/#attention(mine=${mine},category=${metric.key})}">
             <span th:title="${metric.key.name() == 'WORKSHOP' ? 'Учитываются уже полученные изделия, доступные для передачи в цех' : metric.key.label}" th:text="${metric.key.label}"></span><strong th:text="${metric.value}"></strong>
         </a>
     </div>
@@ -20,7 +20,7 @@
             <thead><tr><th>Проект</th><th>Наименование</th><th>Статус</th><th>Позиций</th>
                 <th title="Средняя доля полученного количества по позициям">Получено по комплектации</th><th>Состояния позиций</th></tr></thead>
             <tbody><tr th:each="p : ${desk.projects}">
-                <td><a th:href="@{/projects/{id}(id=${p.id})}" th:text="${p.designation}"></a></td><td th:text="${p.name}"></td>
+                <td><a data-row-link th:href="@{/projects/{id}(id=${p.id})}" th:text="${p.designation}"></a></td><td th:text="${p.name}"></td>
                 <td th:text="${p.status.displayName}"></td><td><a th:href="@{/projects/{id}/configuration(id=${p.id})}" th:text="${p.items}"></a></td>
                 <td th:text="${p.items == 0 ? '—' : p.percent + ' %'}"></td>
                 <td><div class="dashboard-states">
@@ -41,7 +41,7 @@
             <tbody><tr th:each="i : ${desk.issues}">
                 <td th:text="${#strings.isEmpty(i.project) ? '—' : i.project}"></td>
                 <td th:text="${#strings.isEmpty(i.supplier) ? '—' : i.supplier}"></td>
-                <td><a th:href="@{${i.path}}" th:text="${i.subject}"></a></td>
+                <td><a data-row-link th:href="@{${i.path}}" th:text="${i.subject}"></a></td>
                 <td th:text="${#temporals.format(i.date,'dd.MM.yyyy')}"></td><td th:text="${i.reason}"></td>
             </tr><tr th:if="${desk.issues.empty}"><td class="empty-state" colspan="5">Нет записей, требующих внимания</td></tr></tbody>
         </table></div>

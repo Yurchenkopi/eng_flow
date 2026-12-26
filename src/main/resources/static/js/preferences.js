@@ -26,6 +26,7 @@
         const density = compact.value === 'true' ? '--row-height:30px;--cell-y:2px;--row-control:25px;' : '';
         const color = custom.checked && !invalid ? '--accent:' + accent.value + ';' : '';
         sheet.dataset.interfaceStyle = style.value;
+        sheet.dataset.darkHeader = darkHeader.value;
         sheet.textContent = ':root{' + palette + header + density + color + '}';
         form.querySelectorAll('[data-density]').forEach(cell => cell.textContent = compact.selectedOptions[0].text);
         form.querySelectorAll('[data-size]').forEach(cell => cell.textContent = pageSize.value);

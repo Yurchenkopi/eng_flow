@@ -51,12 +51,27 @@ public class ProcurementController {
             @PathVariable Long projectId,
             @RequestParam(defaultValue = "created") String sort,
             @RequestParam(defaultValue = "desc") String direction,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(required = false) Long supplierId,
             Model model) {
         sort = java.util.Set.of("supplier", "sequence", "created", "status").contains(sort) ? sort : "created";
         direction = "asc".equals(direction) ? "asc" : "desc";
-        var procurements = service.findByProject(projectId, sort, direction).stream()
+        var scoped = service.findByProject(projectId, sort, direction).stream()
                 .filter(p -> ContractContext.includes(model, p.getContractLineId()))
                 .toList();
+        String query = search.strip().toLowerCase(java.util.Locale.ROOT);
+        var procurements = scoped.stream()
+                .filter(p -> supplierId == null || supplierId.equals(p.getSupplier().getId()))
+                .filter(p -> (p.getDisplayNumber() + " " + p.getSupplier().getName() + " "
+                        + java.util.Objects.toString(p.getSupplier().getShortName(), "")).toLowerCase(java.util.Locale.ROOT)
+                        .contains(query))
+                .toList();
+        model.addAttribute("suppliers", scoped.stream().map(Procurement::getSupplier)
+                .collect(Collectors.toMap(ru.yurch.engflow.model.Organization::getId, supplier -> supplier, (first, next) -> first,
+                        java.util.LinkedHashMap::new))
+                .values());
+        model.addAttribute("search", search);
+        model.addAttribute("supplierId", supplierId);
         model.addAttribute("sort", sort);
         model.addAttribute("direction", direction);
         model.addAttribute("project", projects.findById(projectId));

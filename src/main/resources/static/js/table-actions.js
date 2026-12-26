@@ -12,10 +12,19 @@ document.addEventListener('click', event => {
         return;
     }
     const row = event.target.closest('.data-row-clickable,[data-href].clickable-row');
-    if (row && row.dataset.href && !event.target.closest('a,button,input,select,textarea,label,[data-no-row-click]')) {
+    if (row?.dataset.href && !event.defaultPrevented && !event.target.closest(
+        'a,button,input,select,textarea,label,details,summary,[contenteditable],[role=button],[role=link],[data-no-row-click]'
+    ) && !window.getSelection()?.toString()) {
         window.location.href = row.dataset.href;
     }
 });
+document.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.repeat && event.target.matches('tr[data-href][tabindex]')) {
+        event.preventDefault();
+        location.assign(event.target.dataset.href);
+    }
+});
+
 function selectedBoxes(selector) {
     return [...document.querySelectorAll(selector)].filter(box => !box.disabled);
 }
@@ -52,6 +61,12 @@ directoryCount();
 // External controls lose their action when the corresponding form is unavailable.
 
 function bindTableActions(root = document) {
+    root.querySelectorAll('a[data-row-link][href]').forEach(link => {
+        const row = link.closest('tr');
+        row.dataset.href = link.href;
+        row.classList.add('data-row-clickable');
+    });
+    root.querySelectorAll('tr[data-href]').forEach(row => row.tabIndex = 0);
     root.querySelectorAll('[data-select-all]').forEach(all => {
         all.addEventListener('change', () => {
             const checked = all.checked;
@@ -105,3 +120,63 @@ function bindTableActions(root = document) {
 }
 
 bindTableActions();
+
+// Keep native summary activation and position panels outside table overflow.
+(() => {
+    const menus = '.context-picker, .configuration-status';
+    const opened = () => document.querySelectorAll(':is(' + menus + ')[open]');
+    function position(menu) {
+        const panel = menu.querySelector('.context-options, .status-detail');
+        if (!panel) return;
+        const anchor = menu.querySelector('summary').getBoundingClientRect();
+        const width = document.documentElement.clientWidth;
+        const height = document.documentElement.clientHeight;
+        const below = height - anchor.bottom - 12;
+        const above = anchor.top - 12;
+        panel.style.maxWidth = Math.min(width - 16, menu.closest('main')?.clientWidth || width) + 'px';
+        const up = above > below && panel.scrollHeight > below;
+        panel.style.maxHeight = Math.min(height - 16, Math.max(140, up ? above : below)) + 'px';
+        panel.style.left = Math.max(8, Math.min(anchor.left, width - panel.offsetWidth - 8)) + 'px';
+        const top = up ? anchor.top - panel.offsetHeight - 4 : anchor.bottom + 4;
+        panel.style.top = Math.max(8, Math.min(top, height - panel.offsetHeight - 8)) + 'px';
+    }
+    document.addEventListener('toggle', event => {
+        const menu = event.target;
+        if (!menu.matches(menus) || !menu.open) return;
+        opened().forEach(other => {
+            if (other !== menu) other.open = false;
+        });
+        position(menu);
+    }, true);
+    document.addEventListener('click', event => {
+        const mode = event.target.closest('[data-open-context]');
+        const picker = mode?.closest('.workspace-context').querySelector('.context-picker');
+        if (picker) picker.open = !picker.open;
+        opened().forEach(menu => {
+            if (menu === picker) return;
+            if (!menu.contains(event.target)) menu.open = false;
+        });
+    }, true);
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        opened().forEach(menu => {
+            menu.open = false;
+            menu.querySelector('summary').focus();
+        });
+    });
+    const reposition = () => opened().forEach(position);
+    window.addEventListener('resize', reposition);
+    document.addEventListener('scroll', reposition, {capture: true, passive: true});
+})();
+
+document.addEventListener('change', event => {
+    const control = event.target;
+    const form = control.form;
+    if (!control.matches('select,input[type=date]') || !form?.matches('[data-auto-filter]') || !form.reportValidity()) return;
+    const search = form.querySelector('input[type=search]');
+    const data = new FormData(form);
+    if (search) data.set(search.name, search.defaultValue);
+    const url = new URL(form.action, location.href);
+    url.search = new URLSearchParams(data).toString();
+    location.assign(url);
+});

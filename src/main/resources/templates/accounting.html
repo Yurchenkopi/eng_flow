@@ -7,39 +7,54 @@
     <h1 class="page-title mb-3">Рабочий стол бухгалтера</h1>
     <div th:replace="~{fragments/layout :: messages}"></div>
     <div class="dashboard-metrics accounting-metrics mb-3">
-        <a class="metric-card" th:each="category : ${categories}" th:classappend="${filter.category==category} ? 'selected'"
+        <a class="summary-tile" th:each="category : ${categories}" th:classappend="${filter.category==category} ? 'selected'"
            th:attr="aria-current=${filter.category==category ? 'true' : null}"
-           th:href="@{/accounting(category=${category},query=${filter.query},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst})}">
+           th:href="@{/accounting(category=${category},query=${filter.query},supplierId=${filter.supplierId},projectId=${filter.projectId},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst})}">
             <span class="metric-label" th:text="${category.label}"></span>
-            <strong th:classappend="${category.name()=='OVERDUE' and desk.count(category)>0} ? 'late'"
+            <strong
                     th:text="${desk.count(category)}"></strong>
         </a>
     </div>
-    <form class="page-toolbar ledger-filters" method="get" th:action="@{/accounting}">
+    <section class="content-card workspace-panel">
+    <form class="page-toolbar ledger-filters" data-auto-filter method="get" th:action="@{/accounting}">
         <input type="hidden" name="category" th:value="${filter.category}">
-        <input type="search" class="form-control" name="query" aria-label="Поиск счетов" th:value="${filter.query}"
-               placeholder="Номер счёта, поставщик или проект">
+        <label class="workspace-search"><input type="search" class="form-control" name="query" aria-label="Поиск счетов" th:value="${filter.query}"
+               placeholder="Номер счёта, поставщик или проект"></label>
+        <select class="form-select" name="supplierId" aria-label="Все поставщики">
+            <option value="">Все поставщики</option>
+            <option th:each="option : ${desk.suppliers}" th:value="${option.key}" th:text="${option.value}"
+                    th:selected="${option.key==filter.supplierId}"></option>
+        </select>
+        <details class="context-picker">
+            <summary class="btn btn-secondary btn-sm" th:classappend="${filter.projectId!=null or filter.from!=null or filter.to!=null or filter.oldestFirst?'context-active':''}">Дополнительно</summary>
+            <div class="content-card context-options p-3 ledger-refinements">
+        <select class="form-select" name="projectId" aria-label="Все проекты">
+            <option value="">Все проекты</option>
+            <option th:each="option : ${desk.projects}" th:value="${option.key}" th:text="${option.value}"
+                    th:selected="${option.key==filter.projectId}"></option>
+        </select>
         <label>Передан с <input type="date" name="from" class="form-control" th:value="${filter.from}"></label>
         <label>по <input type="date" name="to" class="form-control" th:value="${filter.to}"></label>
         <select class="form-select" name="oldestFirst" aria-label="Сортировка по дате передачи">
             <option value="false" th:selected="${!filter.oldestFirst}">Сначала новые</option>
             <option value="true" th:selected="${filter.oldestFirst}">Сначала старые</option>
         </select>
-        <button class="btn btn-primary btn-sm">Найти</button><a class="btn btn-ghost btn-sm" th:href="@{/accounting(category=${filter.category},oldestFirst=${filter.oldestFirst})}">Сбросить</a>
+            </div>
+        </details>
+        <button class="btn btn-secondary btn-sm">Найти</button><a class="btn btn-ghost btn-sm" th:href="@{/accounting(category=${filter.category},oldestFirst=${filter.oldestFirst})}">Сбросить</a>
     </form>
-    <section class="content-card">
-        <div class="content-card-header"><h2 th:text="${filter.category.label+' · '+desk.total}"></h2></div>
         <div class="table-responsive"><table class="table data-table ledger mb-0" th:classappend="${desk.hasActions} ? 'ledger-with-actions'">
-            <thead><tr><th>Счёт / поставщик</th><th>Проект</th><th class="text-end">Сумма</th><th>Передан на оплату</th><th>Поставка</th><th>Оплата</th><th class="text-end" th:if="${desk.hasActions}">Действия</th></tr></thead>
+            <thead><tr><th>Счёт</th><th>Поставщик</th><th>Проект</th><th>Дата счёта</th><th class="text-end">Сумма</th><th>Передан на оплату</th><th>Поставка</th><th>Оплата</th><th class="text-end" th:if="${desk.hasActions}">Действия</th></tr></thead>
             <tbody><tr th:each="r:${desk.rows}" class="data-row-clickable" th:attr="data-href=@{/invoices/{id}(id=${r.id})}"
                 th:with="amount=${@money.format(r.total,r.currency)+' '+r.currency+(r.missing>0?' · без цены: '+r.missing:'')}">
-                <td><a th:href="@{/invoices/{id}(id=${r.id})}" th:text="${'№ '+r.number}"></a>
-                    <small class="cell-meta" th:text="${#temporals.format(r.date,'dd.MM.yyyy')}"></small><span th:text="${r.supplier}"></span></td>
+                <td class="ledger-reference"><a th:href="@{/invoices/{id}(id=${r.id})}" th:text="${'№ '+r.number}"></a></td>
+                <td th:text="${r.supplier}"></td>
                 <td th:text="${r.projects.isEmpty()?'—':r.projects}"></td>
+                <td class="text-nowrap" th:text="${#temporals.format(r.date,'dd.MM.yyyy')}"></td>
                 <td class="text-end"><span class="money-value" th:text="${@money.format(r.total,r.currency)}"></span>
                     <small class="cell-meta" th:text="${r.currency+(r.missing>0?' · без цены: '+r.missing:'')}"></small></td>
                 <td><span th:text="${#temporals.format(r.submitted,'dd.MM.yyyy')}"></span><small class="cell-meta" th:text="${r.sender?:'Не указан'}"></small></td>
-                <td><span th:classappend="${r.paid!=null and r.delivery.name()=='OVERDUE'}?'late'" th:text="${r.paid==null and r.delivery.name()=='OVERDUE' ? 'Ожидает оплаты' : r.delivery.label}"></span>
+                <td><span class="ledger-delivery" th:classappend="${r.paid!=null and r.delivery.name()=='OVERDUE'}?'late'" th:text="${r.paid==null and r.delivery.name()=='OVERDUE' ? 'Ожидает оплаты' : r.delivery.label}"></span>
                     <small class="cell-meta" th:text="${r.dates}"></small>
                     <small class="cell-meta" th:if="${r.partial and r.delivery.name()!='RECEIVED'}">Получено частично</small></td>
                 <td><span class="pay-state" th:classappend="${r.paid!=null}?'paid'" th:text="${r.paid==null?'К оплате':'Оплачен'}"></span>
@@ -51,12 +66,15 @@
                         th:attr="data-url=@{/invoices/{id}/confirm-payment(id=${r.id})},data-number=${r.number},data-supplier=${r.supplier},data-amount=${amount}">Оплачено</button>
                      <a class="btn btn-sm btn-outline-primary" th:if="${r.receivable}" th:href="@{/invoices/{i}/deliveries/new(i=${r.id})}">Добавить приход</a>
                 </div></td>
-            </tr><tr th:if="${desk.total==0}"><td th:colspan="${desk.hasActions ? 7 : 6}" class="empty-state">По выбранным условиям счетов нет</td></tr></tbody>
+            </tr><tr th:if="${desk.total==0}"><td th:colspan="${desk.hasActions ? 9 : 8}" class="empty-state">По выбранным условиям счетов нет</td></tr></tbody>
         </table></div>
-        <div class="ledger-pages" th:if="${desk.pages>1}">
-            <a th:if="${desk.page>1}" th:href="@{/accounting(query=${filter.query},category=${filter.category},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst},page=${desk.page-1})}">← Назад</a>
+        <div class="workspace-footer">
+        <span th:text="${'Счетов: '+desk.total}"></span>
+        <div class="ledger-pages p-0" th:if="${desk.pages>1}">
+            <a th:if="${desk.page>1}" th:href="@{/accounting(query=${filter.query},supplierId=${filter.supplierId},projectId=${filter.projectId},category=${filter.category},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst},page=${desk.page-1})}">← Назад</a>
             <span th:text="${desk.page+' / '+desk.pages}"></span>
-            <a th:if="${desk.page<desk.pages}" th:href="@{/accounting(query=${filter.query},category=${filter.category},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst},page=${desk.page+1})}">Далее →</a>
+            <a th:if="${desk.page<desk.pages}" th:href="@{/accounting(query=${filter.query},supplierId=${filter.supplierId},projectId=${filter.projectId},category=${filter.category},from=${filter.from},to=${filter.to},oldestFirst=${filter.oldestFirst},page=${desk.page+1})}">Далее →</a>
+        </div>
         </div>
     </section>
     <dialog id="payment-dialog" aria-labelledby="payment-title">

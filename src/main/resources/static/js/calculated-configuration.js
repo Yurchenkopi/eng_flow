@@ -236,34 +236,6 @@ function bindConfiguration(main, signal, tree) {
         }
         fields(actForm, 'allocationIds', [...new Set(selected.map(box => box.value))], event);
     });
-    function positionStatus(details) {
-        const panel = details.querySelector('.status-detail');
-        const anchor = details.getBoundingClientRect();
-        panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - panel.offsetWidth - 8)) + 'px';
-        panel.style.top = (anchor.bottom + panel.offsetHeight + 8 < innerHeight
-            ? anchor.bottom : Math.max(8, anchor.top - panel.offsetHeight)) + 'px';
-    }
-
-    main.addEventListener('toggle', event => {
-        if (!event.target.matches('.configuration-status[open]')) return;
-        positionStatus(event.target);
-        main.querySelectorAll('.configuration-status[open]').forEach(details => {
-            if (details !== event.target) details.open = false;
-        });
-    }, true);
-    document.addEventListener('click', event => {
-        main.querySelectorAll('details[open]').forEach(details => {
-            if (!details.contains(event.target)) details.open = false;
-        });
-    }, {signal});
-    main.addEventListener('keydown', event => {
-        const details = main.querySelector('details[open]');
-        if (event.key === 'Escape' && details) {
-            details.open = false;
-            details.querySelector('summary').focus();
-        }
-    });
-
     main.querySelectorAll('.configuration-parent[data-href]').forEach(row => {
         const url = new URL(row.dataset.href, location.origin);
         url.searchParams.set('configurationReturn', location.pathname + location.search);
@@ -276,15 +248,11 @@ function bindConfiguration(main, signal, tree) {
     if (scroller) {
         const resize = new ResizeObserver(() => {
             scroller.classList.toggle('has-overflow', scroller.scrollWidth > scroller.clientWidth + 1);
-            main.querySelectorAll('.configuration-status[open]').forEach(positionStatus);
         });
         resize.observe(scroller);
         resize.observe(scroller.querySelector('table'));
         signal.addEventListener('abort', () => resize.disconnect(), {once: true});
     }
-    document.addEventListener('scroll', () => {
-        main.querySelectorAll('.configuration-status[open]').forEach(positionStatus);
-    }, {capture: true, passive: true, signal});
     if (!expanded) setLevel(activeLevel);
     update();
     return () => ({level: activeLevel, nodes: [...expanded]});
@@ -303,20 +271,59 @@ function bindConfiguration(main, signal, tree) {
     let pendingScope;
     const filterForm = '[data-configuration-filters], [data-context-picker], .configuration-tiles form';
 
+    const applied = new WeakMap();
+    function snapshot(menu) {
+        return [...menu.querySelectorAll('[name]')].map(field => ({
+            name: field.name, value: field.value, checked: field.type !== 'checkbox' || field.checked
+        }));
+    }
+
+    function restore(menu, values) {
+        menu.querySelectorAll('[name]').forEach((field, index) => {
+            const saved = values[index];
+            if (saved?.name !== field.name) return;
+            if (field.type === 'checkbox') field.checked = values.some(v => v.value === field.value && v.checked);
+            else field.value = saved.value;
+        });
+        syncBranches(menu);
+    }
+
+    function commit(menu) {
+        const values = snapshot(menu);
+        applied.set(menu, values);
+        const active = values.some(({name, value, checked}) => {
+            if (name === 'sort') return value !== menu.querySelector('[name=sort]').options[0].value;
+            if (name === 'direction') return value === 'desc';
+            return checked && value.trim() !== '';
+        });
+        menu.querySelector('summary').classList.toggle('context-active', active);
+    }
+
+    function initializeFilters() {
+        main.querySelectorAll('[data-composite]').forEach(commit);
+        syncBranches(main);
+    }
+
     function parameters(form, submitter) {
         const data = new FormData(form, submitter ?? undefined);
         if (form.matches('[data-context-picker]')) {
             data.set('contractLineIds', [...form.querySelectorAll('[data-context-line]:checked')]
                 .map(box => box.value).join(','));
-            // Combine pending changes in the search toolbar with the new context.
-            const toolbar = new FormData(main.querySelector('[data-configuration-filters]'));
-            for (const name of new Set(toolbar.keys())) {
-                if (!['contractLineIds', 'planning'].includes(name)) data.delete(name);
-            }
-            data.delete('paths');
-            for (const [name, value] of toolbar) {
-                if (!['contractLineIds', 'planning'].includes(name)) data.append(name, value);
-            }
+        }
+        // All requests share the same committed filters, even during a pending refresh.
+        const toolbar = main.querySelector('[data-configuration-filters]');
+        const filters = new FormData(toolbar);
+        toolbar.querySelectorAll('[data-composite]').forEach(menu => {
+            const values = applied.get(menu);
+            values.forEach(field => filters.delete(field.name));
+            values.filter(field => field.checked).forEach(field => filters.append(field.name, field.value));
+        });
+        const local = name => !['contractLineIds', 'planning', 'quick'].includes(name);
+        for (const name of new Set(data.keys())) {
+            if (local(name)) data.delete(name);
+        }
+        for (const [name, value] of filters) {
+            if (local(name)) data.append(name, value);
         }
         if (form.matches('[data-context-picker]')) pendingScope = data.get('contractLineIds');
         if (pendingScope) data.set('contractLineIds', pendingScope);
@@ -347,6 +354,7 @@ function bindConfiguration(main, signal, tree) {
             if (!next) throw new Error('Configuration is missing');
             const menus = [...main.querySelectorAll('.context-picker')];
             const active = menus.findIndex(menu => menu.open);
+            const draft = menus[active]?.matches('[data-composite]') ? snapshot(menus[active]) : null;
             const focus = document.activeElement;
             const focusedForm = focus.closest('form');
             const focusIndex = focusedForm && [...focusedForm.elements].indexOf(focus);
@@ -365,13 +373,17 @@ function bindConfiguration(main, signal, tree) {
             history.replaceState(history.state, '', url);
             listeners = new AbortController();
             bindTableActions(main);
+            initializeFilters();
             const supplier = main.querySelector('#batch-buy [name=supplierId],#procurement-supplier');
             if (supplier && preferred && [...supplier.options].some(option => option.value === preferred)) {
                 supplier.value = preferred;
             }
             treeState = bindConfiguration(main, listeners.signal, tree && tree.level !== '0' ? tree : null);
             const menu = active < 0 ? null : main.querySelectorAll('.context-picker')[active];
-            if (menu) menu.open = true;
+            if (menu && (!draft || sameScope)) {
+                if (draft) restore(menu, draft);
+                menu.open = true;
+            }
             const nextForm = menu?.querySelector('form') || main.querySelector('[data-configuration-filters]');
             if (focusedForm?.matches(filterForm) && focusIndex >= 0) {
                 const controls = [...nextForm.elements];
@@ -411,6 +423,7 @@ function bindConfiguration(main, signal, tree) {
     document.addEventListener('input', event => {
         const input = event.target;
         const form = input.closest('[data-configuration-filters]');
+        if (input.closest('[data-composite]')) return;
         if (form && input.matches('input[type=text],input:not([type]),input[type=search]') && !event.isComposing) {
             schedule(form, 300);
         }
@@ -431,10 +444,19 @@ function bindConfiguration(main, signal, tree) {
             return;
         }
         syncBranches(form);
-        schedule(form, 120);
+        if (!input.closest('[data-composite]')) schedule(form, 120);
     });
 
     document.addEventListener('click', event => {
+        const apply = event.target.closest('[data-apply-filter]');
+        if (apply) {
+            const menu = apply.closest('[data-composite]');
+            commit(menu);
+            menu.open = false;
+            menu.querySelector('summary').focus();
+            schedule(apply.form, 0);
+            return;
+        }
         const all = event.target.closest('[data-context-all]');
         if (all && main.contains(all)) {
             syncBranches(all.closest('details'));
@@ -457,12 +479,14 @@ function bindConfiguration(main, signal, tree) {
         });
     }
 
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && event.target.matches('[data-composite] input')) event.preventDefault();
+    });
     document.addEventListener('toggle', event => {
-        if (!main.contains(event.target) || !event.target.matches('details[open]')) return;
-        main.querySelectorAll('details[open]').forEach(menu => {
-            if (menu !== event.target) menu.open = false;
-        });
-        syncBranches(event.target);
+        const menu = event.target;
+        if (!main.contains(menu)) return;
+        if (menu.matches('[data-composite]:not([open])')) restore(menu, applied.get(menu));
+        if (menu.open) syncBranches(menu);
     }, true);
-    syncBranches(main);
+    initializeFilters();
 })();

@@ -15,7 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AccountingService {
 
     private static final String SQL = """
-            select i.id,i.invoice_number,i.invoice_date,i.currency_code,i.payment_submitted_date,i.payment_submitted_by_name,
+            select i.id,i.supplier_id,p.id project_id,p.designation project_code,
+                   i.invoice_number,i.invoice_date,i.currency_code,i.payment_submitted_date,i.payment_submitted_by_name,
                    i.paid_date,i.payment_confirmed_by_name,i.file_storage_name,o.name,o.short_name,
                    a.*,case when c.id is null then p.designation else concat(p.designation,' · № ',c.number) end designation
             from supplier_invoices i join organizations o on o.id=i.supplier_id
@@ -83,11 +84,12 @@ public class AccountingService {
         }
     }
 
-    public record Filter(String query, Category category, LocalDate from, LocalDate to, boolean oldestFirst, int page) {
+    public record Filter(String query, Category category, LocalDate from, LocalDate to, boolean oldestFirst, int page,
+            Long supplierId, Long projectId) {
     }
 
     public record Desk(List<Row> rows, java.util.Map<Category, Integer> counts, int page, int pages, int total,
-            boolean hasActions) {
+            boolean hasActions, java.util.Map<Long, String> suppliers, java.util.Map<Long, String> projects) {
 
         public int count(Category category) {
             return counts.get(category);
@@ -115,6 +117,8 @@ public class AccountingService {
             for (Category category : Category.values()) {
                 counts.put(category, 0);
             }
+            var suppliers = new java.util.LinkedHashMap<Long, String>();
+            var projectOptions = new java.util.LinkedHashMap<Long, String>();
             boolean more = rs.next();
             while (more) {
                 long id = rs.getLong("id");
@@ -124,6 +128,9 @@ public class AccountingService {
                 if (supplier == null || supplier.isBlank()) {
                     supplier = name;
                 }
+                long supplierId = rs.getLong("supplier_id");
+                suppliers.put(supplierId, supplier);
+                boolean projectMatches = filter.projectId() == null;
                 LocalDate paid = rs.getObject("paid_date", LocalDate.class);
                 LocalDate submitted = rs.getObject("payment_submitted_date", LocalDate.class);
                 LocalDate date = rs.getObject("invoice_date", LocalDate.class);
@@ -137,6 +144,9 @@ public class AccountingService {
                 int missing = 0;
                 do {
                     if (rs.getString("designation") != null) {
+                        long projectId = rs.getLong("project_id");
+                        projectOptions.put(projectId, rs.getString("project_code"));
+                        projectMatches |= Long.valueOf(projectId).equals(filter.projectId());
                         projects.add(rs.getString("designation"));
                     }
                     BigDecimal quantity = rs.getBigDecimal("quantity");
@@ -159,6 +169,7 @@ public class AccountingService {
                 counts.merge(Category.ALL, 1, Integer::sum);
                 counts.merge(category, 1, Integer::sum);
                 if (filter.category() != Category.ALL && filter.category() != category
+                        || !projectMatches || filter.supplierId() != null && supplierId != filter.supplierId()
                         || filter.from() != null && submitted.isBefore(filter.from())
                         || filter.to() != null && submitted.isAfter(filter.to())
                         || !(number + " " + supplier + " " + name + " " + codes).toLowerCase(Locale.ROOT).contains(query)) {
@@ -178,7 +189,7 @@ public class AccountingService {
             }
             int pages = Math.max(1, (matched + pageSize - 1) / pageSize);
             return new Desk(List.copyOf(matches), java.util.Map.copyOf(counts), Math.min(requested, pages), pages, matched,
-                    matches.stream().anyMatch(row -> row.receivable() || row.file() || row.paid() == null));
+                    matches.stream().anyMatch(row -> row.receivable() || row.file() || row.paid() == null), suppliers, projectOptions);
         });
     }
 

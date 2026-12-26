@@ -5,12 +5,9 @@
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide" th:with="base=${'/projects/'+project.id+'/contracts'}">
     <a class="back-link" th:href="${base}">← К договорам проекта</a>
-    <header class="page-header"><div>
-        <h1 class="page-title" >Потребность по договорам</h1>
-        <p class="page-subtitle" th:text="${project.designation+' — '+project.name}"></p>
-    </div><a class="btn btn-sm btn-secondary" th:href="@{/projects/{id}/configuration(id=${project.id})}">На одну установку</a></header>
     <nav th:replace="~{fragments/layout :: projectNavigation(${project}, 'contracts')}"></nav>
     <div th:replace="~{fragments/layout :: messages}"></div>
+    <h2 class="section-heading">Потребность по договорам</h2>
     <form class="content-card contract-fields" method="get" th:unless="${rows.isEmpty()}">
         <strong>Договоры в подготовке</strong>
         <label th:each="l:${rows}" class="d-flex align-items-center gap-2">

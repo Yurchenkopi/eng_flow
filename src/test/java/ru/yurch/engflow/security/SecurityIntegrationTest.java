@@ -755,6 +755,12 @@ class SecurityIntegrationTest {
         entities.flush();
         assertThat(ledger(f, "ALL").total()).isOne();
         assertThat(ledger(f, "COMPLETED").total()).isOne();
+        var service = context.getBean(AccountingService.class);
+        var filtered = service.load(new AccountingService.Filter("", AccountingService.Category.COMPLETED, null, null, false, 1,
+                f.firstOrder.getSupplier().getId(), f.second.getId()));
+        assertThat(filtered.rows()).containsExactlyElementsOf(ledger(f, "COMPLETED").rows());
+        assertThat(service.load(new AccountingService.Filter("", AccountingService.Category.ALL, null, null, false, 1,
+                -1L, f.first.getId())).total()).isZero();
         assertThatThrownBy(() -> invoices.confirmPayment(f.invoice.getId(), today)).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> invoices.delete(f.invoice.getId())).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> invoices.update(f.invoice.getId(), new SupplierInvoice(), null)).isInstanceOf(IllegalStateException.class);
@@ -766,7 +772,8 @@ class SecurityIntegrationTest {
 
     private ru.yurch.engflow.service.AccountingService.Desk ledger(Fixture f, String delivery) {
         return context.getBean(ru.yurch.engflow.service.AccountingService.class).load(
-                new AccountingService.Filter(f.first.getDesignation(), AccountingService.Category.valueOf(delivery), null, null, false, 1));
+                new AccountingService.Filter(f.first.getDesignation(), AccountingService.Category.valueOf(delivery), null, null, false, 1,
+                        null, null));
     }
 
     @Test
@@ -1356,7 +1363,8 @@ class SecurityIntegrationTest {
         String singleWithTransfer = mvc.perform(get(projectPath).with(user(adminPrincipal)).param("contractLineIds", a.toString()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(org.springframework.util.StringUtils.countOccurrencesOf(singleWithTransfer, "В цехе 1 / 6")).isEqualTo(5);
-        assertThat(singleWithTransfer).contains("workshop-incomplete").doesNotContain("В цехе 2 / 6");
+        assertThat(singleWithTransfer).contains("/procurements?contractLineId=" + a, "/transfer-acts?contractLineId=" + a,
+                "data-apply-filter", "workshop-incomplete").doesNotContain("В цехе 2 / 6");
 
         String multipleWithTransfer = mvc.perform(get(projectPath).with(user(adminPrincipal))
                 .param("contractLineIds", a + "," + anotherLine.getId())).andExpect(status().isOk())
@@ -1374,6 +1382,53 @@ class SecurityIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getModelAndView().getModel();
         assertThat((List<?>) historicalDocuments.get("documents")).hasSize(2);
         assertThat((List<?>) historicalDocuments.get("editableLines")).isEmpty();
+    }
+
+    @Test
+    void engineeringNormKeepsProjectTransfersSeparate() throws Exception {
+        var first = project("UNIT-38");
+        var one = engineeringItem(first, item("Part-38"));
+        var contract = contracts.create(first.getId(), header("SCOPE-76"), terms(2));
+        var member = contracts.details(contract).getFirst();
+        member.activate();
+        Long a = member.getId();
+        entities.flush();
+        var section = new ProjectAssembly();
+        section.setProject(first);
+        section.setName("Комплект");
+        entities.persist(section);
+        var subsection = new ProjectSubsection();
+        subsection.setProjectAssembly(section);
+        subsection.setDesignation("Сборка");
+        entities.persist(subsection);
+        var allocation = entities.find(ProjectItemAllocation.class, one.getAllocations().getFirst().getId());
+        allocation.setProjectAssembly(section);
+        allocation.setProjectSubsection(subsection);
+        allocation.setAppliesFor("ИТ-СБ");
+        allocation.setQuantity(new BigDecimal("38"));
+        allocation.setNotes("Примечание к распределению");
+        entities.flush();
+        var act = new ru.yurch.engflow.model.TransferAct();
+        act.setNumber(503);
+        act.setYear(2099);
+        act.setProject(first);
+        act.assignContract(entities.find(ru.yurch.engflow.model.ContractLine.class, a));
+        act.setDeliveredBy("Сдал");
+        act.setReceivedBy("Принял");
+        act.setTransferred(true);
+        var line = new ru.yurch.engflow.model.TransferActItem();
+        line.setTransferAct(act);
+        line.setProjectItemAllocation(allocation);
+        line.setQuantity(new BigDecimal("51"));
+        act.getItems().add(line);
+        entities.persist(act);
+        entities.flush();
+        String path = "/projects/" + first.getId() + "/configuration";
+        String engineering = mvc.perform(get(path)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(engineering).contains(">38<", "Примечание к распределению", "В цехе 51").doesNotContain("В цехе 51 /");
+        String operational = mvc.perform(get(path).param("contractLineId", a.toString())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(operational).contains("В цехе 51 / 76").doesNotContain("В цехе 51 / 38");
     }
 
     private View quickView(

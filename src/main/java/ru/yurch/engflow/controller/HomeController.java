@@ -43,6 +43,8 @@ public class HomeController {
     @GetMapping("/accounting")
     public String accounting(
             @RequestParam(defaultValue = "") String query,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) Long projectId,
             @RequestParam(defaultValue = "ALL") AccountingService.Category category,
             @RequestParam(required = false) java.time.LocalDate from,
             @RequestParam(required = false) java.time.LocalDate to,
@@ -52,7 +54,7 @@ public class HomeController {
         if (!access.pay()) {
             throw new org.springframework.security.access.AccessDeniedException("Требуются права бухгалтера");
         }
-        var filter = new AccountingService.Filter(query, category, from, to, oldestFirst, page);
+        var filter = new AccountingService.Filter(query, category, from, to, oldestFirst, page, supplierId, projectId);
         model.addAttribute("filter", filter);
         model.addAttribute("desk", accounting.load(filter));
         model.addAttribute("categories", AccountingService.Category.values());

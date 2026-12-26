@@ -3,15 +3,17 @@
     <header class="page-header">
         <div><h1 class="page-title" th:text="${'Договор № '+contract.number}"></h1>
             <p class="page-subtitle" th:text="${contract.customer.name+' · от '+#temporals.format(contract.contractDate,'dd.MM.yyyy')}"></p>
+            <div class="page-subtitle">Проекты · <span th:each="line,stat : ${rows}"
+                 th:text="${line.project.designation+(stat.last?'':', ')}"></span></div>
         </div>
     </header>
     <nav class="nav nav-tabs project-navigation" th:with="suffix=${planning==true or history==true?'':scopeSuffix},docSuffix=${history==true?scopeSuffix+'&amp;history=true':suffix}">
-        <a class="nav-link" th:classappend="${tab=='overview'?'active':''}" th:href="@{${contractBase+suffix}}">Общие сведения</a>
-        <a class="nav-link" th:classappend="${tab=='configuration'?'active':''}" th:href="@{${contractBase+'/configuration'+suffix}}">Комплектация</a>
-        <a class="nav-link" th:classappend="${tab=='procurements'?'active':''}" th:href="@{${contractBase+'/procurements'+docSuffix}}">Закупки</a>
-        <a class="nav-link" th:classappend="${tab=='material-transfers'?'active':''}" th:href="@{${contractBase+'/material-transfers'+docSuffix}}">Накладные</a>
-        <a class="nav-link" th:classappend="${tab=='laser-cutting'?'active':''}" th:href="@{${contractBase+'/laser-cutting'+docSuffix}}">Лазерная резка</a>
-        <a class="nav-link" th:classappend="${tab=='acts'?'active':''}" th:href="@{${contractBase+'/acts'+docSuffix}}">Акты</a>
+        <a class="nav-link" th:attr="aria-current=${tab=='overview'?'page':null}" th:classappend="${tab=='overview'?'active':''}" th:href="@{${contractBase+suffix}}">Общие сведения</a>
+        <a class="nav-link" th:attr="aria-current=${tab=='configuration'?'page':null}" th:classappend="${tab=='configuration'?'active':''}" th:href="@{${contractBase+'/configuration'+suffix}}">Комплектация</a>
+        <a class="nav-link" th:attr="aria-current=${tab=='procurements'?'page':null}" th:classappend="${tab=='procurements'?'active':''}" th:href="@{${contractBase+'/procurements'+docSuffix}}">Закупки</a>
+        <a class="nav-link" th:attr="aria-current=${tab=='material-transfers'?'page':null}" th:classappend="${tab=='material-transfers'?'active':''}" th:href="@{${contractBase+'/material-transfers'+docSuffix}}">Накладные</a>
+        <a class="nav-link" th:attr="aria-current=${tab=='laser-cutting'?'page':null}" th:classappend="${tab=='laser-cutting'?'active':''}" th:href="@{${contractBase+'/laser-cutting'+docSuffix}}">Лазерная резка</a>
+        <a class="nav-link" th:attr="aria-current=${tab=='acts'?'page':null}" th:classappend="${tab=='acts'?'active':''}" th:href="@{${contractBase+'/acts'+docSuffix}}">Акты</a>
     </nav>
     <th:block th:if="${planning!=true and tab!='configuration'}"><div th:replace="~{fragments/layout :: contractSelection(${tab=='overview'?contractBase:contractBase+'/'+tab},false)}"></div></th:block>
     <div class="table-actions" th:if="${hasDrafts and tab=='configuration'}">

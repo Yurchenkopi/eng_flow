@@ -12,7 +12,7 @@
         <div class="table-responsive"><table class="table data-table mb-0">
             <thead><tr><th>Проект</th><th>Наименование</th><th>Установок</th><th>Срок изготовления</th><th>Состояние</th><th th:if="${canEditProjects}">Действия</th></tr></thead>
             <tbody><tr th:each="line:${rows}" th:with="p=${line.project}">
-                <td><a th:href="@{/projects/{id}(id=${p.id})}" th:text="${p.designation}"></a></td>
+                <td><a data-row-link th:href="@{/projects/{id}(id=${p.id})}" th:text="${p.designation}"></a></td>
                 <td th:text="${p.name}"></td><td th:text="${line.quantity}"></td>
                 <td th:text="${#temporals.format(line.dueDate,'dd.MM.yyyy')}"></td>
                 <td><span class="contract-tag" th:text="${line.status.label}"></span></td>
