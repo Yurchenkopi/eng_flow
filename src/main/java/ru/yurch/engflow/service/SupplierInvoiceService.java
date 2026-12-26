@@ -476,7 +476,16 @@ public class SupplierInvoiceService {
     }
 
     public ProcurementFinancialSummary contractCosts(Collection<Long> lineIds) {
-        return summarizeCosts(lineIds.isEmpty() ? List.of() : lines.findForContractLines(lineIds));
+        return contractCosts(lineIds, Set.of());
+    }
+
+    public ProcurementFinancialSummary contractCosts(Collection<Long> lineIds, Set<String> selected) {
+        var billed = lineIds.isEmpty() ? List.<SupplierInvoiceLine>of() : lines.findForContractLines(lineIds);
+        return summarizeCosts(selected.isEmpty() ? billed : billed.stream().filter(line -> {
+            var procurementLine = line.getProcurementLine();
+            String key = procurementLine.getProcurement().getContractLineId() + ":" + procurementLine.getProjectItem().getId();
+            return selected.contains(key);
+        }).toList());
     }
 
     private ProcurementFinancialSummary summarizeCosts(List<SupplierInvoiceLine> billed) {

@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 036-interface-style
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: app_users
+            columns:
+              - column:
+                  name: ui_style
+                  type: varchar(16)
+                  defaultValue: PRECISION
+                  constraints:
+                    nullable: false

@@ -103,18 +103,20 @@ public class ProjectConfigurationController {
             @RequestParam(defaultValue = "name") String sort,
             @RequestParam(defaultValue = "asc") String direction,
             Model model) {
+        model.addAttribute("configurationWorkspace", true);
+        model.addAttribute("configurationPath", "/projects/" + projectId + "/configuration");
         model.addAttribute("project", projectService.findById(projectId));
         model.addAttribute("assemblies", assemblyService.findByProject(projectId));
         var items = itemService.search(projectId, search, assemblyId, supplierId, sort, direction);
+        var transferred = transferActs.transferredByProject(projectId);
         if (model.getAttribute("engineeringFilters") instanceof ru.yurch.engflow.service.CalculatedConfigurationService.Filter filters) {
             var view = configurationService.engineering(itemService.findByProject(projectId), items, filters,
-                    ((ru.yurch.engflow.model.Project) model.getAttribute("project")).getDesignation());
+                    ((ru.yurch.engflow.model.Project) model.getAttribute("project")).getDesignation(), transferred);
             model.addAttribute("engineering", view);
             items = view.items();
         }
         model.addAttribute("items", items);
         model.addAttribute("suppliers", organizations.findSuppliers());
-        var transferred = transferActs.transferredByProject(projectId);
         model.addAttribute("transferred", transferred);
         model.addAttribute("draftActs", transferActs.findDraftsByProject(projectId));
         var procurementProgress = procurements.progressFor(items);
@@ -141,7 +143,7 @@ public class ProjectConfigurationController {
         model.addAttribute("search", search);
         model.addAttribute("assemblyId", assemblyId);
         model.addAttribute("supplierId", supplierId);
-        model.addAttribute("createSupplierId", createSupplierId != null ? createSupplierId : supplierId);
+        model.addAttribute("createSupplierId", createSupplierId);
         model.addAttribute("sort", sort);
         model.addAttribute("direction", direction);
         return "project-items/configuration";
@@ -152,6 +154,12 @@ public class ProjectConfigurationController {
             @PathVariable Long projectId,
             @RequestParam(required = false) java.util.List<Long> itemIds,
             Model model) {
+        if (model.getAttribute("engineeringFilters") == null) {
+            var filter = new ru.yurch.engflow.service.CalculatedConfigurationService.Filter(
+                    null, null, null, null, null, null, null, null, "name", "asc");
+            model.addAttribute("engineeringFilters", filter);
+            model.addAttribute("filters", filter);
+        }
         model.addAttribute("selectedCostItemIds", itemIds == null ? java.util.List.of() : itemIds);
         try {
             model.addAttribute("costCalculation", costs.forLines(projectId, java.util.List.of(), itemIds));

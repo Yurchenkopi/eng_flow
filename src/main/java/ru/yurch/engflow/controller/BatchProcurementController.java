@@ -49,6 +49,7 @@ public class BatchProcurementController {
             @RequestParam Set<Long> scope,
             @RequestParam List<String> selection,
             @RequestParam String returnUrl,
+            @RequestParam(required = false) Long supplierId,
             HttpSession session,
             Model model) {
         var input = new BatchProcurementService.Selection(projectId, contractId, scope, selection);
@@ -65,7 +66,7 @@ public class BatchProcurementController {
             }
             String token = UUID.randomUUID().toString();
             pending.put(token, plan);
-            return form(token, plan, plan.rows().stream().map(BatchProcurementService.Row::suggested).toList(), null, false, model);
+            return form(token, plan, plan.rows().stream().map(BatchProcurementService.Row::suggested).toList(), supplierId, false, model);
         }
     }
 

@@ -36,11 +36,21 @@ public class CalculatedConfigurationView {
             ContractStatus status,
             CalculatedConfigurationService.Filter filter,
             String base) {
-        model.addAttribute("configuration", configuration.view(selected, status, filter));
+        model.addAttribute("configurationWorkspace", true);
+        var view = configuration.view(selected, status, filter);
+        model.addAttribute("configuration", view);
         model.addAttribute("filters", filter);
         model.addAttribute("statuses", ProcurementStatus.values());
         model.addAttribute("suppliers", organizations.findSuppliers());
-        model.addAttribute("cost", invoices.contractCosts(selected.stream().map(ContractLine::getId).toList()));
+        var lineIds = selected.stream().map(ContractLine::getId).toList();
+        var costKeys = new java.util.HashSet<>(filter.costItems() == null ? List.of() : filter.costItems());
+        if (!costKeys.isEmpty()) {
+            var visible = view.rows().stream().flatMap(row -> row.parts().stream())
+                    .map(part -> part.source().lineId() + ":" + part.source().itemId()).collect(Collectors.toSet());
+            costKeys.retainAll(visible);
+        }
+        model.addAttribute("costSelection", costKeys);
+        model.addAttribute("cost", invoices.contractCosts(lineIds, costKeys));
         model.addAttribute("configurationPath", base);
         model.addAttribute("selectionKey", base + ":" + selected.stream().map(l -> l.getId().toString()).sorted()
                 .collect(Collectors.joining(",")) + ":" + status);

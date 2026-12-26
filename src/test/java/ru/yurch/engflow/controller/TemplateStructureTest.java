@@ -115,9 +115,11 @@ class TemplateStructureTest {
                 .contains("id=\"configuration-cost\"", "data-copy-selection=\".procurement-check\"",
                         "th:checked=\"${selectedCostItemIds!=null and #lists.contains(selectedCostItemIds,item.id)}\"",
                         "configuration-workflow-actions",
-                        "configuration-workflow-buttons", "data-procurement-available",
-                        "function purchasableItems()", "data-procurement-copy");
-        assertThat(resource("templates/project-items/operational.html")).contains("Добавить в акт", "Для накладной");
+                        "configuration-workflow-buttons", "data-procurement-available");
+        assertThat(resource("templates/project-items/operational.html")).contains("Добавить в акт", "Создать накладную")
+                .doesNotContain("class=\"form-check-input material-item\"");
+        assertThat(resource("static/js/calculated-configuration.js")).contains("fields(material, 'itemIds'",
+                "dataset.procurementAvailable");
         assertThat(resource("static/js/table-actions.js"))
                 .contains("form[data-confirm],form[data-copy-selection]")
                 .contains("const requiresSelection = Boolean(selector) || formBoxes.length > 0")

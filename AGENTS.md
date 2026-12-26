@@ -96,6 +96,8 @@ Typical package names include `ru.yurch.engflow.controller`, `ru.yurch.engflow.s
 
 ## Payments and shared UI
 
+- Follow docs/ui-guidelines.md for common layout, Precision/Soft/Studio geometry, independent personal settings, local Bootstrap assets and status colors.
+
 - Keep invoice submission, actual payment and delivery independent. Lock the invoice before confirmation or mutation. Use the enabled actor for the audit snapshot. Never infer payment from receipts or allocate ambiguous procurement receipts to individual invoices.
 - Use the common layout and account menu. Keep the top bar compact, show identity and roles in the dropdown, and retain keyboard navigation, visible focus and CSRF-protected logout.
 - Reuse app.css desk, page-toolbar, cell-meta and pay-state styles. Prefer restrained borders, short headings, muted secondary text and aligned numbers. Reserve red for overdue, errors and destructive actions. Convey status with text as well as color.

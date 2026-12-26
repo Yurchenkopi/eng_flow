@@ -13,7 +13,7 @@
         <a class="nav-link" th:classappend="${tab=='laser-cutting'?'active':''}" th:href="@{${contractBase+'/laser-cutting'+docSuffix}}">Лазерная резка</a>
         <a class="nav-link" th:classappend="${tab=='acts'?'active':''}" th:href="@{${contractBase+'/acts'+docSuffix}}">Акты</a>
     </nav>
-    <th:block th:unless="${planning==true}"><div th:replace="~{fragments/layout :: contractSelection(${tab=='overview'?contractBase:contractBase+'/'+tab},false)}"></div></th:block>
+    <th:block th:if="${planning!=true and tab!='configuration'}"><div th:replace="~{fragments/layout :: contractSelection(${tab=='overview'?contractBase:contractBase+'/'+tab},false)}"></div></th:block>
     <div class="table-actions" th:if="${hasDrafts and tab=='configuration'}">
         <a th:if="${planning!=true}" data-reset-context class="btn btn-outline-secondary btn-sm" th:href="@{${contractBase+'/configuration?planning=true'}}">План по черновикам</a>
         <a th:if="${planning==true}" class="btn btn-outline-secondary btn-sm" th:href="@{${contractBase+'/configuration'}}">К действующей потребности</a>

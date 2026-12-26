@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="preserveFilters(includeQuick)">
+    <th:block th:if="${filters!=null}">
+        <th:block th:each="entry : ${filters.parameters(includeQuick)}">
+            <input th:each="value : ${entry.value}" type="hidden" th:name="${entry.key}" th:value="${value}">
+        </th:block>
+        <input th:if="${assemblyId!=null}" type="hidden" name="assemblyId" th:value="${assemblyId}">
+    </th:block>
+</th:block>
+
+<div class="configuration-tiles" th:fragment="tiles(rows, operational)">
+    <form th:if="${operational}" class="configuration-tiles" method="get" th:action="@{${configurationPath}}" aria-label="Быстрые фильтры">
+        <input type="hidden" name="contractLineIds" th:value="${scopeValue}">
+        <th:block th:replace="~{project-items/workspace :: preserveFilters(false)}"></th:block>
+        <button th:each="tile : ${configuration.counts}" class="configuration-tile" type="submit" name="quick"
+                th:value="${tile.key}" th:attr="aria-pressed=${tile.key==configuration.quick}">
+            <span th:text="${tile.key.label}"></span><strong th:text="${tile.value}"></strong>
+        </button>
+    </form>
+    <div th:unless="${operational}" class="configuration-tiles" aria-label="Быстрые фильтры">
+        <button type="button" class="configuration-tile" aria-pressed="true"><span>Всего позиций</span><strong th:text="${rows}"></strong></button>
+        <button th:each="label : ${ {'Не запрошено','Ожидается счёт','Ожидается поставка','К передаче в цех'} }"
+                class="configuration-tile" type="button" disabled title="Доступно для действующих договоров">
+            <span th:text="${label}"></span><strong>—</strong>
+        </button>
+    </div>
+</div>
+
+<div th:fragment="tree(operational, contractMode)" class="configuration-tree-toolbar">
+    <strong>Раскрытие дерева</strong>
+    <div class="tree-levels" role="group" aria-label="Уровень раскрытия дерева">
+        <button type="button" class="btn btn-ghost btn-sm" aria-pressed="true" data-tree-depth="0"><span aria-hidden="true">⊟</span> Свернуть всё</button>
+        <button th:if="${operational}" type="button" class="btn btn-ghost btn-sm" aria-pressed="false" data-tree-depth="1"
+                ><span aria-hidden="true">▸</span> <span th:text="${contractMode?'Проекты':'Договоры'}"></span></button>
+        <button type="button" class="btn btn-ghost btn-sm" aria-pressed="false" th:attr="data-tree-depth=${operational?2:1}"><span aria-hidden="true">▸ ▸</span> Разделы</button>
+        <button type="button" class="btn btn-ghost btn-sm" aria-pressed="false" data-tree-depth="all"><span aria-hidden="true">▸ ▸ ▸</span> Подразделы</button>
+    </div>
+    <button th:if="${operational and canBuy}" type="button" class="btn btn-outline-primary btn-sm" data-select-acts disabled>
+        Выбрать подразделы для акта
+    </button>
+</div>
+
+<details class="configuration-status" th:fragment="status(progress, flow)">
+    <summary th:text="${progress.status.name()=='NOT_PLANNED' or progress.status.name()=='PLANNED'?'Не запрошено':progress.display}"></summary>
+    <div class="status-detail content-card">
+        <dl>
+            <dt>Не покрыто запросами</dt><dd th:text="${flow.unrequested.stripTrailingZeros().toPlainString()}"></dd>
+            <dt>Ожидается счёт</dt><dd th:text="${flow.awaitingInvoice.stripTrailingZeros().toPlainString()}"></dd>
+            <dt>Ожидается оплата</dt><dd th:text="${flow.awaitingPayment.stripTrailingZeros().toPlainString()}"></dd>
+            <dt>Ожидается поставка</dt><dd th:text="${flow.awaitingDelivery.stripTrailingZeros().toPlainString()}"></dd>
+            <dt>Получено</dt><dd th:text="${flow.received.stripTrailingZeros().toPlainString()}"></dd>
+        </dl>
+    </div>
+</details>
+
+<small th:fragment="workshop(sent, required)" class="d-block"
+       th:if="${required!=null?required.signum()>0:sent.signum()>0}"
+       th:classappend="${required!=null and sent.compareTo(required)<0?'workshop-incomplete':''}"
+       th:text="${'В цехе '+sent.stripTrailingZeros().toPlainString()+(required!=null?' / '+required.stripTrailingZeros().toPlainString():'')}"></small>
+</body>
+</html>

@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head('Вход')}"></head><body>
-<main class="app-container" style="max-width:480px"><h1 class="h3 mb-3">EngFlow</h1>
+<main class="app-container login-panel"><h1 class="h3 mb-3">EngFlow</h1>
 <section class="content-card p-3"><h2 class="h5">Вход в систему</h2>
 <p class="text-danger" th:if="${param.error}">Неверное имя пользователя, пароль или учётная запись отключена</p>
 <p class="text-muted" th:if="${param.logout}">Вы вышли из системы</p>

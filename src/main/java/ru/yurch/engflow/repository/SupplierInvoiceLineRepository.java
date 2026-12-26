@@ -12,7 +12,7 @@ import ru.yurch.engflow.model.SupplierInvoiceLine;
 
 public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInvoiceLine, Long> {
 
-    @EntityGraph(attributePaths = "supplierInvoice")
+    @EntityGraph(attributePaths = {"supplierInvoice", "procurementLine.procurement"})
     @Query("select l from SupplierInvoiceLine l where l.procurementLine.procurement.contractLine.id in :ids")
     List<SupplierInvoiceLine> findForContractLines(@Param("ids") Collection<Long> ids);
 

@@ -3,12 +3,14 @@ package ru.yurch.engflow.service;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
@@ -28,7 +30,52 @@ import ru.yurch.engflow.service.ContractDemandService.Product;
 public class CalculatedConfigurationService {
 
     public record Filter(String search, String manufacturer, Long supplierId, String article, String appliesFor,
-            ProcurementStatus status, String deficit, List<String> paths, String sort, String direction) {
+            ProcurementStatus status, String deficit, List<String> paths, String sort, String direction, QuickFilter quick,
+            List<String> costItems) {
+
+        public Filter(
+                String search,
+                String manufacturer,
+                Long supplierId,
+                String article,
+                String appliesFor,
+                ProcurementStatus status,
+                String deficit,
+                List<String> paths,
+                String sort,
+                String direction) {
+            this(search, manufacturer, supplierId, article, appliesFor, status, deficit, paths, sort, direction, null, null);
+        }
+
+        public QuickFilter activeQuick() {
+            return quick == null ? QuickFilter.ALL : quick;
+        }
+
+        public Map<String, List<String>> parameters(boolean includeQuick) {
+            Map<String, List<String>> values = new LinkedHashMap<>();
+            put(values, "search", search);
+            put(values, "supplierId", supplierId);
+            put(values, "manufacturer", manufacturer);
+            put(values, "article", article);
+            put(values, "appliesFor", appliesFor);
+            put(values, "status", status);
+            put(values, "deficit", deficit);
+            put(values, "sort", sort);
+            put(values, "direction", direction);
+            if (paths != null && !paths.isEmpty()) {
+                values.put("paths", paths);
+            }
+            if (includeQuick) {
+                put(values, "quick", quick);
+            }
+            return values;
+        }
+
+        private static void put(Map<String, List<String>> values, String name, Object value) {
+            if (value != null && !value.toString().isBlank()) {
+                values.put(name, List.of(value.toString()));
+            }
+        }
 
         public String summary() {
             List<String> values = new ArrayList<>();
@@ -60,6 +107,28 @@ public class CalculatedConfigurationService {
         }
     }
 
+    public enum QuickFilter {
+
+        ALL("Всего позиций"), UNREQUESTED("Не запрошено"), INVOICE("Ожидается счёт"), DELIVERY("Ожидается поставка"), WORKSHOP(
+                "К передаче в цех");
+
+        public final String label;
+
+        QuickFilter(String label) {
+            this.label = label;
+        }
+
+        boolean matches(ContractDemandService.Flow flow) {
+            return switch (this) {
+                case UNREQUESTED -> flow.unrequested().signum() > 0;
+                case INVOICE -> flow.awaitingInvoice().signum() > 0;
+                case DELIVERY -> flow.awaitingDelivery().signum() > 0;
+                case WORKSHOP -> flow.forWorkshop().signum() > 0;
+                case ALL -> true;
+            };
+        }
+    }
+
     public record Leaf(String key, String label) {
     }
 
@@ -80,7 +149,18 @@ public class CalculatedConfigurationService {
         }
     }
 
-    public record AllocationSection(String label, BigDecimal quantity, BigDecimal transferred, List<Subsection> subsections) {
+    public record WorkshopProgress(BigDecimal transferred, BigDecimal required) {
+
+        private WorkshopProgress add(WorkshopProgress other) {
+            return new WorkshopProgress(transferred.add(other.transferred), required.add(other.required));
+        }
+    }
+
+    private static WorkshopProgress workshop(Stream<WorkshopProgress> values) {
+        return values.reduce(new WorkshopProgress(BigDecimal.ZERO, BigDecimal.ZERO), WorkshopProgress::add);
+    }
+
+    public record AllocationSection(String label, BigDecimal quantity, WorkshopProgress workshop, List<Subsection> subsections) {
 
         public boolean hasChildren() {
             return subsections.size() > 1 || subsections.stream().anyMatch(s -> s.hasSubsection() || s.hasDetails());
@@ -90,6 +170,10 @@ public class CalculatedConfigurationService {
     public record Part(Contribution source, BigDecimal visible, BigDecimal suggested, boolean permitted, List<AllocationSection> sections,
             String selection) {
 
+        public WorkshopProgress workshop() {
+            return CalculatedConfigurationService.workshop(sections.stream().map(AllocationSection::workshop));
+        }
+
         public boolean selectable() {
             return permitted && suggested.signum() > 0;
         }
@@ -98,12 +182,17 @@ public class CalculatedConfigurationService {
     public record Row(Product product, String manufacturer, String suppliers, String sectionNames,
             BigDecimal visible, List<Part> parts) {
 
+        public WorkshopProgress workshop() {
+            return CalculatedConfigurationService.workshop(parts.stream().map(Part::workshop));
+        }
+
         public boolean restricted() {
             return parts.stream().anyMatch(part -> !part.permitted());
         }
     }
 
-    public record View(long units, List<Row> rows, List<ProjectTree> tree, Set<String> selectedPaths, boolean filtered) {
+    public record View(long units, List<Row> rows, List<ProjectTree> tree, Set<String> selectedPaths, boolean filtered,
+            Map<QuickFilter, Integer> counts, QuickFilter quick) {
     }
 
     private final ContractDemandService demand;
@@ -126,6 +215,11 @@ public class CalculatedConfigurationService {
         members.forEach(l -> permitted.computeIfAbsent(l.getProject().getId(), access::project));
         Set<String> paths = filter.paths() == null ? Set.of() : Set.copyOf(filter.paths());
         List<Row> rows = new ArrayList<>();
+        Map<QuickFilter, Integer> counts = new EnumMap<>(QuickFilter.class);
+        QuickFilter active = status == ContractStatus.ACTIVE ? filter.activeQuick() : QuickFilter.ALL;
+        for (QuickFilter tile : QuickFilter.values()) {
+            counts.put(tile, 0);
+        }
         for (Product product : summary.products()) {
             CatalogItem item = products.get(product.catalogId());
             if (!matches(item.getManufacturer(), filter.manufacturer())
@@ -164,6 +258,15 @@ public class CalculatedConfigurationService {
             if (filter.status() != null && aggregate.progress().status() != filter.status()) {
                 continue;
             }
+            var flow = aggregate.flow();
+            for (QuickFilter tile : QuickFilter.values()) {
+                if (tile.matches(flow)) {
+                    counts.merge(tile, 1, Integer::sum);
+                }
+            }
+            if (!active.matches(flow)) {
+                continue;
+            }
             String sections = parts.stream().flatMap(p -> p.sections().stream()).map(AllocationSection::label).distinct()
                     .collect(Collectors.joining(", "));
             rows.add(new Row(aggregate, item.getManufacturer(), item.getSupplierSummary(), sections,
@@ -178,23 +281,25 @@ public class CalculatedConfigurationService {
         };
         rows.sort(("desc".equals(filter.direction()) ? comparator.reversed() : comparator).thenComparing(row -> row.product().catalogId()));
         return new View(summary.units(), List.copyOf(rows), tree(summary.products()), paths,
-                !paths.isEmpty() || !blank(filter.appliesFor()) || !blank(filter.search()));
+                !paths.isEmpty() || !blank(filter.appliesFor()) || !blank(filter.search()), counts, active);
     }
 
     public record EngineeringView(List<ru.yurch.engflow.model.ProjectItem> items,
-            Map<Long, List<ru.yurch.engflow.model.ProjectItemAllocation>> allocations,
-            Map<Long, BigDecimal> quantities, Map<Long, String> sectionNames, List<ProjectTree> tree, Set<String> selectedPaths) {
+            Map<Long, BigDecimal> quantities, Map<Long, String> sectionNames, List<ProjectTree> tree, Set<String> selectedPaths,
+            Map<Long, List<AllocationSection>> hierarchy, Map<Long, String> notes) {
     }
 
     public EngineeringView engineering(
             List<ru.yurch.engflow.model.ProjectItem> all,
             List<ru.yurch.engflow.model.ProjectItem> candidates,
             Filter filter,
-            String designation) {
+            String designation,
+            Map<Long, BigDecimal> transferred) {
         Set<String> paths = filter.paths() == null ? Set.of() : Set.copyOf(filter.paths());
-        Map<Long, List<ru.yurch.engflow.model.ProjectItemAllocation>> visible = new LinkedHashMap<>();
         Map<Long, BigDecimal> quantities = new LinkedHashMap<>();
         Map<Long, String> sectionNames = new LinkedHashMap<>();
+        Map<Long, List<AllocationSection>> hierarchy = new LinkedHashMap<>();
+        Map<Long, String> notes = new LinkedHashMap<>();
         List<ru.yurch.engflow.model.ProjectItem> result = new ArrayList<>();
         for (var item : candidates) {
             var product = item.getCatalogItem();
@@ -209,8 +314,17 @@ public class CalculatedConfigurationService {
             if (selected.isEmpty()) {
                 continue;
             }
+            hierarchy.put(item.getId(), sections(selected.stream().map(a -> {
+                var section = a.getProjectAssembly();
+                var sub = a.getProjectSubsection();
+                if (a.getNotes() != null) {
+                    notes.put(a.getId(), a.getNotes());
+                }
+                return new Allocation(a.getId(), section == null ? null : section.getId(), section == null ? null : section.getName(),
+                        sub == null ? null : sub.getId(), sub == null ? null : sub.getDesignation(), a.getAppliesFor(),
+                        a.getQuantity(), a.getQuantity(), transferred.getOrDefault(a.getId(), BigDecimal.ZERO));
+            }).toList()));
             result.add(item);
-            visible.put(item.getId(), selected);
             quantities.put(item.getId(), selected.stream().map(a -> a.getQuantity()).reduce(BigDecimal.ZERO, BigDecimal::add));
             sectionNames.put(item.getId(),
                     selected.stream().map(a -> a.getProjectAssembly() == null ? "Без раздела" : a.getProjectAssembly().getName())
@@ -232,7 +346,7 @@ public class CalculatedConfigurationService {
                 : List.of(new ProjectTree(designation,
                         sections.entrySet().stream().map(s -> new Section(s.getKey().substring(0, s.getKey().lastIndexOf(" [")),
                                 List.copyOf(s.getValue().values()))).toList()));
-        return new EngineeringView(result, visible, quantities, sectionNames, tree, paths);
+        return new EngineeringView(result, quantities, sectionNames, tree, paths, hierarchy, notes);
     }
 
     private static String engineeringPath(
@@ -283,8 +397,10 @@ public class CalculatedConfigurationService {
                             .map(sub -> new Subsection(Objects.toString(sub.getFirst().subsection(), "Без подраздела"),
                                     quantity(sub), transferred(sub), sub))
                             .toList();
+                    var workshop = workshop(subs.stream().filter(Subsection::hasSubsection)
+                            .map(sub -> new WorkshopProgress(sub.transferred(), sub.quantity())));
                     return new AllocationSection(Objects.toString(group.getFirst().assembly(), "Без раздела"),
-                            quantity(group), transferred(group), subs);
+                            quantity(group), workshop, subs);
                 }).toList();
     }
 

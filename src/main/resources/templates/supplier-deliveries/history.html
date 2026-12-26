@@ -12,7 +12,7 @@
             <td th:text="${p.received.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.remaining.stripTrailingZeros().toPlainString()}"></td>
             <td th:if="${entry}">
                 <input type="hidden" th:name="|lines[${s.index}].supplierInvoiceLine.id|" th:value="${line.id}">
-                <input th:if="${p.maximum.signum()>0}" class="form-control form-control-sm" style="width:9rem" data-receipt type="number" min="0"
+                <input th:if="${p.maximum.signum()>0}" class="form-control form-control-sm quantity-field" data-receipt type="number" min="0"
                        th:aria-label="${'Получено сейчас · '+item.name}" th:max="${p.maximum.stripTrailingZeros().toPlainString()}" th:step="${item.quantityStep}"
                        th:name="|lines[${s.index}].quantity|" th:value="${values[line.id]?:0}">
                 <small class="text-muted" th:unless="${p.maximum.signum()>0}" th:text="${p.remaining.signum()==0?'Получено':'Недоступно'}"></small>

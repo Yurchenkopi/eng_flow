@@ -1,6 +1,7 @@
 package ru.yurch.engflow.controller;
 
 import jakarta.validation.Valid;
+import java.net.URI;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
@@ -43,6 +44,23 @@ public class ProjectItemController {
         this.catalogService = catalogService;
         this.assemblyService = assemblyService;
         this.analogs = analogs;
+    }
+
+    @ModelAttribute("configurationReturn")
+    public String configurationReturn(@PathVariable Long projectId, @RequestParam(required = false) String configurationReturn) {
+        String base = "/projects/" + projectId + "/configuration";
+        if (configurationReturn == null) {
+            return base;
+        }
+        try {
+            URI uri = URI.create(configurationReturn);
+            if (!uri.isAbsolute() && uri.getRawAuthority() == null && uri.getRawFragment() == null && base.equals(uri.getRawPath())) {
+                return uri.toASCIIString();
+            }
+        } catch (IllegalArgumentException ex) {
+            return base;
+        }
+        return base;
     }
 
     @GetMapping("/new")
@@ -126,6 +144,7 @@ public class ProjectItemController {
             @Valid @ModelAttribute ProjectItem projectItem,
             BindingResult result,
             @RequestParam(defaultValue = "false") boolean mergeConfirmed,
+            @ModelAttribute("configurationReturn") String returnUrl,
             Model model,
             RedirectAttributes redirect) {
         projectItem.setId(id);
@@ -137,7 +156,7 @@ public class ProjectItemController {
             ProjectItem saved = service.update(projectId, id, projectItem, mergeConfirmed);
             if (!saved.getId().equals(id)) {
                 redirect.addFlashAttribute("successMessage", "Позиции объединены, количество и распределения суммированы");
-                return "redirect:/projects/" + projectId + "/configuration";
+                return "redirect:" + returnUrl;
             }
         } catch (ProjectItemService.MergeConfirmationRequiredException exception) {
             result.reject("mergeConfirmation", exception.getMessage());
@@ -150,7 +169,7 @@ public class ProjectItemController {
             return "project-items/form";
         }
         redirect.addFlashAttribute("successMessage", "Позиция обновлена");
-        return "redirect:/projects/" + projectId + "/configuration";
+        return "redirect:" + returnUrl;
     }
 
     @PostMapping("/{id}/delete")

@@ -1,0 +1,35 @@
+databaseChangeLog:
+  - changeSet:
+      id: 035-interface-settings
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: app_users
+            columns:
+              - column:
+                  name: ui_scheme
+                  type: varchar(32)
+                  defaultValue: STEEL_BLUE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ui_accent
+                  type: varchar(7)
+              - column:
+                  name: ui_dark_header
+                  type: boolean
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ui_compact
+                  type: boolean
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ui_page_size
+                  type: integer
+                  defaultValueNumeric: 25
+                  constraints:
+                    nullable: false

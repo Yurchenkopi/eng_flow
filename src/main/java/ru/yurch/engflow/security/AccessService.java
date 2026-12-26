@@ -177,7 +177,7 @@ public class AccessService {
         if (path.matches("/invoices/[0-9]+/confirm-payment")) {
             return pay();
         }
-        if (path.equals("/account/password")) {
+        if (path.equals("/account/password") || path.equals("/account/interface")) {
             return true;
         }
         if (path.equals("/logout")) {

@@ -14,7 +14,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AccountingService {
 
-    private static final int PAGE_SIZE = 25;
     private static final String SQL = """
             select i.id,i.invoice_number,i.invoice_date,i.currency_code,i.payment_submitted_date,i.payment_submitted_by_name,
                    i.paid_date,i.payment_confirmed_by_name,i.file_storage_name,o.name,o.short_name,
@@ -36,7 +35,10 @@ public class AccountingService {
             """;
     private final JdbcTemplate jdbc;
 
-    public AccountingService(JdbcTemplate jdbc) {
+    private final ru.yurch.engflow.security.CurrentUserService current;
+
+    public AccountingService(JdbcTemplate jdbc, ru.yurch.engflow.security.CurrentUserService current) {
+        this.current = current;
         this.jdbc = jdbc;
     }
 
@@ -99,13 +101,14 @@ public class AccountingService {
     }
 
     public Desk load(Filter filter) {
+        int pageSize = current.settings().pageSize();
         String direction = filter.oldestFirst() ? " asc" : " desc";
         String sql = SQL + " order by case when i.paid_date is null then 0 else 1 end,"
                 + "i.payment_submitted_date" + direction + ",i.id" + direction + ",p.designation";
         LocalDate today = LocalDate.now();
         String query = filter.query().strip().toLowerCase(Locale.ROOT);
         return jdbc.query(sql.toString(), rs -> {
-            List<Row> matches = new ArrayList<>(PAGE_SIZE);
+            List<Row> matches = new ArrayList<>(pageSize);
             int requested = Math.max(1, filter.page());
             int matched = 0;
             var counts = new java.util.EnumMap<Category, Integer>(Category.class);
@@ -162,18 +165,18 @@ public class AccountingService {
                     continue;
                 }
                 // Keep the last available page if the requested page is beyond the result.
-                int currentPage = matched / PAGE_SIZE + 1;
+                int currentPage = matched / pageSize + 1;
                 matched++;
                 if (currentPage > requested) {
                     continue;
                 }
-                if (matches.size() == PAGE_SIZE) {
+                if (matches.size() == pageSize) {
                     matches.clear();
                 }
                 matches.add(new Row(id, number, supplier, date, codes, total, missing, currency, submitted, sender, paid, author, file,
                         state, supply.dates(), paid != null && supply.incomplete, supply.partial));
             }
-            int pages = Math.max(1, (matched + PAGE_SIZE - 1) / PAGE_SIZE);
+            int pages = Math.max(1, (matched + pageSize - 1) / pageSize);
             return new Desk(List.copyOf(matches), java.util.Map.copyOf(counts), Math.min(requested, pages), pages, matched,
                     matches.stream().anyMatch(row -> row.receivable() || row.file() || row.paid() == null));
         });

@@ -1,54 +1,102 @@
-(() => {
-    const main = document.querySelector('[data-selection-key]');
-    if (!main) return;
-    const key = 'engflow:configuration:' + main.dataset.selectionKey;
-    let selected = {};
-    let expanded = new Set();
-    try {
-        selected = JSON.parse(sessionStorage.getItem(key) || '{}');
-        expanded = new Set(JSON.parse(sessionStorage.getItem(key + ':expanded') || '[]'));
-    } catch (error) {
-        selected = {};
-    }
-    const parts = [...main.querySelectorAll('[data-part-select]')];
-    const parents = [...main.querySelectorAll('[data-parent-select]')];
-    const partKeys = new Set(parts.map(box => box.dataset.key));
+function bindConfiguration(main, signal, tree) {
+
+    const rows = [...main.querySelectorAll('tr[data-node]')];
+    const levels = [...main.querySelectorAll('[data-tree-depth]')];
+    const filters = new URLSearchParams(location.search);
+    ['contractLineId', 'contractLineIds', 'costItems', 'planning'].forEach(name => filters.delete(name));
+    filters.sort();
+    const key = 'engflow:configuration:' + main.dataset.selectionKey + ':tree:' + filters.toString();
+    const filtered = main.dataset.filtered === 'true';
+    const depths = new Map();
     const groups = new Map();
-    parts.forEach(box => {
-        if (!groups.has(box.dataset.product)) groups.set(box.dataset.product, []);
-        groups.get(box.dataset.product).push(box);
-    });
-    const nodes = [...main.querySelectorAll('[data-node]')];
-    const selectedOnly = main.querySelector('[data-selected-only]');
+    const parents = [...main.querySelectorAll('[data-parent-select]')];
+    const parts = [...main.querySelectorAll('[data-part-select]')];
+    const actForm = main.querySelector('#act-selection');
+    const actScope = main.querySelector('[data-act-scope]');
+    const actAll = main.querySelector('[data-select-acts]');
+    const acts = [...main.querySelectorAll('.scope-allocation')];
+    const engineering = [...main.querySelectorAll('.procurement-check')];
     const all = main.querySelector('[data-select-visible]');
-    const save = () => {
-        sessionStorage.setItem(key, JSON.stringify(selected));
-        sessionStorage.setItem(key + ':expanded', JSON.stringify([...expanded]));
-    };
-    function showRows() {
+    const selectedOnly = main.querySelector('[data-selected-only]');
+    const batch = main.querySelector('#batch-buy');
+    const material = main.querySelector('#material-selection');
+    const preferredSupplier = main.querySelector('#procurement-supplier');
+    let activeLevel = filtered ? 'all' : '0';
+    let expanded;
+
+    rows.forEach(row => {
+        depths.set(row.dataset.node, row.dataset.parent ? depths.get(row.dataset.parent) + 1 : 0);
+    });
+    parts.forEach(box => {
+        box.checked = box.dataset.selected === 'true';
+        const product = box.dataset.product;
+        if (!groups.has(product)) groups.set(product, []);
+        groups.get(product).push(box);
+    });
+
+    try {
+        const savedTree = tree ?? JSON.parse(sessionStorage.getItem(key));
+        if (Array.isArray(savedTree?.nodes)) {
+            activeLevel = savedTree.level;
+            if (tree && levels.some(button => button.dataset.treeDepth === activeLevel)) {
+                setLevel(activeLevel);
+            } else {
+                expanded = new Set(savedTree.nodes);
+            }
+        }
+    } catch {
+        // Expansion is optional when storage is disabled.
+    }
+
+    function setLevel(level) {
+        activeLevel = level;
+        expanded = new Set(rows.filter(row => level === 'all' || depths.get(row.dataset.node) < Number(level))
+            .map(row => row.dataset.node));
+    }
+
+    function toggleLevel(button, pressed) {
+        button.setAttribute('aria-pressed', String(pressed));
+    }
+
+    function renderTree() {
         const visibility = new Map();
-        nodes.forEach(row => {
-            const parent = row.dataset.parent;
+        const selectedProducts = new Set(parts.filter(box => box.checked).map(box => box.dataset.product));
+        if (selectedOnly && !selectedProducts.size) selectedOnly.checked = false;
+
+        rows.forEach(row => {
+            const {node, parent, product} = row.dataset;
             const visible = parent ? visibility.get(parent) && expanded.has(parent)
-                : !selectedOnly.checked || Object.values(selected).some(entry => entry.product === row.dataset.product);
-            visibility.set(row.dataset.node, visible);
+                : !selectedOnly?.checked || selectedProducts.has(product);
+            visibility.set(node, visible);
             row.classList.toggle('d-none', !visible);
             const button = row.querySelector('[data-expand]');
             if (button) {
-                button.textContent = expanded.has(row.dataset.node) ? '▾' : '▸';
-                button.setAttribute('aria-expanded', expanded.has(row.dataset.node));
+                button.textContent = expanded.has(node) ? '▾' : '▸';
+                button.setAttribute('aria-expanded', String(expanded.has(node)));
             }
         });
+        if (selectedOnly?.checked) {
+            acts.filter(box => !selectedProducts.has(box.dataset.product)).forEach(box => box.checked = false);
+        }
+        levels.forEach(button => toggleLevel(button, button.dataset.treeDepth === activeLevel));
+        try {
+            sessionStorage.setItem(key, JSON.stringify({level: activeLevel, nodes: [...expanded]}));
+        } catch {
+            // Expansion still works on this page.
+        }
     }
-    function choose(box, value) {
-        if (value) selected[box.dataset.key] = {value: box.value, product: box.dataset.product, item: box.dataset.item};
-        else delete selected[box.dataset.key];
+
+    function eligibleParents() {
+        return parents.filter(box => !box.disabled && !box.closest('tr').classList.contains('d-none'));
     }
-    function update() {
-        parts.forEach(box => {
-            box.checked = Object.hasOwn(selected, box.dataset.key);
-            box.closest('tr').classList.toggle('configuration-selected', box.checked);
-        });
+
+    const plural = new Intl.PluralRules('ru');
+    function selectionLabel(count) {
+        const word = {one: 'изделие', few: 'изделия', many: 'изделий'};
+        return 'Выбрано: ' + count + ' ' + (word[plural.select(count)] ?? word.many);
+    }
+
+    function renderActions() {
         parents.forEach(box => {
             const children = groups.get(box.dataset.product) || [];
             const count = children.filter(child => child.checked).length;
@@ -57,66 +105,364 @@
             box.indeterminate = count > 0 && count < children.length;
             box.closest('tr').classList.toggle('configuration-selected', count > 0);
         });
-        const count = Object.keys(selected).length;
-        const products = new Set(Object.values(selected).map(value => value.product)).size;
-        const hidden = Object.keys(selected).filter(value => !partKeys.has(value)).length;
-        main.querySelector('[data-selection-count]').textContent = 'Изделий: ' + products + ' · позиций: ' + count +
-            (hidden ? ' · вне фильтра: ' + hidden : '');
-        const visible = parts.filter(box => !selectedOnly.checked || box.checked);
+        parts.forEach(box => box.closest('tr').classList.toggle('configuration-selected', box.checked));
+        const active = eligibleParents();
         if (all) {
-            all.disabled = visible.length === 0;
-            all.checked = visible.length > 0 && visible.every(box => box.checked);
-            all.indeterminate = visible.some(box => box.checked) && !all.checked;
+            all.disabled = active.length === 0;
+            all.checked = active.length > 0 && active.every(box => box.checked);
+            all.indeterminate = !all.checked && active.some(box => box.checked || box.indeterminate);
         }
-        const button = main.querySelector('[data-batch-action]');
-        if (button) button.disabled = count === 0;
-        save();
-        showRows();
+        const selected = parts.filter(box => box.checked);
+        if (parents.length) {
+            main.querySelector('[data-product-actions]').hidden = selected.length === 0;
+            const products = new Set(selected.map(box => box.dataset.product)).size;
+            main.querySelector('[data-selection-count]').textContent = selectionLabel(products);
+            if (batch) batch.querySelector('[data-batch-action]').disabled = !selected.some(box => box.dataset.buyable === 'true');
+            if (material) material.querySelector('button').disabled = !selected.some(box => box.dataset.document === 'true');
+        }
+        const selectedActs = acts.filter(box => box.checked);
+        if (actAll) actAll.disabled = !acts.some(box => box.dataset.available === 'true'
+            && (!selectedOnly?.checked || groups.get(box.dataset.product)?.some(part => part.checked)));
+        const actActions = main.querySelector('[data-act-actions]');
+        if (actActions) {
+            actActions.hidden = selectedActs.length === 0;
+            main.querySelector('[data-act-count]').textContent = selectionLabel(new Set(selectedActs.map(box => box.dataset.product)).size);
+            const selectedLine = actScope.value;
+            const scope = new Map(selectedActs.map(box => [box.dataset.line, box.dataset.label]));
+            actScope.replaceChildren(...Array.from(scope, ([line, label]) => new Option(label, line)));
+            if (scope.has(selectedLine)) actScope.value = selectedLine;
+            actScope.hidden = scope.size <= 1;
+        }
+        acts.forEach(box => box.closest('tr').classList.toggle('configuration-selected', box.checked));
+        const engineeringActions = main.querySelector('[data-engineering-actions]');
+        if (engineeringActions) {
+            const selectedItems = engineering.filter(box => box.checked);
+            engineeringActions.hidden = selectedItems.length === 0;
+            engineeringActions.querySelector('[data-engineering-count]').textContent = selectionLabel(selectedItems.length);
+            const buy = engineeringActions.querySelector('#create-procurement');
+            if (buy) buy.disabled = !preferredSupplier.value
+                || !selectedItems.some(box => box.dataset.procurementAvailable === 'true');
+            engineering.forEach(box => box.closest('tr').classList.toggle('configuration-selected', box.checked));
+        }
     }
-    parts.forEach(box => box.addEventListener('change', () => { choose(box, box.checked); update(); }));
+
+    function update() {
+        renderTree();
+        renderActions();
+    }
+
+    function chooseProduct(box, checked) {
+        for (const child of groups.get(box.dataset.product) || []) child.checked = checked;
+    }
+
     parents.forEach(box => box.addEventListener('change', () => {
-        (groups.get(box.dataset.product) || []).forEach(child => choose(child, box.checked));
+        chooseProduct(box, box.checked);
         update();
     }));
     all?.addEventListener('change', () => {
-        parts.filter(box => !selectedOnly.checked || box.checked).forEach(box => choose(box, all.checked));
+        eligibleParents().forEach(box => chooseProduct(box, all.checked));
         update();
     });
-    selectedOnly.checked = sessionStorage.getItem(key + ':only') === 'true';
-    selectedOnly.addEventListener('change', () => {
-        sessionStorage.setItem(key + ':only', String(selectedOnly.checked));
+    [...parts, ...acts, ...engineering, selectedOnly, preferredSupplier].filter(Boolean)
+        .forEach(box => box.addEventListener('change', update));
+    main.querySelector('[data-clear-selection]')?.addEventListener('click', () => {
+        parts.forEach(box => box.checked = false);
         update();
     });
-    main.querySelector('[data-clear-selection]').addEventListener('click', () => { selected = {}; update(); });
+    actAll?.addEventListener('click', () => {
+        setLevel('all');
+        renderTree();
+        acts.forEach(box => {
+            if (!box.closest('tr').classList.contains('d-none')) box.checked = box.dataset.available === 'true';
+        });
+        renderActions();
+    });
+    main.querySelector('[data-clear-acts]')?.addEventListener('click', () => {
+        acts.forEach(box => box.checked = false);
+        update();
+    });
+    main.querySelector('[data-clear-engineering]')?.addEventListener('click', () => {
+        engineering.forEach(box => box.checked = false);
+        update();
+        updateTableActions();
+    });
+
+    levels.forEach(button => button.addEventListener('click', () => {
+        setLevel(button.dataset.treeDepth);
+        update();
+    }));
     main.querySelectorAll('[data-expand]').forEach(button => button.addEventListener('click', () => {
         const id = button.dataset.expand;
+        activeLevel = '';
         if (expanded.has(id)) expanded.delete(id); else expanded.add(id);
-        save(); showRows();
+        update();
     }));
-    main.querySelector('[data-expand-all]').addEventListener('click', () => {
-        expanded = new Set(nodes.filter(row => !row.dataset.parent).map(row => row.dataset.node));
-        save(); showRows();
-    });
-    main.querySelector('[data-collapse-all]').addEventListener('click', () => { expanded.clear(); save(); showRows(); });
-    main.querySelector('#batch-buy')?.addEventListener('submit', event => {
-        const form = event.target;
+
+    function fields(form, name, values, event) {
         form.querySelectorAll('[data-generated]').forEach(input => input.remove());
-        Object.values(selected).forEach(value => append(form, 'selection', value.value));
-        form.elements.returnUrl.value = location.pathname + location.search;
-    });
-    main.querySelector('#material-selection')?.addEventListener('submit', event => {
-        const form = event.target;
-        form.querySelectorAll('[data-generated]').forEach(input => input.remove());
-        const checked = [...main.querySelectorAll('.material-item:checked')];
-        if (!checked.length) new Set(Object.values(selected).map(value => value.item)).forEach(item => append(form, 'itemIds', item));
-    });
-    function append(form, name, value) {
-        const input = document.createElement('input');
-        input.type = 'hidden';
-        input.name = name;
-        input.value = value;
-        input.dataset.generated = '';
-        form.append(input);
+        if (!values.length) {
+            event.preventDefault();
+            return;
+        }
+        values.forEach(value => {
+            const input = document.createElement('input');
+            input.type = 'hidden';
+            input.name = name;
+            input.value = value;
+            input.dataset.generated = '';
+            form.append(input);
+        });
     }
+
+    batch?.addEventListener('submit', event => {
+        fields(batch, 'selection', parts.filter(box => box.checked && box.dataset.buyable === 'true').map(box => box.value), event);
+        batch.elements.returnUrl.value = location.pathname + location.search;
+    });
+    material?.addEventListener('submit', event => {
+        fields(material, 'itemIds', [...new Set(parts.filter(box => box.checked && box.dataset.document === 'true').map(box => box.dataset.item))], event);
+    });
+    main.querySelector('#selection-cost')?.addEventListener('submit', event => {
+        fields(event.target, 'costItems', parts.filter(box => box.checked).map(box => box.dataset.key), event);
+    });
+    main.querySelector('#procurement-selection')?.addEventListener('submit', event => {
+        fields(event.target, 'itemIds', engineering.filter(box => box.checked && box.dataset.procurementAvailable === 'true')
+            .map(box => box.value), event);
+    });
+    actForm?.addEventListener('submit', event => {
+        const selected = acts.filter(box => box.checked && box.dataset.line === actScope.value);
+        if (selected.length) {
+            actForm.elements.projectId.value = selected[0].dataset.project;
+            actForm.elements.contractLineId.value = actScope.value;
+        }
+        fields(actForm, 'allocationIds', [...new Set(selected.map(box => box.value))], event);
+    });
+    function positionStatus(details) {
+        const panel = details.querySelector('.status-detail');
+        const anchor = details.getBoundingClientRect();
+        panel.style.left = Math.max(8, Math.min(anchor.left, innerWidth - panel.offsetWidth - 8)) + 'px';
+        panel.style.top = (anchor.bottom + panel.offsetHeight + 8 < innerHeight
+            ? anchor.bottom : Math.max(8, anchor.top - panel.offsetHeight)) + 'px';
+    }
+
+    main.addEventListener('toggle', event => {
+        if (!event.target.matches('.configuration-status[open]')) return;
+        positionStatus(event.target);
+        main.querySelectorAll('.configuration-status[open]').forEach(details => {
+            if (details !== event.target) details.open = false;
+        });
+    }, true);
+    document.addEventListener('click', event => {
+        main.querySelectorAll('details[open]').forEach(details => {
+            if (!details.contains(event.target)) details.open = false;
+        });
+    }, {signal});
+    main.addEventListener('keydown', event => {
+        const details = main.querySelector('details[open]');
+        if (event.key === 'Escape' && details) {
+            details.open = false;
+            details.querySelector('summary').focus();
+        }
+    });
+
+    main.querySelectorAll('.configuration-parent[data-href]').forEach(row => {
+        const url = new URL(row.dataset.href, location.origin);
+        url.searchParams.set('configurationReturn', location.pathname + location.search);
+        row.dataset.href = url.pathname + url.search;
+        const editor = row.querySelector('a[href$="/edit"]');
+        if (editor) editor.href = row.dataset.href;
+    });
+
+    const scroller = main.querySelector('.table-responsive');
+    if (scroller) {
+        const resize = new ResizeObserver(() => {
+            scroller.classList.toggle('has-overflow', scroller.scrollWidth > scroller.clientWidth + 1);
+            main.querySelectorAll('.configuration-status[open]').forEach(positionStatus);
+        });
+        resize.observe(scroller);
+        resize.observe(scroller.querySelector('table'));
+        signal.addEventListener('abort', () => resize.disconnect(), {once: true});
+    }
+    document.addEventListener('scroll', () => {
+        main.querySelectorAll('.configuration-status[open]').forEach(positionStatus);
+    }, {capture: true, passive: true, signal});
+    if (!expanded) setLevel(activeLevel);
     update();
+    return () => ({level: activeLevel, nodes: [...expanded]});
+}
+
+(() => {
+    let main = document.querySelector('.configuration-workspace');
+    if (!main) return;
+
+    let listeners = new AbortController();
+    let treeState = bindConfiguration(main, listeners.signal);
+    let request;
+    let timer;
+    let current = 0;
+    let pending = false;
+    let pendingScope;
+    const filterForm = '[data-configuration-filters], [data-context-picker], .configuration-tiles form';
+
+    function parameters(form, submitter) {
+        const data = new FormData(form, submitter ?? undefined);
+        if (form.matches('[data-context-picker]')) {
+            data.set('contractLineIds', [...form.querySelectorAll('[data-context-line]:checked')]
+                .map(box => box.value).join(','));
+            // Combine pending changes in the search toolbar with the new context.
+            const toolbar = new FormData(main.querySelector('[data-configuration-filters]'));
+            for (const name of new Set(toolbar.keys())) {
+                if (!['contractLineIds', 'planning'].includes(name)) data.delete(name);
+            }
+            data.delete('paths');
+            for (const [name, value] of toolbar) {
+                if (!['contractLineIds', 'planning'].includes(name)) data.append(name, value);
+            }
+        }
+        if (form.matches('[data-context-picker]')) pendingScope = data.get('contractLineIds');
+        if (pendingScope) data.set('contractLineIds', pendingScope);
+        const url = new URL(form.action, location.href);
+        url.search = new URLSearchParams(data).toString();
+        return url;
+    }
+
+    function schedule(form, delay, submitter) {
+        const url = parameters(form, submitter);
+        const serial = ++current;
+        clearTimeout(timer);
+        request?.abort();
+        pending = true;
+        main.setAttribute('aria-busy', 'true');
+        timer = setTimeout(() => refresh(url, serial), delay);
+    }
+
+    async function refresh(url, serial) {
+        request = new AbortController();
+        try {
+            const response = await fetch(url, {signal: request.signal});
+            if (serial !== current) return;
+            if (!response.ok || response.redirected) throw new Error('Configuration load failed');
+            const html = await response.text();
+            if (serial !== current) return;
+            const next = new DOMParser().parseFromString(html, 'text/html').querySelector('.configuration-workspace');
+            if (!next) throw new Error('Configuration is missing');
+            const menus = [...main.querySelectorAll('.context-picker')];
+            const active = menus.findIndex(menu => menu.open);
+            const focus = document.activeElement;
+            const focusedForm = focus.closest('form');
+            const focusIndex = focusedForm && [...focusedForm.elements].indexOf(focus);
+            const focusName = focus.name;
+            const focusValue = focus.value;
+            const textRange = focus instanceof HTMLInputElement && focus.selectionStart != null
+                ? [focus.selectionStart, focus.selectionEnd] : null;
+            const sameScope = next.dataset.selectionKey === main.dataset.selectionKey;
+            const preferred = main.querySelector('#batch-buy [name=supplierId],#procurement-supplier')?.value;
+            const tree = sameScope && treeState();
+            const scrollLeft = main.querySelector('.table-responsive')?.scrollLeft ?? 0;
+            const scrollTop = window.scrollY;
+            listeners.abort();
+            main.replaceWith(next);
+            main = next;
+            history.replaceState(history.state, '', url);
+            listeners = new AbortController();
+            bindTableActions(main);
+            const supplier = main.querySelector('#batch-buy [name=supplierId],#procurement-supplier');
+            if (supplier && preferred && [...supplier.options].some(option => option.value === preferred)) {
+                supplier.value = preferred;
+            }
+            treeState = bindConfiguration(main, listeners.signal, tree && tree.level !== '0' ? tree : null);
+            const menu = active < 0 ? null : main.querySelectorAll('.context-picker')[active];
+            if (menu) menu.open = true;
+            const nextForm = menu?.querySelector('form') || main.querySelector('[data-configuration-filters]');
+            if (focusedForm?.matches(filterForm) && focusIndex >= 0) {
+                const controls = [...nextForm.elements];
+                const control = controls.find(el => el.name === focusName && el.type === focus.type
+                    && (el.type !== 'checkbox' || el.value === focusValue));
+                const target = control ?? menu?.querySelector('summary');
+                target?.focus({preventScroll: true});
+                if (control && textRange) control.setSelectionRange(...textRange);
+            }
+            const table = main.querySelector('.table-responsive');
+            if (table) table.scrollLeft = scrollLeft;
+            window.scrollTo(0, scrollTop);
+        } catch (error) {
+            if (serial === current && error.name !== 'AbortError') {
+                window.location.assign(url);
+            }
+        } finally {
+            if (serial === current) {
+                pending = false;
+                pendingScope = undefined;
+                main.removeAttribute('aria-busy');
+            }
+        }
+    }
+
+    document.addEventListener('submit', event => {
+        if (!main.contains(event.target)) return;
+        if (event.target.matches(filterForm)) {
+            event.preventDefault();
+            schedule(event.target, 0, event.submitter);
+        } else if (pending) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, true);
+
+    document.addEventListener('input', event => {
+        const input = event.target;
+        const form = input.closest('[data-configuration-filters]');
+        if (form && input.matches('input[type=text],input:not([type]),input[type=search]') && !event.isComposing) {
+            schedule(form, 300);
+        }
+    });
+
+    document.addEventListener('change', event => {
+        const input = event.target;
+        const form = input.closest('[data-context-picker],[data-configuration-filters]');
+        if (!form) return;
+        if (input.matches('[data-context-line]')) {
+            if (!form.querySelector('[data-context-line]:checked')) {
+                input.checked = true;
+                return;
+            }
+        } else if (input.matches('[data-tree-parent]')) {
+            input.closest('[data-tree-branch]').querySelectorAll('[data-tree-leaf]').forEach(box => box.checked = input.checked);
+        } else if (!input.matches('select,[data-tree-leaf]')) {
+            return;
+        }
+        syncBranches(form);
+        schedule(form, 120);
+    });
+
+    document.addEventListener('click', event => {
+        const all = event.target.closest('[data-context-all]');
+        if (all && main.contains(all)) {
+            syncBranches(all.closest('details'));
+            schedule(all.form, 120);
+        }
+    });
+
+    function syncBranches(root) {
+        root.querySelectorAll('[data-context-picker]').forEach(form => {
+            const choices = [...form.querySelectorAll('[data-context-line]')];
+            const selectedCount = choices.filter(box => box.checked).length;
+            choices.forEach(box => box.disabled = box.checked && selectedCount === 1);
+        });
+        root.querySelectorAll('[data-tree-branch]').forEach(branch => {
+            const parent = branch.querySelector('[data-tree-parent]');
+            const leaves = [...branch.querySelectorAll('[data-tree-leaf]')];
+            parent.disabled = leaves.length === 0;
+            parent.checked = leaves.length > 0 && leaves.every(box => box.checked);
+            parent.indeterminate = !parent.checked && leaves.some(box => box.checked);
+        });
+    }
+
+    document.addEventListener('toggle', event => {
+        if (!main.contains(event.target) || !event.target.matches('details[open]')) return;
+        main.querySelectorAll('details[open]').forEach(menu => {
+            if (menu !== event.target) menu.open = false;
+        });
+        syncBranches(event.target);
+    }, true);
+    syncBranches(main);
 })();

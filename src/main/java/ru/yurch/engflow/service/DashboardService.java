@@ -32,7 +32,6 @@ public class DashboardService {
     private record Scope(long line, long item) {
     }
 
-    private static final int PAGE_SIZE = 25;
     private static final String LINES = """
             select p.contract_line_id,l.project_item_id, p.id, p.project_id, p.sequence_number, p.rfq_sent_at, o.name supplier,
                    concat(pr.designation,' · № ',ct.number) project,
@@ -143,10 +142,11 @@ public class DashboardService {
         issues.forEach(issue -> counts.merge(issue.category(), 1L, Long::sum));
         List<Issue> selected = issues.stream().filter(issue -> filter == null || issue.category() == filter)
                 .sorted(Comparator.comparing(Issue::category).thenComparing(Issue::date).thenComparing(Issue::subject)).toList();
-        int pages = Math.max(1, (selected.size() + PAGE_SIZE - 1) / PAGE_SIZE);
+        int pageSize = current.settings().pageSize();
+        int pages = Math.max(1, (selected.size() + pageSize - 1) / pageSize);
         int page = Math.max(1, Math.min(requestedPage, pages));
         return new Dashboard(projects.values().stream().map(ProjectSummary::row).toList(), counts,
-                selected.subList((page - 1) * PAGE_SIZE, Math.min(page * PAGE_SIZE, selected.size())), page, pages);
+                selected.subList((page - 1) * pageSize, Math.min(page * pageSize, selected.size())), page, pages);
     }
 
     private void readInvoices(List<Issue> issues, Long mineUser) {

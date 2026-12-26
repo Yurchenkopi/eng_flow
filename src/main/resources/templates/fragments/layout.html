@@ -17,7 +17,7 @@
                     <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="9" r="3"/>
                         <path d="M5 19c1-6 13-6 14 0"/></svg><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
                 </button>
-                <div id="account-panel" class="dropdown-menu account-panel" hidden>
+                <div id="account-panel" class="account-panel" hidden>
                     <div class="account-person"><svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/>
                         <path d="M4 21a8 8 0 0 1 16 0"/></svg>
                         <div><strong th:text="${currentUser.fullName}"></strong>
@@ -27,6 +27,8 @@
                     <a class="dropdown-item" th:href="@{/}"><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg>Рабочий стол инженера</a>
                     <a class="dropdown-item" th:href="@{/accounting}"><svg viewBox="0 0 24 24"><path d="M4 2h16v20H4zM8 7h8M8 12h1m6 0h1m-8 5h1m6 0h1"/></svg>Рабочий стол бухгалтера</a>
                     </th:block>
+                    <a class="dropdown-item" th:href="@{/account/interface}">
+                        <svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Настройки интерфейса</a>
                     <a class="dropdown-item" th:href="@{/account/password}"><svg viewBox="0 0 24 24"><circle cx="16" cy="8" r="5"/>
                         <path d="m12 12-9 9m2-2 2 2m1-5 2 2"/></svg>Сменить пароль</a>
                     <form method="post" th:action="@{/logout}"><button class="dropdown-item"><svg viewBox="0 0 24 24">
@@ -48,27 +50,39 @@
         <a class="nav-link" th:classappend="${active=='laser-cutting'}?'active'" th:attr="aria-current=${active=='laser-cutting'?'page':null}" th:href="@{${base+'/laser-cutting'+suffix}}">Лазерная резка</a>
         <a class="nav-link" th:classappend="${active=='acts'}?'active'" th:attr="aria-current=${active=='acts'?'page':null}" th:href="@{${base+'/transfer-acts'+suffix}}">Акты</a>
     </nav>
-    <div th:if="${activeLines!=null and !activeLines.empty}">
+    <div th:if="${configurationWorkspace!=true and activeLines!=null and !activeLines.empty}">
         <div th:replace="~{fragments/layout :: contractSelection(${active=='material-transfers'?'/material-transfers/projects/'+project.id:base+'/'+(active=='acts'?'transfer-acts':active)},true)}"></div>
     </div>
 </div>
 
 <div th:fragment="contractSelection(path,projectMode)" class="d-flex gap-2 align-items-center my-2 flex-wrap">
-    <a th:if="${projectMode}" data-reset-context class="btn btn-sm" th:classappend="${selectedIds==null?'btn-primary':'btn-outline-secondary'}" th:href="@{${path}}">На одну установку</a>
+    <a th:if="${projectMode and configurationWorkspace!=true}" data-reset-context class="btn btn-sm" th:classappend="${selectedIds==null?'btn-primary':'btn-outline-secondary'}" th:href="@{${path}}">На одну установку</a>
+    <form th:if="${projectMode and configurationWorkspace==true}" method="get" th:action="@{${path}}">
+        <th:block th:replace="~{project-items/workspace :: preserveFilters(false)}"></th:block>
+        <button type="submit" class="btn btn-sm" th:classappend="${selectedIds==null?'btn-primary':'btn-outline-secondary'}"
+                th:attr="aria-pressed=${selectedIds==null}">На одну установку</button>
+    </form>
     <details class="context-picker" th:if="${projectMode or activeLines.size()>1}">
-        <summary class="btn btn-sm btn-outline-primary" th:text="${selectedIds==null?'Выбрать договоры':scopeLabel}"></summary>
+        <summary class="btn btn-sm btn-outline-primary"
+                 th:classappend="${configurationWorkspace==true and selectedIds!=null?'context-active':''}"
+                 th:text="${configurationWorkspace==true?(projectMode?'По договорам':'По проектам'):(selectedIds==null?'Выбрать договоры':scopeLabel)}"></summary>
         <form class="content-card p-3 context-options" method="get" th:action="@{${path}}" data-context-picker>
+            <th:block th:if="${configurationWorkspace}">
+                <th:block th:replace="~{project-items/workspace :: preserveFilters(true)}"></th:block>
+            </th:block>
             <input type="hidden" name="contractLineIds" th:value="${scopeValue?:''}"><input th:if="${history==true}" type="hidden" name="history" value="true">
-            <div class="d-flex gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-context-all>Выбрать все</button><button type="button" class="btn btn-sm btn-outline-secondary" data-context-none>Снять выбор</button></div>
+            <div class="d-flex gap-2 mb-2"><button type="button" class="btn btn-sm btn-outline-secondary" data-context-all th:text="${configurationWorkspace==true and projectMode?'Все договоры':'Выбрать все'}">Выбрать все</button><button type="button" class="btn btn-sm btn-outline-secondary" th:if="${configurationWorkspace!=true}" data-context-none>Снять выбор</button></div>
+            <small class="cell-meta" th:if="${configurationWorkspace==true}">Оставьте хотя бы один вариант.</small>
             <label class="form-check d-block py-1" th:each="line:${activeLines}">
                 <input type="checkbox" class="form-check-input" data-context-line th:value="${line.id}" th:checked="${selectedIds!=null and selectedIds.contains(line.id)}">
                 <span th:text="${(projectMode?'№ '+line.contract.number+' · '+line.contract.customer.name:line.project.designation+' · '+line.project.name)+' · '+line.quantity+' уст.'}"></span>
                 <small class="cell-meta" th:text="${line.status.label}"></small>
             </label>
-            <button type="submit" class="btn btn-primary btn-sm mt-2">Применить</button>
+            <button th:if="${configurationWorkspace!=true}" type="submit" class="btn btn-primary btn-sm mt-2">Применить</button>
         </form>
     </details>
-    <span th:if="${!projectMode and activeLines.size()<=1}" class="small text-muted" th:text="${scopeLabel}"></span>
+    <span th:if="${(!projectMode and activeLines.size()<=1) or (configurationWorkspace==true and selectedIds!=null)}"
+          class="small text-muted" th:text="${scopeLabel}"></span>
     <a th:if="${!projectMode and activeLines.size()==1 and selectedIds.empty}" class="btn btn-outline-primary btn-sm"
        th:href="@{${path+(history==true?'?history=true':'')}}">Выбрать проект</a>
 </div>
@@ -86,8 +100,9 @@
     <meta th:if="${_csrf!=null}" name="csrf-token" th:content="${_csrf.token}">
     <meta th:if="${_csrf!=null}" name="csrf-header" th:content="${_csrf.headerName}">
     <title th:text="${title + ' — EngFlow'}">EngFlow</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link th:href="@{/css/bootstrap.min.css}" rel="stylesheet">
     <link th:href="@{/css/app.css}" rel="stylesheet">
+    <style id="interface-theme" th:attr="data-interface-style=${currentUser.settings.style}" th:if="${currentUser!=null}" th:text="${currentUser.settings.css()}"></style>
 </th:block>
 
 <div th:fragment="messages" class="flash-stack" th:if="${successMessage != null or errorMessage != null}">
@@ -96,7 +111,7 @@
 </div>
 
 <th:block th:fragment="scripts">
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"></script>
+    <script th:src="@{/js/bootstrap.bundle.min.js}"></script>
     <script th:src="@{/js/table-actions.js}"></script>
 </th:block>
 <div th:fragment="payment(invoice)">

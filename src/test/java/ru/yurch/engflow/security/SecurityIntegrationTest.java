@@ -35,6 +35,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 import ru.yurch.engflow.service.AccountingService;
+import ru.yurch.engflow.service.CalculatedConfigurationService.QuickFilter;
+import ru.yurch.engflow.service.CalculatedConfigurationService.View;
 import ru.yurch.engflow.model.AppUser;
 import ru.yurch.engflow.model.CatalogItem;
 import ru.yurch.engflow.model.Organization;
@@ -118,6 +120,37 @@ class SecurityIntegrationTest {
     void setup() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         admin();
+    }
+
+    @Test
+    void personalPreferencesAreScopedToTheActorAndValidated() throws Exception {
+        String path = "/account/interface";
+        for (var role : UserRole.values()) {
+            var owner = AppPrincipal.from(account("theme-" + role.name().toLowerCase(java.util.Locale.ROOT), role));
+            String defaults = mvc.perform(get(path).with(user(owner))).andExpect(status().isOk()).andReturn()
+                    .getResponse().getContentAsString();
+            assertThat(defaults).contains("--accent:#3269A6", "Настройки интерфейса", "MIDNIGHT");
+            mvc.perform(post(path).with(user(owner))).andExpect(status().isForbidden());
+            mvc.perform(post(path).with(user(owner)).with(csrf()).param("scheme", "NORDIC").param("accent", "#193248")
+                    .param("pageSize", "100").param("darkHeader", "true").param("compact", "true").param("style", "SOFT")
+                    .param("userId", "1"))
+                    .andExpect(redirectedUrl(path));
+            for (String invalid : List.of("#ffffff", "red;display:none", "#123456")) {
+                mvc.perform(post(path).with(user(owner)).with(csrf()).param("scheme", "GRAPHITE").param("accent", invalid)
+                        .param("pageSize", invalid.equals("#123456") ? "201" : "25").param("darkHeader", "false").param("compact", "false"))
+                        .andExpect(redirectedUrl(path));
+            }
+            String saved = mvc.perform(get("/projects").with(user(owner))).andExpect(status().isOk()).andReturn()
+                    .getResponse().getContentAsString();
+            assertThat(saved).contains("--accent:#193248", "--top:#202D3D", "--row-height:30px", "--app-bg:#F0F5F5",
+                    "data-interface-style=\"SOFT\"");
+            assertThat(context.getBean(CurrentUserService.class).byUsername(owner.getUsername()).settings().pageSize()).isEqualTo(100);
+            mvc.perform(post(path).with(user(owner)).with(csrf()).param("scheme", "STEEL_BLUE")
+                    .param("pageSize", "25").param("darkHeader", "false").param("compact", "false")).andExpect(redirectedUrl(path));
+            assertThat(context.getBean(CurrentUserService.class).byUsername(owner.getUsername()).settings())
+                    .isEqualTo(InterfaceSettings.DEFAULTS);
+        }
+        assertThat(context.getBean(CurrentUserService.class).byUsername("test-admin").settings()).isEqualTo(InterfaceSettings.DEFAULTS);
     }
 
     @Test
@@ -1226,6 +1259,11 @@ class SecurityIntegrationTest {
         admin();
         assertThat(procurements.findByProject(first.getId())).hasSize(1);
         assertThat(procurements.findByProject(second.getId())).hasSize(1);
+        assertThat(demand.calculate(Set.of(a, b)).products().getFirst().flow().unrequested()).isEqualByComparingTo("10");
+        procurements.markRfqSent(first.getId(), firstOrder.getId());
+        procurements.markRfqSent(second.getId(), secondOrder.getId());
+        entities.flush();
+        assertThat(demand.calculate(Set.of(a, b)).products().getFirst().flow().awaitingInvoice()).isEqualByComparingTo("4");
         SupplierInvoice invoice = new SupplierInvoice();
         invoice.setInvoiceNumber("BATCH-ONE");
         invoice.setInvoiceDate(LocalDate.now());
@@ -1235,15 +1273,95 @@ class SecurityIntegrationTest {
         invoices.submitForPayment(invoice.getId());
         invoices.confirmPayment(invoice.getId(), LocalDate.now());
         deliveries.create(invoice.getId(), null, delivery(firstBilled, "2"));
-        deliveries.create(invoice.getId(), null, delivery(secondBilled, "2"));
+        deliveries.create(invoice.getId(), null, delivery(secondBilled, "1"));
         entities.flush();
         var product = demand.calculate(Set.of(a, b)).products().getFirst();
         assertThat(product.required()).isEqualByComparingTo("10");
-        assertThat(product.balance().received()).isEqualByComparingTo("4");
-        assertThat(product.balance().missing()).isEqualByComparingTo("6");
+        assertThat(product.balance().received()).isEqualByComparingTo("3");
+        assertThat(product.balance().missing()).isEqualByComparingTo("7");
+        assertThat(product.flow().unrequested()).isEqualByComparingTo("6");
+        assertThat(product.flow().awaitingInvoice()).isZero();
+        assertThat(product.flow().awaitingDelivery()).isEqualByComparingTo("1");
+        assertThat(product.flow().forWorkshop()).isZero();
+        String scoped = base + "/configuration";
+        var combined = quickView(scoped, scope, "DELIVERY", "Batch part");
+        assertThat(combined.rows()).hasSize(1);
+        assertThat(combined.rows().getFirst().parts()).hasSize(2);
+        assertThat(combined.counts()).containsEntry(QuickFilter.UNREQUESTED, 1)
+                .containsEntry(QuickFilter.DELIVERY, 1)
+                .containsEntry(QuickFilter.WORKSHOP, 0);
+        assertThat(quickView(scoped, a.toString(), "DELIVERY", "Batch part").rows()).isEmpty();
+        assertThat(quickView(scoped, scope, "DELIVERY", "Absent product").counts().values()).containsOnly(0);
+        assertThat(quickView("/projects/" + first.getId() + "/configuration", a + "," + anotherLine.getId(),
+                "UNREQUESTED", "Batch part").rows()).hasSize(1);
         String refreshed = mvc.perform(get(base + "/configuration").with(user(adminPrincipal))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(refreshed).contains("procurement-partial-received", "Получено:");
+        String paintedParent = "configuration-parent calculated-status-row procurement-";
+        String paintedChild = "calculated-child calculated-status-row d-none procurement-partial-received";
+        assertThat(refreshed).contains(paintedChild, "Получено:").doesNotContain(paintedParent);
+        String projectPath = "/projects/" + first.getId() + "/configuration";
+        String single = mvc.perform(get(projectPath).with(user(adminPrincipal)).param("contractLineIds", a.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(single).contains(paintedParent + "partial-received", paintedChild);
+        String multiple = mvc.perform(get(projectPath).with(user(adminPrincipal))
+                .param("contractLineIds", a + "," + anotherLine.getId()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(multiple).contains(paintedChild).doesNotContain(paintedParent);
+        String unit = mvc.perform(get(projectPath).with(user(adminPrincipal))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(unit).contains("configuration-parent").doesNotContain("calculated-status-row", "procurement-partial-received");
+
+        admin();
+        var section = new ProjectAssembly();
+        section.setProject(first);
+        section.setName("Комплект");
+        entities.persist(section);
+        var subsection = new ProjectSubsection();
+        subsection.setProjectAssembly(section);
+        subsection.setDesignation("Сборка");
+        entities.persist(subsection);
+        var allocation = entities.find(ProjectItemAllocation.class, one.getAllocations().getFirst().getId());
+        allocation.setProjectAssembly(section);
+        allocation.setProjectSubsection(subsection);
+        allocation.setAppliesFor("ИТ-СБ");
+        allocation.setNotes("Примечание к распределению");
+        entities.flush();
+        var workshop = quickView(scoped, scope, "WORKSHOP", "Batch part");
+        assertThat(workshop.counts()).containsEntry(QuickFilter.WORKSHOP, 1).containsEntry(QuickFilter.DELIVERY, 1);
+        assertThat(workshop.rows().getFirst().product().flow().forWorkshop()).isEqualByComparingTo("2");
+
+        admin();
+        for (boolean confirmed : List.of(true, false)) {
+            var act = new ru.yurch.engflow.model.TransferAct();
+            act.setNumber(confirmed ? 501 : 502);
+            act.setYear(2099);
+            act.setProject(first);
+            act.assignContract(entities.find(ru.yurch.engflow.model.ContractLine.class, a));
+            act.setDeliveredBy("Сдал");
+            act.setReceivedBy("Принял");
+            act.setTransferred(confirmed);
+            var line = new ru.yurch.engflow.model.TransferActItem();
+            line.setTransferAct(act);
+            line.setProjectItemAllocation(allocation);
+            line.setQuantity(BigDecimal.ONE);
+            act.getItems().add(line);
+            entities.persist(act);
+        }
+        entities.flush();
+        String engineeringWithTransfer = mvc.perform(get(projectPath).with(user(adminPrincipal))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(engineeringWithTransfer).contains("Примечание к распределению").doesNotContain("В цехе 2", "В цехе 1 /");
+        assertThat(org.springframework.util.StringUtils.countOccurrencesOf(engineeringWithTransfer, "В цехе 1")).isEqualTo(4);
+
+        String singleWithTransfer = mvc.perform(get(projectPath).with(user(adminPrincipal)).param("contractLineIds", a.toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(org.springframework.util.StringUtils.countOccurrencesOf(singleWithTransfer, "В цехе 1 / 6")).isEqualTo(5);
+        assertThat(singleWithTransfer).contains("workshop-incomplete").doesNotContain("В цехе 2 / 6");
+
+        String multipleWithTransfer = mvc.perform(get(projectPath).with(user(adminPrincipal))
+                .param("contractLineIds", a + "," + anotherLine.getId())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(multipleWithTransfer).contains("В цехе 1 / 8", "В цехе 1 / 6", "В цехе 0 / 2");
 
         admin();
         entities.flush();
@@ -1256,6 +1374,16 @@ class SecurityIntegrationTest {
                 .andExpect(status().isOk()).andReturn().getModelAndView().getModel();
         assertThat((List<?>) historicalDocuments.get("documents")).hasSize(2);
         assertThat((List<?>) historicalDocuments.get("editableLines")).isEmpty();
+    }
+
+    private View quickView(
+            String path,
+            String scope,
+            String quick,
+            String search) throws Exception {
+        var result = mvc.perform(get(path).param("contractLineIds", scope).param("quick", quick).param("search", search))
+                .andExpect(status().isOk()).andReturn();
+        return (View) result.getModelAndView().getModel().get("configuration");
     }
 
     private ProjectItem engineeringItem(Project project, CatalogItem catalog) {

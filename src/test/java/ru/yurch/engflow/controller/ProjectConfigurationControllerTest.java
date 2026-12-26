@@ -38,8 +38,18 @@ class ProjectConfigurationControllerTest {
         ProjectConfigurationController controller = new ProjectConfigurationController(projects, items, assemblies, transferActs,
                 procurements, organizations, costs);
 
+        Project project = new Project();
+        project.setDesignation("COST");
+        when(projects.findById(1L)).thenReturn(project);
+        var configuration = mock(ru.yurch.engflow.service.CalculatedConfigurationService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(controller, "configurationService", configuration);
         ProjectItem item = new ProjectItem();
         item.setId(2L);
+        var filter = new ru.yurch.engflow.service.CalculatedConfigurationService.Filter(
+                null, null, null, null, null, null, null, null, "name", "asc");
+        when(configuration.engineering(List.of(), List.of(item), filter, "COST", Map.of()))
+                .thenReturn(new ru.yurch.engflow.service.CalculatedConfigurationService.EngineeringView(
+                        List.of(item), Map.of(), Map.of(), List.of(), java.util.Set.of(), Map.of(), Map.of()));
         when(items.search(1L, null, null, null, "name", "asc")).thenReturn(List.of(item));
         when(assemblies.findByProject(1L)).thenReturn(List.of());
         when(transferActs.transferredByProject(1L)).thenReturn(Map.of());

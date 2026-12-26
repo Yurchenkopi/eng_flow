@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Настройки интерфейса')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('')}"></nav>
+<main class="app-container-wide">
+    <header class="page-header"><h1>Настройки интерфейса</h1></header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <form class="content-card preferences" id="preferences" method="post" th:action="@{/account/interface}">
+        <fieldset class="mb-3">
+            <legend>Стиль оформления</legend>
+            <div class="scheme-list style-list">
+                <label th:each="option:${styles}" class="scheme-choice">
+                    <input type="radio" class="form-check-input" name="style" th:value="${option.name()}"
+                           th:checked="${option==settings.style}">
+                    <span th:text="${option.label}"></span>
+                    <span class="style-sample" aria-hidden="true" th:attr="data-interface-style=${option.name()}">
+                        <span class="style-sample-bar"></span>
+                        <span class="style-sample-panel">
+                            <span class="style-sample-button"></span>
+                            <span class="style-sample-row"><i></i></span>
+                            <span class="style-sample-row"><i></i></span>
+                        </span>
+                    </span>
+                </label>
+            </div>
+        </fieldset>
+        <fieldset>
+            <legend>Цветовая схема</legend>
+            <div class="scheme-list">
+                <label th:each="s:${schemes}" class="scheme-choice">
+                    <input type="radio" class="form-check-input" name="scheme" th:value="${s.name()}"
+                           th:checked="${s==settings.scheme}" th:attr="data-dark=${s.dark()},data-accent=${s.accent}">
+                    <span th:text="${s.label}"></span>
+                    <span class="scheme-sample" aria-hidden="true" th:style="${s.preview()}"><i></i><i></i><i></i></span>
+                </label>
+            </div>
+        </fieldset>
+        <div class="preference-fields">
+            <div>
+                <label class="form-label" for="custom">Акцентный цвет</label>
+                <div class="d-flex align-items-center gap-2">
+                    <input type="color" class="form-control form-control-color" name="accent" aria-label="Свой цвет"
+                           th:value="${settings.accent?:settings.scheme.accent}" th:disabled="${settings.accent==null}">
+                    <input type="checkbox" class="form-check-input mt-0" id="custom" th:checked="${settings.accent!=null}">
+                    <label for="custom">Свой цвет</label>
+                </div>
+            </div>
+            <label>Верхняя панель
+                <select class="form-select mt-1" name="darkHeader">
+                    <option value="false">Светлая</option><option value="true" th:selected="${settings.darkHeader}">Тёмная</option>
+                </select>
+            </label>
+            <fieldset>
+                <legend class="form-label">Плотность таблиц</legend>
+                <select class="form-select" name="compact" aria-label="Плотность таблиц">
+                    <option value="false">Обычная</option><option value="true" th:selected="${settings.compact}">Компактная</option>
+                </select>
+            </fieldset>
+            <label>Строк на странице
+                <select class="form-select mt-1" name="pageSize">
+                    <option th:each="size:${sizes}" th:text="${size}" th:value="${size}" th:selected="${size==settings.pageSize}"></option>
+                </select>
+            </label>
+        </div>
+        <p id="contrast" class="text-danger small" role="alert"></p>
+        <h2>Предварительный просмотр</h2>
+        <table class="table data-table mb-0">
+            <thead><tr><th>Раздел</th><th>Плотность</th><th class="text-end">Строк на странице</th></tr></thead>
+            <tbody><tr th:each="desk:${ {'Рабочий стол инженера','Рабочий стол бухгалтера'} }">
+                <td th:text="${desk}"></td><td data-density th:text="${settings.compact?'Компактная':'Обычная'}"></td>
+                <td class="text-end" data-size th:text="${settings.pageSize}"></td>
+            </tr></tbody>
+        </table>
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Сохранить</button>
+            <a class="btn btn-secondary" th:href="@{/}">Отмена</a>
+            <button type="button" class="btn btn-ghost ms-auto" id="defaults">Восстановить настройки по умолчанию</button>
+        </div>
+    </form>
+</main>
+<script th:src="@{/js/preferences.js}"></script>
+</body>
+</html>

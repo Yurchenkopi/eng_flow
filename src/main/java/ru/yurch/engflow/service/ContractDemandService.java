@@ -24,7 +24,7 @@ public class ContractDemandService {
     }
 
     public record Contribution(Long contractId, String number, Long lineId, Long projectId, String designation, Long itemId,
-            int units, BigDecimal perUnit, BigDecimal required, List<Allocation> allocations, Balance balance) {
+            int units, BigDecimal perUnit, BigDecimal required, List<Allocation> allocations, Balance balance, Flow flow) {
 
         public ProcurementProgress progress() {
             return ProcurementService.progress(required, balance.planned(), balance.requested(), balance.ordered(), balance.received());
@@ -40,6 +40,10 @@ public class ContractDemandService {
                     parts.stream().map(c -> c.required().min(c.balance().requested()))
                             .reduce(BigDecimal.ZERO, BigDecimal::add),
                     required.subtract(b.unordered()), required.subtract(b.missing()));
+        }
+
+        public Flow flow() {
+            return parts.stream().map(Contribution::flow).reduce(Flow::sum).orElseThrow();
         }
 
         public Balance balance() {
@@ -89,6 +93,16 @@ public class ContractDemandService {
         }
     }
 
+    public record Flow(BigDecimal unrequested, BigDecimal awaitingInvoice, BigDecimal awaitingPayment,
+            BigDecimal awaitingDelivery, BigDecimal received, BigDecimal forWorkshop) {
+
+        private static Flow sum(Flow a, Flow b) {
+            return new Flow(a.unrequested.add(b.unrequested), a.awaitingInvoice.add(b.awaitingInvoice),
+                    a.awaitingPayment.add(b.awaitingPayment), a.awaitingDelivery.add(b.awaitingDelivery),
+                    a.received.add(b.received), a.forWorkshop.add(b.forWorkshop));
+        }
+    }
+
     private record Key(long line, long source) {
     }
 
@@ -98,6 +112,18 @@ public class ContractDemandService {
         private BigDecimal requested = BigDecimal.ZERO;
         private BigDecimal ordered = BigDecimal.ZERO;
         private BigDecimal received = BigDecimal.ZERO;
+
+        private BigDecimal awaitingInvoice = BigDecimal.ZERO;
+        private BigDecimal awaitingPayment = BigDecimal.ZERO;
+        private BigDecimal awaitingDelivery = BigDecimal.ZERO;
+
+        Flow flow(BigDecimal required, List<Allocation> allocations, BigDecimal sent) {
+            BigDecimal workshopDemand = allocations.stream().filter(a -> a.subsectionId() != null)
+                    .map(a -> a.required().subtract(a.transferred()).max(BigDecimal.ZERO))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            return new Flow(required.subtract(requested).max(BigDecimal.ZERO), awaitingInvoice, awaitingPayment,
+                    awaitingDelivery, received, workshopDemand.min(received.subtract(sent).max(BigDecimal.ZERO)));
+        }
 
         Balance balance(BigDecimal required, BigDecimal sent) {
             return new Balance(planned, requested, ordered, received, sent,
@@ -111,11 +137,23 @@ public class ContractDemandService {
         Map<Key, Activity> result = new LinkedHashMap<>();
         String sql = """
                 select p.contract_line_id,l.project_item_id,l.requested_quantity,p.rfq_sent_at,
-                  coalesce(b.qty,0) billed,coalesce(d.qty,0) delivered
+                  coalesce(b.ordered,0),coalesce(d.qty,0),coalesce(b.billed,0),
+                  coalesce(b.awaiting_payment,0),coalesce(b.awaiting_delivery,0)
                 from procurements p join procurement_lines l on l.procurement_id=p.id
-                left join (select s.procurement_line_id,sum(s.quantity) qty from supplier_invoice_lines s
-                join supplier_invoices i on i.id=s.supplier_invoice_id where i.payment_submitted_date is not null
-                group by s.procurement_line_id) b on b.procurement_line_id=l.id
+                left join (
+                    select s.procurement_line_id, sum(s.quantity) billed,
+                        sum(case when i.payment_submitted_date is not null then s.quantity else 0 end) ordered,
+                        sum(case when i.paid_date is null then s.quantity else 0 end) awaiting_payment,
+                        sum(case when i.paid_date is not null then
+                            greatest(s.quantity-coalesce(r.qty,0),0) else 0 end) awaiting_delivery
+                    from supplier_invoice_lines s join supplier_invoices i on i.id=s.supplier_invoice_id
+                    join procurement_lines pl on pl.id=s.procurement_line_id
+                    join procurements po on po.id=pl.procurement_id
+                    left join (select supplier_invoice_line_id,sum(quantity) qty from supplier_delivery_lines
+                               group by supplier_invoice_line_id) r on r.supplier_invoice_line_id=s.id
+                    where po.contract_line_id in (:ids) and po.deleted_at is null
+                    group by s.procurement_line_id
+                ) b on b.procurement_line_id=l.id
                 left join (select procurement_line_id,sum(quantity) qty from supplier_delivery_lines group by procurement_line_id) d
                 on d.procurement_line_id=l.id where p.contract_line_id in (:ids) and p.deleted_at is null
                 """;
@@ -124,9 +162,12 @@ public class ContractDemandService {
             a.planned = a.planned.add(rs.getBigDecimal(3));
             if (rs.getTimestamp(4) != null) {
                 a.requested = a.requested.add(rs.getBigDecimal(3));
+                a.awaitingInvoice = a.awaitingInvoice.add(rs.getBigDecimal(3).subtract(rs.getBigDecimal(7)).max(BigDecimal.ZERO));
             }
             a.ordered = a.ordered.add(rs.getBigDecimal(5));
             a.received = a.received.add(rs.getBigDecimal(6));
+            a.awaitingPayment = a.awaitingPayment.add(rs.getBigDecimal(8));
+            a.awaitingDelivery = a.awaitingDelivery.add(rs.getBigDecimal(9));
         });
         return result;
     }
@@ -207,10 +248,11 @@ public class ContractDemandService {
         var allocations = item.getAllocations().stream()
                 .map(a -> allocation(a, line, sent.getOrDefault(new Key(line.getId(), a.getId()), BigDecimal.ZERO))).toList();
         var perUnit = item.getRequiredQuantity();
+        var required = required(perUnit, line);
+        var transferred = allocations.stream().map(Allocation::transferred).reduce(BigDecimal.ZERO, BigDecimal::add);
         return new Contribution(line.getContract().getId(), line.getContract().getNumber(), line.getId(), line.getProject().getId(),
-                line.getProject().getDesignation(), item.getId(), line.getQuantity(), perUnit, required(perUnit, line), allocations,
-                activity.balance(required(perUnit, line),
-                        allocations.stream().map(Allocation::transferred).reduce(BigDecimal.ZERO, BigDecimal::add)));
+                line.getProject().getDesignation(), item.getId(), line.getQuantity(), perUnit, required, allocations,
+                activity.balance(required, transferred), activity.flow(required, allocations, transferred));
     }
 
     private Allocation allocation(ProjectItemAllocation row, ContractLine line, BigDecimal sent) {
