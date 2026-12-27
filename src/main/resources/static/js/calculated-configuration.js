@@ -214,6 +214,11 @@ function bindConfiguration(main, signal, tree) {
         });
     }
 
+    main.querySelector('#rfq-selection')?.addEventListener('submit', event => {
+        const keys = parts.length ? parts.filter(box => box.checked).map(box => box.value)
+            : engineering.filter(box => box.checked).map(box => box.dataset.rfqKey || '0:' + box.value);
+        fields(event.target, 'key', keys, event);
+    });
     batch?.addEventListener('submit', event => {
         fields(batch, 'selection', parts.filter(box => box.checked && box.dataset.buyable === 'true').map(box => box.value), event);
         batch.elements.returnUrl.value = location.pathname + location.search;

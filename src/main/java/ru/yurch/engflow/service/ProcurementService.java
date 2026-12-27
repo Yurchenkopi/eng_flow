@@ -260,11 +260,14 @@ public class ProcurementService {
     @Transactional
     public void markRfqSent(Long projectId, Long id) {
         find(projectId, id).setRfqSentAt(Instant.now());
+        // Coverage reads include JDBC-backed historical request snapshots.
+        procurements.flush();
     }
 
     @Transactional
     public void cancelRfqSent(Long projectId, Long id) {
         find(projectId, id).setRfqSentAt(null);
+        procurements.flush();
     }
 
     public record AvailableItem(ProjectItem item, BigDecimal remaining) {
@@ -485,7 +488,8 @@ public class ProcurementService {
 
     public ProcurementProgress progress(ProjectItem item) {
         BigDecimal planned = lines.requestedByProjectItem(item.getId());
-        BigDecimal requested = lines.requestedSentByProjectItem(item.getId());
+        BigDecimal requested = jdbc.queryForObject("select coalesce(sum(covered),0) from rfq_demand_coverage where project_item_id=?",
+                BigDecimal.class, item.getId());
         BigDecimal ordered = invoiceLines.orderedByProjectItem(item.getId());
         BigDecimal received = deliveryLines.receivedByProjectItem(item.getId());
         return progress(item.getRequiredQuantity(), planned, requested, ordered, received);
@@ -520,8 +524,9 @@ public class ProcurementService {
         var values = new java.util.HashMap<Long, BigDecimal[]>();
         String sql = """
                 select l.project_item_id,sum(l.requested_quantity),
-                   sum(case when p.rfq_sent_at is not null then l.requested_quantity else 0 end)
+                   sum(coalesce(v.covered,0))
                 from procurement_lines l join procurements p on p.id=l.procurement_id
+                left join rfq_purchase_coverage v on v.procurement_id=p.id and v.project_item_id=l.project_item_id
                 where p.project_id=? and p.deleted_at is null and p.contract_line_id is null group by l.project_item_id
                 """;
         jdbc.query(sql, rs -> {
@@ -536,8 +541,14 @@ public class ProcurementService {
     }
 
     public ProcurementStatus status(Procurement value) {
-        return documentStatus(value, lines.requestedByProcurement(value.getId()), invoiceLines.orderedByProcurement(value.getId()),
+        return documentStatus(requestedFor(value.getId()), lines.requestedByProcurement(value.getId()),
+                invoiceLines.orderedByProcurement(value.getId()),
                 deliveryLines.receivedByProcurement(value.getId()));
+    }
+
+    public BigDecimal requestedFor(Long id) {
+        return jdbc.queryForObject("select coalesce(sum(covered),0) from rfq_purchase_coverage where procurement_id=?", BigDecimal.class,
+                id);
     }
 
     public Map<Long, ProcurementStatus> statusesFor(List<Procurement> orders) {
@@ -546,7 +557,8 @@ public class ProcurementService {
         }
         var ids = orders.stream().map(Procurement::getId).toList();
         var rows = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc).query("""
-                select p.id, coalesce(l.qty,0), coalesce(b.qty,0), coalesce(d.qty,0)
+                select p.id, coalesce(l.qty,0), coalesce(b.qty,0), coalesce(d.qty,0),
+                  coalesce((select sum(v.covered) from rfq_purchase_coverage v where v.procurement_id=p.id),0)
                 from procurements p
                 left join (select procurement_id,sum(requested_quantity) qty from procurement_lines group by procurement_id) l
                     on l.procurement_id=p.id
@@ -557,15 +569,15 @@ public class ProcurementService {
                     join procurement_lines pl on pl.id=dl.procurement_line_id group by pl.procurement_id) d on d.procurement_id=p.id
                 where p.id in (:ids)
                 """, Map.of("ids", ids), (rs, n) -> Map.entry(rs.getLong(1),
-                List.of(rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4))));
+                List.of(rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4), rs.getBigDecimal(5))));
         var values = rows.stream().collect(java.util.stream.Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
         return orders.stream().collect(java.util.stream.Collectors.toMap(Procurement::getId, p -> {
             var amounts = values.get(p.getId());
-            return documentStatus(p, amounts.get(0), amounts.get(1), amounts.get(2));
+            return documentStatus(amounts.get(3), amounts.get(0), amounts.get(1), amounts.get(2));
         }));
     }
 
-    private ProcurementStatus documentStatus(Procurement value, BigDecimal planned, BigDecimal ordered, BigDecimal received) {
+    private ProcurementStatus documentStatus(BigDecimal requested, BigDecimal planned, BigDecimal ordered, BigDecimal received) {
         if (received.signum() > 0) {
             return ordered.signum() > 0 && received.compareTo(ordered) >= 0
                     ? ProcurementStatus.RECEIVED
@@ -574,9 +586,7 @@ public class ProcurementService {
         if (ordered.signum() > 0) {
             return ordered.compareTo(planned) >= 0 ? ProcurementStatus.ORDERED : ProcurementStatus.PARTIALLY_ORDERED;
         }
-        return value.getRfqSentAt() != null && planned.signum() > 0
-                ? ProcurementStatus.REQUESTED
-                : planned.signum() > 0 ? ProcurementStatus.PLANNED : ProcurementStatus.NOT_PLANNED;
+        return progress(planned, planned, requested, ordered, received).status();
     }
 
     @Transactional

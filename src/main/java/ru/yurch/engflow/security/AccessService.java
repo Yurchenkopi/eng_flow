@@ -177,7 +177,10 @@ public class AccessService {
         if (path.matches("/invoices/[0-9]+/confirm-payment")) {
             return pay();
         }
-        if (path.equals("/account/password") || path.equals("/account/interface")) {
+        if (path.startsWith("/supplier-requests/")) {
+            return lead();
+        }
+        if (path.equals("/account/password") || path.equals("/account/interface") || path.equals("/account/rfq-signature")) {
             return true;
         }
         if (path.equals("/logout")) {
@@ -376,6 +379,10 @@ public class AccessService {
                     && (method.equals("create") || method.equals("createWithLines") || method.equals("createFromConfiguration")
                             || ownedContext("procurement", args, false));
             case "BatchProcurementService" -> method.equals("create") && lead();
+            // The RFQ service validates all persisted project scopes inside the write
+            // transaction.
+            case "RfqService" -> Set.of("saveSignature", "defaultSignature", "deleteSignature").contains(method)
+                    || Set.of("prepare", "revise", "register").contains(method) && lead();
             case "SupplierDeliveryService" -> Set.of("create", "update", "delete").contains(method) && delivery(method, args);
             case "SupplierInvoiceService" -> invoiceOperation(method, args);
             case "TransferActService" -> actOperation(method, args);

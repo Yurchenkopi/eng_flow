@@ -287,6 +287,14 @@ public class CalculatedConfigurationService {
     public record EngineeringView(List<ru.yurch.engflow.model.ProjectItem> items,
             Map<Long, BigDecimal> quantities, Map<Long, String> sectionNames, List<ProjectTree> tree, Set<String> selectedPaths,
             Map<Long, List<AllocationSection>> hierarchy, Map<Long, String> notes) {
+
+        public String rfqKey(Long item) {
+            var ids = hierarchy.getOrDefault(item, List.of()).stream()
+                    .flatMap(section -> section.subsections().stream())
+                    .flatMap(subsection -> subsection.allocations().stream())
+                    .map(allocation -> allocation.id().toString()).collect(Collectors.joining("."));
+            return "0:" + item + (ids.isEmpty() ? "" : ":" + ids);
+        }
     }
 
     public EngineeringView engineering(

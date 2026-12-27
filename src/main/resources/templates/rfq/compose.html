@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Сформировать запрос')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide editor-page">
+<header class="page-header"><div><h1 class="page-title">Сформировать запрос</h1>
+<p th:if="${!supplier.isEmpty()}" class="page-subtitle" th:text="${'Поставщик закупки: '+supplier}"></p><p class="page-subtitle">Для каждого получателя будет подготовлено отдельное письмо. EngFlow не отправляет почту.</p></div></header>
+<form method="post" th:action="@{/supplier-requests/prepare}" id="rfq-compose" class="content-card form-card document-editor" th:attr="data-supplier=${supplier}">
+<input th:if="${scope.projectId!=null}" type="hidden" name="projectId" th:value="${scope.projectId}">
+<input th:if="${scope.contractId!=null}" type="hidden" name="contractId" th:value="${scope.contractId}">
+<input th:if="${scope.procurementId!=null}" type="hidden" name="procurementId" th:value="${scope.procurementId}">
+<section class="form-section"><h2>Позиции запроса</h2>
+<div class="table-responsive"><table class="table table-sm">
+<thead><tr><th>№</th><th>Обозначение</th><th>Наименование</th><th>Количество</th></tr></thead>
+<tbody data-external-rows aria-live="polite">
+<tr th:each="r,idx:${externalRows}">
+<td th:text="${idx.count}"></td><td th:text="${r.designation}"></td><td th:text="${r.name}"></td>
+<td th:text="${r.quantity.stripTrailingZeros().toPlainString().replace('.', ',')+' '+r.unit}"></td>
+</tr></tbody></table></div>
+<details open><summary class="mb-2">Распределение и количество по источникам</summary>
+<p class="cell-meta">Для повторного запроса укажите часть уже запрошенного количества. «Дополнительно» добавляет количество к ранее запрошенному, не резервируя его за поставщиком.</p>
+<div class="table-responsive"><table class="table"><thead><tr><th>Проект и договор</th><th>Изделие</th><th>Источник</th><th>Запрошено</th><th>Количество</th><th>Учёт</th><th></th></tr></thead><tbody>
+<tr th:each="r:${rows}" th:attr="data-catalog=${r.catalogId},data-name=${r.name},data-designation=${r.designation},data-unit=${r.unit},data-project=${r.projectDesignation},data-contract=${r.contractNumber}"><td th:text="${r.projectDesignation+' · '+(r.contractNumber?:'На установку')}"></td><td th:text="${(r.designation?:'')+' '+r.name}"></td>
+<td th:text="${r.maximum.stripTrailingZeros().toPlainString().replace('.', ',')+' '+r.unit}"></td><td th:text="${r.covered.stripTrailingZeros().toPlainString().replace('.', ',')}"></td>
+<td><input type="hidden" name="key" th:value="${r.key()}"><input class="form-control form-control-sm" name="quantity" type="number" th:step="${r.step()}" th:min="${r.step()}" th:max="${r.maximum}" th:value="${(scope.procurementId==null and r.covered.signum()>0?r.covered.min(r.selectedQuantity):r.selectedQuantity).stripTrailingZeros().toPlainString()}" required></td>
+<td><label th:if="${r.contractLineId!=null and scope.procurementId==null}"><input type="checkbox" class="form-check-input" name="additional" th:value="${r.key()}" th:attr="data-remaining=${r.remaining()},data-repeat=${r.covered.signum()>0?r.covered.min(r.maximum):r.maximum},data-suggested=${r.selectedQuantity}"> Дополнительно</label><span th:unless="${r.contractLineId!=null and scope.procurementId==null}" class="cell-meta" th:text="${scope.procurementId!=null?'По строке закупки':'Без учёта по договорам'}"></span></td><td><button type="button" class="btn btn-ghost btn-sm" data-remove-item
+th:disabled="${rows.size()==1}" aria-label="Убрать позицию из запроса">Убрать</button></td></tr></tbody></table></div>
+</details></section>
+<section class="form-section"><h2>Получатели <small class="cell-meta" data-count aria-live="polite"></small></h2>
+<div class="table-responsive"><table class="table"><thead><tr><th>Email</th><th>Имя для обращения</th><th></th></tr></thead><tbody data-addresses>
+<tr><td><input type="email" name="email" class="form-control" aria-label="Электронная почта"></td><td><input name="contactName" class="form-control" maxlength="255" aria-label="Имя получателя"></td>
+<td><button type="button" class="btn btn-ghost btn-sm" data-remove>Убрать</button></td></tr></tbody></table></div>
+<p class="cell-meta">Адрес можно не указывать: откроется предпросмотр без сохранения запроса.</p>
+<div class="editor-field-actions"><button type="button" class="btn btn-secondary btn-sm" data-add>Добавить</button>
+<button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#rfq-directory" aria-expanded="false" aria-controls="rfq-directory">Из справочника</button></div>
+<div class="collapse" id="rfq-directory"><p class="cell-meta mt-2">Контакты поставщика закупки показаны первыми.</p>
+<label th:each="c:${contacts}" class="d-block"><input type="checkbox" class="form-check-input" name="contactId" th:value="${c.id}" th:attr="data-email=${c.email},data-contact=${c.fullName},data-company=${c.organization}"> <span th:text="${c.organization+' · '+c.fullName+' · '+c.email}"></span></label>
+<span th:if="${contacts.empty}" class="cell-meta">Нет контактов с email.</span></div>
+<label class="form-label d-block mt-2">Вставить список адресов<textarea class="form-control" rows="2" name="pasted" placeholder="Через запятую, точку с запятой или с новой строки"></textarea></label></section>
+<section class="form-section"><h2>Письмо</h2>
+<div class="row g-2 mb-2">
+<label class="form-label col-md-4">Шаблон<select class="form-select" name="templateId" data-template>
+<option th:each="t:${templates}" th:value="${t.id}" th:text="${t.name}" th:attr="data-subject=${t.subject},data-body=${t.body},data-format=${t.preferredFormat}"></option></select></label>
+<label class="form-label col-md-4">Формат<select class="form-select" name="format"><option value="HTML" th:selected="${templates[0].preferredFormat=='HTML'}">Таблица в письме</option><option value="XLSX" th:selected="${templates[0].preferredFormat=='XLSX'}">Вложение Excel</option></select></label>
+<label class="form-label col-md-4">Подпись<select class="form-select" name="signatureId">
+<option value="0" th:selected="${defaultSignatureId==0}" data-body="">Без подписи</option>
+<option th:each="s:${signatures}" th:value="${s.id}" th:selected="${s.id==defaultSignatureId}" th:text="${s.name}" th:attr="data-body=${s.body}"></option>
+</select></label></div>
+<label class="d-block form-label">Тема<input class="form-control" name="subject" required maxlength="512" th:value="${templates[0].subject}"></label>
+<label class="d-block form-label">Текст<textarea class="form-control" rows="8" name="body" required th:text="${templates[0].body}"></textarea></label>
+<div th:replace="~{rfq/variables :: controls(${hints})}"></div></section>
+<div class="form-actions"><button class="btn btn-primary" type="submit">Подготовить и просмотреть письма</button>
+<a class="btn btn-secondary" th:href="@{/supplier-requests/history(projectId=${scope.projectId},contractId=${scope.contractId},procurementId=${scope.procurementId})}">Отмена</a></div>
+</form>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/rfq.js}"></script></body></html>

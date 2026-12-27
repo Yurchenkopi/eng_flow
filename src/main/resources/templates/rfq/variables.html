@@ -1,0 +1,6 @@
+<div xmlns:th="http://www.thymeleaf.org" th:fragment="controls(values)" class="rfq-variable-bar">
+    <span class="cell-meta">Вставить:</span>
+    <button th:each="v:${variables}" type="button" class="btn btn-outline-secondary btn-sm"
+            th:text="${labels.get(v)}" th:attr="data-var=${v},data-description=${descriptions.get(v)},data-value=${values.get(v)}"
+            th:title="${'{{'+v+'}} · '+descriptions.get(v)+(#strings.isEmpty(values.get(v)) ? '' : ': '+values.get(v))}"></button>
+</div>

@@ -62,6 +62,7 @@ import ru.yurch.engflow.service.SupplierInvoiceService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.anonymous;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
@@ -120,6 +121,20 @@ class SecurityIntegrationTest {
     void setup() {
         mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         admin();
+    }
+
+    @Test
+    void signInPageAndBrandAssetsArePublicBeforeAuthentication() throws Exception {
+        String login = mvc.perform(get("/login").with(anonymous())).andExpect(status().isOk()).andReturn().getResponse()
+                .getContentAsString();
+        assertThat(login).contains("/favicon.svg", "/favicon.ico", "autocomplete=\"username\"", "autocomplete=\"current-password\"",
+                "name=\"_csrf\"", "aria-controls=\"password\"");
+        for (String asset : List.of("/favicon.svg", "/favicon.ico", "/js/login.js")) {
+            assertThat(
+                    mvc.perform(get(asset).with(anonymous())).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray())
+                    .isNotEmpty();
+        }
+        mvc.perform(get("/account/profile").with(anonymous())).andExpect(status().is3xxRedirection());
     }
 
     @Test

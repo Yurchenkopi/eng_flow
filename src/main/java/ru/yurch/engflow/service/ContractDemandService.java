@@ -114,6 +114,7 @@ public class ContractDemandService {
         private BigDecimal received = BigDecimal.ZERO;
 
         private BigDecimal awaitingInvoice = BigDecimal.ZERO;
+        private BigDecimal billedBeyondRequest = BigDecimal.ZERO;
         private BigDecimal awaitingPayment = BigDecimal.ZERO;
         private BigDecimal awaitingDelivery = BigDecimal.ZERO;
 
@@ -136,10 +137,11 @@ public class ContractDemandService {
     private Map<Key, Activity> operations(Set<Long> ids) {
         Map<Key, Activity> result = new LinkedHashMap<>();
         String sql = """
-                select p.contract_line_id,l.project_item_id,l.requested_quantity,p.rfq_sent_at,
+                select p.contract_line_id,l.project_item_id,l.requested_quantity,coalesce(v.covered,0),
                   coalesce(b.ordered,0),coalesce(d.qty,0),coalesce(b.billed,0),
                   coalesce(b.awaiting_payment,0),coalesce(b.awaiting_delivery,0)
                 from procurements p join procurement_lines l on l.procurement_id=p.id
+                left join rfq_purchase_coverage v on v.procurement_id=p.id and v.project_item_id=l.project_item_id
                 left join (
                     select s.procurement_line_id, sum(s.quantity) billed,
                         sum(case when i.payment_submitted_date is not null then s.quantity else 0 end) ordered,
@@ -160,14 +162,22 @@ public class ContractDemandService {
         jdbc.query(sql, Map.of("ids", ids), rs -> {
             var a = result.computeIfAbsent(new Key(rs.getLong(1), rs.getLong(2)), k -> new Activity());
             a.planned = a.planned.add(rs.getBigDecimal(3));
-            if (rs.getTimestamp(4) != null) {
-                a.requested = a.requested.add(rs.getBigDecimal(3));
-                a.awaitingInvoice = a.awaitingInvoice.add(rs.getBigDecimal(3).subtract(rs.getBigDecimal(7)).max(BigDecimal.ZERO));
-            }
+            var requested = rs.getBigDecimal(4);
+            var billed = rs.getBigDecimal(7);
+            a.requested = a.requested.add(requested);
+            a.awaitingInvoice = a.awaitingInvoice.add(requested.subtract(billed).max(BigDecimal.ZERO));
+            a.billedBeyondRequest = a.billedBeyondRequest.add(billed.subtract(requested).max(BigDecimal.ZERO));
             a.ordered = a.ordered.add(rs.getBigDecimal(5));
             a.received = a.received.add(rs.getBigDecimal(6));
             a.awaitingPayment = a.awaitingPayment.add(rs.getBigDecimal(8));
             a.awaitingDelivery = a.awaitingDelivery.add(rs.getBigDecimal(9));
+        });
+        String coverageSql = "select contract_line_id,project_item_id,covered from rfq_demand_coverage where contract_line_id in (:ids)";
+        jdbc.query(coverageSql, Map.of("ids", ids), rs -> {
+            var a = result.computeIfAbsent(new Key(rs.getLong(1), rs.getLong(2)), k -> new Activity());
+            var covered = rs.getBigDecimal(3);
+            a.awaitingInvoice = a.awaitingInvoice.add(covered.subtract(a.requested).subtract(a.billedBeyondRequest).max(BigDecimal.ZERO));
+            a.requested = covered;
         });
         return result;
     }

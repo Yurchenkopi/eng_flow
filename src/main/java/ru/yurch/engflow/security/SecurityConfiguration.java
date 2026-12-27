@@ -47,7 +47,9 @@ public class SecurityConfiguration {
     SecurityFilterChain webSecurity(HttpSecurity http, CurrentUserService current, UserAdministrationService users) throws Exception {
         SavedRequestAwareAuthenticationSuccessHandler saved = new SavedRequestAwareAuthenticationSuccessHandler();
         http.authorizeHttpRequests(
-                requests -> requests.requestMatchers("/login", "/css/**", "/js/**", "/error", "/access-denied").permitAll()
+                requests -> requests
+                        .requestMatchers("/login", "/css/**", "/js/**", "/favicon.svg", "/favicon.ico", "/error", "/access-denied")
+                        .permitAll()
                         .anyRequest().authenticated())
                 .formLogin(login -> login.loginPage("/login").successHandler((request, response, authentication) -> {
                     users.loggedIn(authentication.getName());

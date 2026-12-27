@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Запрос поставщикам')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide record-page">
+<header class="page-header"><div><h1 class="page-title" th:text="${'Запрос № '+draft.head.id}"></h1><p class="page-subtitle" th:text="${draft.head.authorName+' · '+#temporals.format(draft.head.createdAt,'dd.MM.yyyy HH:mm')}"></p></div></header>
+<div class="page-toolbar"><a th:href="@{/supplier-requests/history(projectId=${draft.lines[0].projectId},procurementId=${draft.head.procurementId})}">История запросов</a>
+<a class="btn btn-secondary btn-sm" th:if="${draft.head.fileName!=null}" th:href="@{/supplier-requests/{id}/attachment(id=${draft.head.id})}" th:text="${'Скачать Excel: '+draft.head.fileName}"></a></div>
+<details class="content-card p-3"><summary>Распределение по проектам и договорам</summary><div class="table-responsive"><table class="table">
+<thead><tr><th>Проект</th><th>Договор</th><th>Изделие</th><th>Количество</th></tr></thead><tbody><tr th:each="l:${draft.lines}"><td th:text="${l.projectDesignation}"></td><td th:text="${l.contractNumber?:'На установку'}"></td><td th:text="${(l.designation?:'')+' '+l.name}"></td><td th:text="${l.quantity.stripTrailingZeros().toPlainString().replace('.', ',')+' '+l.unit}"></td></tr></tbody></table></div></details>
+<section class="content-card p-3 mt-3"><h2 class="section-title">Индивидуальные письма</h2><p class="cell-meta">Для просмотра или копирования выберите получателя. Отметьте только те письма, которые вы действительно отправили из почтового клиента.</p>
+<label th:if="${draft.letters.size()>1}" class="form-label" hidden data-switcher>Письмо для получателя
+<select class="form-select form-select-sm" data-letter-select aria-label="Письмо для получателя"><option th:each="m:${draft.letters}" th:value="${'letter-'+m.id}" th:text="${m.email + (#strings.isEmpty(m.contactName) ? '' : ' · ' + m.contactName)}"></option></select></label>
+<form id="rfq-register" method="post" th:action="@{/supplier-requests/{id}/register(id=${draft.head.id})}"></form>
+<article class="border-bottom py-2" data-letter-card th:each="m,idx:${draft.letters}" th:id="${'letter-'+m.id}">
+<label th:unless="${m.sent()}" class="small"><input type="checkbox" form="rfq-register" name="letters" th:value="${m.id}" class="form-check-input"> Выбрать для регистрации</label>
+<details data-letter-content th:open="${idx.first}"><summary><strong th:text="${m.email}"></strong> · <span th:text="${m.contactName}"></span> <small th:text="${m.sent()?'Отправлено':(m.state=='ERROR'?'Ошибка отправки':'Не отправлено')}"></small></summary>
+<p th:if="${m.sent()}" class="cell-meta" th:text="${'Отметил: '+m.registeredName+' · '+#temporals.format(m.sentAt,'dd.MM.yyyy HH:mm')}"></p>
+<th:block th:replace="~{rfq/mail :: content(${m.subject}, ${m.htmlBody}, ${m.plainBody})}"></th:block>
+<details th:unless="${m.sent()}" class="mt-2"><summary>Изменить тему или текст этого письма</summary><form method="post" th:action="@{/supplier-requests/{id}/letters/{m}/revise(id=${draft.head.id},m=${m.id})}">
+<label class="d-block form-label">Тема<input class="form-control" name="subject" th:value="${m.subjectSource}" required></label>
+<label class="d-block form-label">Текст<textarea class="form-control" name="body" rows="7" th:text="${m.bodySource}" required></textarea></label>
+<div th:replace="~{rfq/variables :: controls(${draft.hints(m)})}"></div><button class="btn btn-primary btn-sm mt-2">Обновить письмо</button></form></details>
+</details></article><button th:if="${draft.hasUnsent()}" type="submit" form="rfq-register" class="btn btn-primary mt-3">Отметить выбранные отправленными</button></section>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/rfq.js}"></script></body></html>

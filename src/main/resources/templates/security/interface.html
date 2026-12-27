@@ -4,9 +4,13 @@
 <body>
 <nav th:replace="~{fragments/layout :: navigation('')}"></nav>
 <main class="app-container-wide editor-page">
-    <header class="page-header"><h1>Настройки интерфейса</h1></header>
+    <header class="page-header"><h1>Настройки профиля</h1></header>
+    <div class="profile-layout">
+    <nav th:replace="~{fragments/profile :: navigation('interface')}"></nav>
+    <section class="content-card profile-content" aria-labelledby="interface-title">
+    <h2 class="profile-title" id="interface-title">Настройки интерфейса</h2>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <form class="content-card preferences" id="preferences" method="post" th:action="@{/account/interface}">
+    <form class="preferences" id="preferences" method="post" th:action="@{/account/interface}">
         <fieldset class="mb-3">
             <legend>Стиль оформления</legend>
             <div class="scheme-list style-list">
@@ -78,7 +82,10 @@
             <button type="button" class="btn btn-ghost ms-auto" id="defaults">Восстановить настройки по умолчанию</button>
         </div>
     </form>
+    </section>
+    </div>
 </main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
 <script th:src="@{/js/preferences.js}"></script>
 </body>
 </html>

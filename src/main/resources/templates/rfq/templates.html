@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Общие шаблоны писем')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('')}"></nav>
+<main class="app-container-wide editor-page">
+    <header class="page-header"><h1>Настройки профиля</h1></header>
+    <div class="profile-layout">
+        <nav th:replace="~{fragments/profile :: navigation('email')}"></nav>
+        <section class="content-card profile-content" aria-labelledby="email-title">
+            <h2 class="profile-title" id="email-title">Электронная почта</h2>
+            <nav th:replace="~{fragments/profile :: email('templates')}"></nav>
+            <div th:replace="~{fragments/layout :: messages}"></div>
+            <p class="flash-message flash-success" th:if="${param.saved!=null}" role="status">Изменения сохранены.</p>
+            <p class="flash-message flash-success" th:if="${param.deleted!=null}" role="status">Шаблон удалён.</p>
+            <div class="profile-templates">
+                <nav class="profile-template-list" aria-label="Список общих шаблонов">
+                    <a th:each="t:${templates}" th:href="@{/admin/rfq-templates(id=${t.id})}"
+                       th:attr="aria-current=${selected!=null and selected.id==t.id?'page':null}">
+                        <span th:if="${preview!=null and selected!=null and t.id==selected.id}" hidden data-persisted
+                              th:attr="data-name=${t.name},data-format=${t.preferredFormat},data-subject=${t.subject},
+                                       data-body=${t.body},data-purpose=${t.purpose},data-preferred=${t.preferred}"></span>
+                        <strong th:text="${t.name}"></strong>
+                        <small th:text="${t.preferredFormat=='XLSX'?'Excel-вложение':'Таблица в письме'}"></small>
+                        <small class="profile-default" th:if="${t.preferred}">По умолчанию</small>
+                    </a>
+                    <a class="profile-new-template" th:href="@{/admin/rfq-templates(newTemplate=true)}"
+                       th:attr="aria-current=${selected==null or selected.id==0?'page':null}">Новый шаблон</a>
+                </nav>
+                <div class="profile-template-editor">
+                    <form id="template-editor" method="post" th:action="@{/admin/rfq-templates}"
+                          th:attr="data-previewed=${preview!=null}">
+                        <input type="hidden" name="id" th:if="${selected!=null and selected.id!=0}" th:value="${selected.id}">
+                        <div class="profile-fields">
+                            <div class="profile-field-pair">
+                                <label class="form-label">Название шаблона<input class="form-control" name="name" required
+                                    maxlength="150" th:value="${selected?.name}"></label>
+                                <label class="form-label">Формат запроса<select class="form-select" name="format">
+                                    <option value="HTML">Таблица в письме</option>
+                                    <option value="XLSX" th:selected="${selected?.preferredFormat=='XLSX'}">Excel-вложение</option>
+                                </select></label>
+                            </div>
+                            <label class="form-label">Тема письма<input class="form-control" name="subject" required maxlength="512"
+                                th:value="${selected?.subject}"></label>
+                            <label class="form-label">Текст письма<textarea class="form-control" rows="8" name="body"
+                                required th:text="${selected?.body}"></textarea></label>
+                            <div th:replace="~{rfq/variables :: controls(${hints})}"></div>
+                            <details class="profile-template-options">
+                                <summary>Дополнительные настройки</summary>
+                                <div class="profile-fields">
+                                    <label class="form-label">Назначение<input class="form-control" name="purpose" maxlength="255"
+                                       required th:value="${selected?.purpose?:'Запрос поставщику'}"></label>
+                                    <label class="form-check">
+                                        <input class="form-check-input" type="checkbox" name="preferred" value="true" th:checked="${selected?.preferred}">
+                                        Выбирать шаблон по умолчанию
+                                    </label>
+                                </div>
+                            </details>
+                        </div>
+                        <div class="form-actions profile-template-actions">
+                            <details th:if="${selected!=null and selected.id!=0 and templates.size()>1}" class="profile-delete">
+                                <summary>Удалить шаблон</summary>
+                                <div><p th:text="${'Удалить шаблон «'+selected.name+'»?'}"></p>
+                                    <button class="btn btn-outline-danger btn-sm" name="action" value="delete" formnovalidate>Да, удалить</button></div>
+                            </details>
+                            <small class="cell-meta" th:if="${selected!=null and selected.id!=0 and templates.size()==1}">Последний шаблон удалить нельзя.</small>
+                            <button class="btn btn-secondary btn-sm ms-auto" name="action" value="preview">Предпросмотр на примере</button>
+                            <button class="btn btn-primary btn-sm" name="action" value="save">Сохранить</button>
+                        </div>
+                    </form>
+                    <section th:if="${preview!=null}" class="profile-template-preview" id="template-preview">
+                        <h3 class="profile-subtitle">Предпросмотр на примере</h3>
+                        <p><strong th:text="${preview.subject}"></strong></p>
+                        <div th:utext="${preview.html}"></div>
+                    </section>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script defer th:src="@{/js/rfq.js}"></script>
+<script defer th:src="@{/js/rfq-template-editor.js}"></script>
+</body></html>

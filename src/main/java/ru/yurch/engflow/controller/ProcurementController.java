@@ -276,6 +276,7 @@ public class ProcurementController {
         model.addAttribute("financialSummary", invoices.financialSummary(id));
         model.addAttribute("deliveries", deliveries.findByProcurement(projectId, id));
         model.addAttribute("status", service.status(procurement));
+        model.addAttribute("rfqCovered", service.requestedFor(id));
         model.addAttribute("newLine", new ProcurementLine());
         model.addAttribute("projectItems", availableItems);
         model.addAttribute("remainingToPlan", remainingToPlan);

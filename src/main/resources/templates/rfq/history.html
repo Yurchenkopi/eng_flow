@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('История запросов')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide record-page">
+<header class="page-header"><div><h1 class="page-title">История запросов</h1></div></header>
+<a th:if="${scope.projectId!=null and scope.procurementId==null}" th:href="@{/projects/{p}/configuration(p=${scope.projectId})}">← К комплектации</a>
+<a th:if="${scope.procurementId!=null}" th:href="@{/projects/{p}/procurements/{id}(p=${scope.projectId},id=${scope.procurementId})}">← К закупке</a>
+<a th:if="${scope.contractId!=null}" th:href="@{/contracts/{id}(id=${scope.contractId})}">← К договору</a>
+<section class="content-card p-3"><div class="table-responsive"><table class="table"><thead><tr><th>Дата</th><th>Тема</th><th>Изделий</th><th>Отправлено / получателей</th><th>Сформировал</th></tr></thead><tbody>
+<tr th:each="e:${entries}"><td th:text="${#temporals.format(e.createdAt,'dd.MM.yyyy HH:mm')}"></td><td><a th:href="@{/supplier-requests/{id}(id=${e.id})}" th:text="${e.subject}"></a></td><td th:text="${e.products}"></td><td th:text="${e.sent+' / '+e.recipients}"></td><td th:text="${e.authorName}"></td></tr>
+<tr th:if="${entries.empty}"><td colspan="5" class="cell-meta">Запросов пока нет.</td></tr></tbody></table></div></section>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/rfq.js}"></script></body></html>

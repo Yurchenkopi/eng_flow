@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Предпросмотр без получателя')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide record-page">
+<header class="page-header"><div><h1 class="page-title">Предпросмотр без получателя</h1>
+<p class="page-subtitle">Запрос не сохранён. Чтобы подготовить индивидуальные письма, вернитесь к форме и добавьте адреса.</p></div></header>
+<article class="content-card p-3"><th:block th:replace="~{rfq/mail :: content(${preview.subject}, ${preview.html}, ${preview.plain})}"></th:block></article>
+<button type="button" class="btn btn-secondary mt-3" data-back>Вернуться к редактированию</button>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/rfq.js}"></script></body></html>

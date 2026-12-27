@@ -38,6 +38,11 @@ public class SecurityController {
         return "security/403";
     }
 
+    @GetMapping("/account/profile")
+    public String profile() {
+        return "security/profile";
+    }
+
     @GetMapping("/account/password")
     public String password() {
         return "security/password";

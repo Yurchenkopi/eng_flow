@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Мои подписи')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('')}"></nav>
+<main class="app-container-wide editor-page">
+    <header class="page-header"><h1>Настройки профиля</h1></header>
+    <div class="profile-layout">
+        <nav th:replace="~{fragments/profile :: navigation('email')}"></nav>
+        <section class="content-card profile-content" aria-labelledby="email-title">
+            <h2 class="profile-title" id="email-title">Электронная почта</h2>
+            <nav th:replace="~{fragments/profile :: email('signatures')}"></nav>
+            <div th:replace="~{fragments/layout :: messages}"></div>
+            <p class="flash-message flash-success" th:if="${param.saved!=null}" role="status">Изменения сохранены.</p>
+            <p class="flash-message flash-success" th:if="${param.deleted!=null}" role="status">Подпись удалена.</p>
+            <div class="profile-signatures">
+                <h3 class="profile-subtitle">Персональные подписи</h3>
+                <p class="cell-meta">При подготовке запроса EngFlow выбирает подпись по умолчанию. В запросе её можно заменить или убрать.</p>
+                <p th:if="${signatures.empty}" class="cell-meta">Подписей пока нет.</p>
+                <details class="profile-signature" th:each="sig:${signatures}">
+                    <summary><strong th:text="${sig.name}"></strong><small th:if="${sig.preferred}" class="profile-default">По умолчанию</small></summary>
+                    <form method="post" th:action="@{/account/rfq-signature}">
+                        <input type="hidden" name="id" th:value="${sig.id}">
+                        <div th:replace="~{rfq/signature-fields :: fields(${sig})}"></div>
+                        <button class="btn btn-primary btn-sm" name="action" value="save">Сохранить</button>
+                    </form>
+                    <div class="profile-signature-actions">
+                        <form th:unless="${sig.preferred}" method="post" th:action="@{/account/rfq-signature}">
+                            <input type="hidden" name="id" th:value="${sig.id}">
+                            <button class="btn btn-outline-secondary btn-sm" name="action" value="default">Назначить по умолчанию</button>
+                        </form>
+                        <details class="profile-delete">
+                            <summary>Удалить подпись</summary>
+                            <form method="post" th:action="@{/account/rfq-signature}">
+                                <input type="hidden" name="id" th:value="${sig.id}">
+                                <p th:text="${'Удалить подпись «'+sig.name+'»?'}"></p>
+                                <button class="btn btn-outline-danger btn-sm" name="action" value="delete">Да, удалить</button>
+                            </form>
+                        </details>
+                    </div>
+                </details>
+                <details class="profile-signature profile-new-signature" th:attr="open=${signatures.empty? 'open':null}">
+                    <summary>Новая подпись</summary>
+                    <form method="post" th:action="@{/account/rfq-signature}">
+                        <div th:replace="~{rfq/signature-fields :: fields(null)}"></div>
+                        <button class="btn btn-primary btn-sm" name="action" value="save">Создать подпись</button>
+                    </form>
+                </details>
+            </div>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body></html>

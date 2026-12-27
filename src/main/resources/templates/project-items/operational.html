@@ -13,6 +13,8 @@
     <div th:if="${!planning and activeLines!=null and !activeLines.empty}">
         <div th:replace="~{fragments/layout :: contractSelection(${configurationPath}, ${!contractMode})}"></div>
     </div>
+    <a class="btn btn-outline-secondary btn-sm" th:if="${contractMode?permissions.contract(contract.id):permissions.project(project.id)}"
+        th:href="${contractMode}?@{/supplier-requests/history(contractId=${contract.id})}:@{/supplier-requests/history(projectId=${project.id})}">История запросов</a>
     <div th:replace="~{project-items/workspace :: tiles(${configuration.rows.size()}, ${!planning})}"></div>
     <section class="content-card workspace-panel">
 <form class="page-toolbar configuration-toolbar calculation-toolbar" id="calculated-filters" data-configuration-filters method="get" th:action="@{${configurationPath}}">
@@ -71,6 +73,11 @@
     </th:block>
     <div class="table-actions configuration-bulk" data-product-actions hidden>
         <strong data-selection-count aria-live="polite"></strong>
+        <form id="rfq-selection" th:if="${contractMode?permissions.contract(contract.id):permissions.project(project.id)}" method="get" th:action="@{/supplier-requests/compose}">
+            <input th:if="${contractMode}" type="hidden" name="contractId" th:value="${contract.id}">
+            <input th:unless="${contractMode}" type="hidden" name="projectId" th:value="${project.id}">
+            <button type="submit" class="btn btn-secondary btn-sm">Сформировать запрос</button>
+        </form>
         <form id="batch-buy" class="d-flex flex-wrap gap-2" method="post" th:action="@{/configuration/purchase-plan}" th:if="${canBuy}">
             <input th:if="${contractMode}" type="hidden" name="contractId" th:value="${contract.id}">
             <input th:unless="${contractMode}" type="hidden" name="projectId" th:value="${project.id}">

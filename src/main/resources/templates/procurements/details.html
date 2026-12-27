@@ -31,9 +31,9 @@
         <div class="d-flex justify-content-between align-items-center">
             <div>
                 <span class="status-badge" th:text="${status.displayName}"></span>
-                <span class="ms-2" th:text="${procurement.rfqSentAt!=null?'Запрос отправлен '+#temporals.format(procurement.rfqSentAt,'dd.MM.yyyy HH:mm'):'Запрос еще не отправлен'}"></span>
+                <span class="ms-2" th:text="${procurement.rfqSentAt!=null?'Запрос отправлен '+#temporals.format(procurement.rfqSentAt,'dd.MM.yyyy HH:mm'):((rfqCovered!=null and rfqCovered.signum()>0)?'Зарегистрированы индивидуальные письма':'Запрос еще не отправлен')}"></span>
             </div>
-            <th:block th:with="postUrl=@{/projects/{p}/procurements/{id}/rfq-sent(p=${project.id},id=${procurement.id})}"><th:block th:if="${permissions.canPost(postUrl)}"><form th:if="${procurement.rfqSentAt==null}" method="post" th:action="@{/projects/{p}/procurements/{id}/rfq-sent(p=${project.id},id=${procurement.id})}"><button class="btn btn-secondary btn-sm">Отметить запрос отправленным</button></form></th:block></th:block>
+            <th:block th:with="postUrl=@{/projects/{p}/procurements/{id}/rfq-sent(p=${project.id},id=${procurement.id})}"><th:block th:if="${permissions.canPost(postUrl)}"><form th:if="${procurement.rfqSentAt==null}" method="post" th:action="@{/projects/{p}/procurements/{id}/rfq-sent(p=${project.id},id=${procurement.id})}"><button class="btn btn-secondary btn-sm">Отметка старого запроса вне EngFlow</button></form></th:block></th:block>
             <th:block th:with="postUrl=@{/projects/{p}/procurements/{id}/rfq-sent/cancel(p=${project.id},id=${procurement.id})}"><th:block th:if="${permissions.canPost(postUrl)}"><form th:if="${procurement.rfqSentAt!=null}" method="post" th:action="@{/projects/{p}/procurements/{id}/rfq-sent/cancel(p=${project.id},id=${procurement.id})}" onsubmit="return confirm('Отменить отметку об отправке запроса?')"><button class="btn btn-outline-secondary btn-sm">Отменить отправку запроса</button></form></th:block></th:block>
         </div>
         <div class="financial-summary" th:if="${!financialSummary.totals.isEmpty() or financialSummary.missingPriceLines>0}">
@@ -65,8 +65,13 @@
             <tr th:if="${#lists.isEmpty(procurementLines)}"><td th:colspan="${lineActions ? 6 : 5}"><div class="empty-state">Позиции пока не добавлены</div></td></tr>
             </tbody>
         </table></div>
-        <details th:if="${permissions.project(project.id)}" class="compact-add-panel">
-            <summary>+ Добавить позицию</summary>
+        <div class="table-actions procurement-line-actions px-3" th:if="${editProject}">
+            <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#procurement-add-items"
+                    aria-expanded="false" aria-controls="procurement-add-items">Добавить позицию</button>
+            <a class="btn btn-secondary btn-sm" th:href="@{/supplier-requests/compose(projectId=${project.id},procurementId=${procurement.id})}">Сформировать запрос</a>
+            <a class="btn btn-secondary btn-sm" th:href="@{/supplier-requests/history(projectId=${project.id},procurementId=${procurement.id})}">История запросов</a>
+        </div>
+        <div th:if="${editProject}" class="collapse" id="procurement-add-items">
             <p class="text-muted px-3 mb-3" th:if="${#lists.isEmpty(projectItems)}">Нет доступных позиций комплектации для этого поставщика.</p>
             <th:block th:unless="${#lists.isEmpty(projectItems)}" th:with="postUrl=@{/projects/{p}/procurements/{id}/lines(p=${project.id},id=${procurement.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="supplier-editor" method="post" th:object="${newLine}" th:action="@{/projects/{p}/procurements/{id}/lines(p=${project.id},id=${procurement.id})}">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
@@ -81,7 +86,7 @@
                 <th:block th:replace="~{procurements/item-draft :: editor}"></th:block>
                 <button class="btn btn-primary btn-sm mt-2" type="submit" data-save-draft disabled>Сохранить добавленные позиции</button>
             </form>
-        </details>
+        </div>
     </section>
     <section class="content-card mb-3">
         <div class="content-card-header"><h2>Счета поставщика</h2><th:block th:with="createUrl=@{/projects/{p}/procurements/{id}/invoices/new(p=${project.id},id=${procurement.id})}"><th:block th:if="${permissions.canCreateAt(createUrl)}"><a class="btn btn-primary btn-sm" th:href="@{/projects/{p}/procurements/{id}/invoices/new(p=${project.id},id=${procurement.id})}">+ Добавить новый счет</a></th:block></th:block></div>

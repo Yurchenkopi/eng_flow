@@ -37,10 +37,8 @@
                     <a class="dropdown-item" th:href="@{/}"><svg viewBox="0 0 24 24"><path d="M3 4h18v13H3zM8 21h8m-4-4v4"/></svg>Рабочий стол инженера</a>
                     <a class="dropdown-item" th:href="@{/accounting}"><svg viewBox="0 0 24 24"><path d="M4 2h16v20H4zM8 7h8M8 12h1m6 0h1m-8 5h1m6 0h1"/></svg>Рабочий стол бухгалтера</a>
                     </th:block>
-                    <a class="dropdown-item" th:href="@{/account/interface}">
-                        <svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Настройки интерфейса</a>
-                    <a class="dropdown-item" th:href="@{/account/password}"><svg viewBox="0 0 24 24"><circle cx="16" cy="8" r="5"/>
-                        <path d="m12 12-9 9m2-2 2 2m1-5 2 2"/></svg>Сменить пароль</a>
+                    <a class="dropdown-item" th:href="@{/account/profile}">
+                        <svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Настройки профиля</a>
                     <form method="post" th:action="@{/logout}"><button class="dropdown-item"><svg viewBox="0 0 24 24">
                         <path d="M10 3H4v18h6m-1-9h12m-5-5 5 5-5 5"/></svg>Выйти из системы</button></form>
                 </div>
@@ -128,6 +126,8 @@
     <meta th:if="${_csrf!=null}" name="csrf-token" th:content="${_csrf.token}">
     <meta th:if="${_csrf!=null}" name="csrf-header" th:content="${_csrf.headerName}">
     <title th:text="${title + ' — EngFlow'}">EngFlow</title>
+    <link rel="icon" sizes="16x16 32x32" th:href="@{/favicon.ico}">
+    <link rel="icon" type="image/svg+xml" sizes="any" th:href="@{/favicon.svg}">
     <link th:href="@{/css/bootstrap.min.css}" rel="stylesheet">
     <link th:href="@{/css/app.css}" rel="stylesheet">
     <style id="interface-theme" th:attr="data-interface-style=${currentUser.settings.style},data-dark-header=${currentUser.settings.darkHeader}" th:if="${currentUser!=null}" th:text="${currentUser.settings.css()}"></style>

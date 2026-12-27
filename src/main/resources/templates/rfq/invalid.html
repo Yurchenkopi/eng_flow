@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Не удалось подготовить запрос')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
+<main class="app-container-wide record-page">
+<h1 class="page-title">Проверьте данные запроса</h1><p class="alert alert-warning" th:text="${problem}"></p><button class="btn btn-secondary" type="button" data-back>Вернуться к форме</button>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/rfq.js}"></script></body></html>
