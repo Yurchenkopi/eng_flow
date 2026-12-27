@@ -169,6 +169,32 @@ bindTableActions();
     document.addEventListener('scroll', reposition, {capture: true, passive: true});
 })();
 
+// Use the visible space on either side of editor search fields.
+(() => {
+    const panels = document.querySelectorAll('.editor-page .autocomplete :is(.autocomplete-results,.autocomplete-menu)');
+    if (!panels.length) return;
+    function reposition() {
+        for (const panel of panels) {
+            if (!panel.getClientRects().length) continue;
+            const field = panel.closest('.autocomplete');
+            const anchor = field.getBoundingClientRect();
+            const below = document.documentElement.clientHeight - anchor.bottom - 8;
+            const above = anchor.top - 8;
+            const openAbove = above > below && panel.scrollHeight > below;
+            field.toggleAttribute('data-open-above', openAbove);
+            field.style.setProperty('--autocomplete-room', Math.max(0, openAbove ? above : below) + 'px');
+        }
+    }
+
+    const observer = new MutationObserver(reposition);
+    for (const panel of panels) {
+        observer.observe(panel, {attributes: true, attributeFilter: ['class', 'hidden', 'style'], childList: true});
+    }
+    reposition();
+    window.addEventListener('resize', reposition);
+    document.addEventListener('scroll', reposition, {capture: true, passive: true});
+})();
+
 document.addEventListener('change', event => {
     const control = event.target;
     const form = control.form;

@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('Счет поставщика')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
-<main class="app-container-wide">
+<main class="app-container-wide record-page">
     <a class="back-link" th:href="@{/invoices}">← К счетам</a>
     <header class="page-header">
         <div><h1 class="page-title" th:text="${'Счет № '+invoice.invoiceNumber}"></h1><p class="page-subtitle" th:text="${invoice.supplier.shortName?:invoice.supplier.name}"></p></div>
@@ -21,7 +21,8 @@
             <dt class="col-sm-3">Файл</dt><dd class="col-sm-9">
                 <span th:if="${!invoice.hasFile()}">Не прикреплен</span>
                 <span class="text-danger" th:if="${invoice.hasFile() and !fileAvailable}">Файл не найден в хранилище</span>
-                <span th:if="${fileAvailable}"><a class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/file(id=${invoice.id})}" target="_blank">Открыть файл</a> <a class="btn btn-outline-secondary btn-sm" th:href="@{/invoices/{id}/download(id=${invoice.id})}">Скачать</a></span>
+                <span class="attachment-actions" th:if="${fileAvailable}">
+                    <span class="attachment-name" th:text="${invoice.fileOriginalName}"></span><a class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/file(id=${invoice.id})}" target="_blank">Открыть файл</a> <a class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/download(id=${invoice.id})}">Скачать</a></span>
             </dd>
             <dt class="col-sm-3">Примечание</dt><dd class="col-sm-9" th:text="${invoice.notes?:'—'}"></dd>
         </dl>

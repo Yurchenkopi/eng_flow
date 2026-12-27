@@ -3,12 +3,12 @@
 <head th:replace="~{fragments/layout :: head(${pageTitle})}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
-<main class="app-container-wide">
+<main class="app-container-wide editor-page">
     <div class="page-heading mb-3"><h1 th:text="${pageTitle}"></h1><p>Основные сведения об инженерном проекте</p></div>
     <th:block th:with="postUrl=${project.id == null} ? @{/projects} : @{/projects/{id}(id=${project.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card form-card-full" th:object="${project}"
           th:action="${project.id == null} ? @{/projects} : @{/projects/{id}(id=${project.id})}" method="post">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
-        <div class="row g-3">
+        <section class="form-section"><h2>Основные сведения</h2><div class="row g-3">
             <div class="col-lg-4">
                 <label class="form-label" for="designation">Обозначение <span class="required">*</span></label>
                 <input class="form-control" th:errorclass="is-invalid" id="designation" th:field="*{designation}" maxlength="100" placeholder="ИТ319.00.00.000">
@@ -45,22 +45,25 @@
                 <label class="form-label" for="completionDate">Фактическая дата завершения</label>
                 <input type="date" class="form-control" id="completionDate" th:field="*{completionDate}">
             </div>
-            <div class="col-12">
-                <div th:if="${permissions.admin()}" class="mb-3">
-                    <label class="form-label d-block">Ответственные инженеры</label>
-                    <label class="form-check form-check-inline" th:each="engineer:${engineerCandidates}">
-                        <input type="checkbox" class="form-check-input" th:field="*{responsibleEngineerIds}" th:value="${engineer.id}">
-                        <span th:text="${engineer.fullName+(!engineer.enabled?' (отключён)':'')}"></span>
-                    </label>
-                </div>
-                <label class="form-label" for="description">Описание</label>
-                <textarea class="form-control" id="description" th:field="*{description}" rows="2"></textarea>
+        </div></section>
+        <section th:if="${permissions.admin()}" class="form-section">
+            <h2>Ответственные инженеры</h2>
+            <div class="editor-choices">
+                <label class="form-check form-check-inline" th:each="engineer:${engineerCandidates}">
+                    <input type="checkbox" class="form-check-input" th:field="*{responsibleEngineerIds}" th:value="${engineer.id}">
+                    <span th:text="${engineer.fullName+(!engineer.enabled?' (отключён)':'')}"></span>
+                </label>
             </div>
-        </div>
-        <section class="mt-3">
+        </section>
+        <section class="form-section">
+            <h2>Дополнительные сведения</h2>
+            <label class="form-label" for="description">Описание</label>
+            <textarea class="form-control" id="description" th:field="*{description}" rows="2"></textarea>
+        </section>
+        <section class="form-section">
 <h2 class="section-heading">Договоры</h2>
 <p class="alert alert-danger" th:if="${contractError}" th:text="${contractError}"></p>
-<div class="table-responsive"><table class="table align-middle table-sm">
+<div class="table-responsive"><table class="table data-table align-middle mb-0">
 <thead><tr><th>Номер</th><th>Дата</th><th>Заказчик</th><th>Установок</th><th>Срок</th><th>Состояние / действие</th></tr></thead>
 <tbody id="agreements">
 <tr th:each="l,i:${links}" th:with="c=${l.contract},prefix=${'edits['+i.index+'].'},draft=${l.status.name()=='DRAFT'},can=${draft and !frozen.contains(c.id) and c.customer.archivedAt==null and permissions.contract(c.id)}">
@@ -100,7 +103,7 @@ function appendContract(existing){
 </script></section>
 <div class="form-actions">
             <th:block th:if="${writeAllowed}"><button class="btn btn-primary" type="submit">Сохранить</button></th:block>
-            <a class="btn btn-outline-secondary" th:href="${project.id == null} ? @{/projects} : @{/projects/{id}(id=${project.id})}">Отмена</a>
+            <a class="btn btn-secondary" th:href="${project.id == null} ? @{/projects} : @{/projects/{id}(id=${project.id})}">Отмена</a>
         </div>
     </fieldset></form></th:block></th:block>
 </main>

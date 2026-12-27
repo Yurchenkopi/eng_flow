@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('Приход по счёту')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
-<main class="app-container-wide" th:with="edit=${current!=null},back=${scope==null ? '/invoices/'+invoice.id : '/projects/'+positions[0].line.procurementLine.procurement.project.id+'/procurements/'+scope}">
+<main class="app-container-wide editor-page" th:with="edit=${current!=null},back=${scope==null ? '/invoices/'+invoice.id : '/projects/'+positions[0].line.procurementLine.procurement.project.id+'/procurements/'+scope}">
     <a class="back-link" th:href="${back}" th:text="${scope==null?'← К счёту':'← К закупке'}"></a>
     <header class="page-header">
         <div><h1 class="page-title" th:text="${edit?'Редактирование прихода':'Регистрация прихода'}"></h1>
@@ -13,10 +13,10 @@
         <a class="btn btn-secondary btn-sm" th:if="${!edit and scope!=null}" th:href="@{/invoices/{i}/deliveries/new(i=${invoice.id})}">Перейти ко всему счёту</a>
     </header>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <form class="content-card" method="post" th:object="${delivery}" th:action="${edit ? back+'/deliveries/'+current.id : '/invoices/'+invoice.id+'/deliveries'}">
+    <form class="content-card receipt-editor" method="post" th:object="${delivery}" th:action="${edit ? back+'/deliveries/'+current.id : '/invoices/'+invoice.id+'/deliveries'}">
         <input th:if="${edit}" type="hidden" th:field="*{revision}">
         <input th:if="${!edit and scope!=null}" type="hidden" name="procurementId" th:value="${scope}">
-        <div class="d-flex flex-wrap gap-3 p-3 align-items-end">
+        <div class="d-flex flex-wrap gap-3 pb-3 align-items-end">
             <div th:if="${!edit}"><strong th:text="${'Счёт № '+invoice.invoiceNumber+' от '+#temporals.format(invoice.invoiceDate,'dd.MM.yyyy')}"></strong>
                 <small class="cell-meta" th:text="${invoice.paidDate==null?'Нет отметки об оплате':'Оплачен '+#temporals.format(invoice.paidDate,'dd.MM.yyyy')}"></small></div>
             <label>Дата прихода<input class="form-control form-control-sm" type="date" th:field="*{receivedDate}" required
@@ -24,7 +24,7 @@
             <label class="flex-grow-1">Примечание<input class="form-control form-control-sm" th:field="*{notes}"></label>
         </div>
         <div th:replace="~{supplier-deliveries/history :: balances(true)}"></div>
-        <div class="d-flex flex-wrap gap-2 align-items-center p-3">
+        <div class="form-actions">
             <th:block th:if="${available}">
                 <button type="button" class="btn btn-sm btn-outline-primary" id="fill">Получен весь остаток</button>
                 <button type="button" class="btn btn-sm btn-secondary" id="clear">Сбросить</button>

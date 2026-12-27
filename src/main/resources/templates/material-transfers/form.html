@@ -3,17 +3,17 @@
 <head th:replace="~{fragments/layout :: head(${editing?'Редактирование накладной':'Материалы для накладной'})}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
-<main class="app-container-wide">
+<main class="app-container-wide editor-page">
     <a class="back-link" th:href="${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/projects/{id}/configuration(id=${materialTransfer.project.id})}">← Назад</a>
     <header class="page-header"><div><h1 class="page-title" th:text="${editing?'Редактирование накладной':'Материалы для накладной'}"></h1><p class="page-subtitle" th:text="${materialTransfer.project.designation}"></p></div></header>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <th:block th:with="postUrl=${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/material-transfers}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card form-card-wide form-card-full" method="post" th:object="${materialTransfer}" th:action="${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/material-transfers}">
+    <th:block th:with="postUrl=${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/material-transfers}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card document-editor form-card form-card-wide form-card-full" method="post" th:object="${materialTransfer}" th:action="${editing}?@{/material-transfers/{id}(id=${materialTransfer.id})}:@{/material-transfers}">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
         <input type="hidden" th:field="*{project.id}"><input type="hidden" th:field="*{contractLineId}"><p class="cell-meta" th:if="*{contractLine!=null}" th:text="*{contractLabel}"></p>
         <div class="flash-message flash-error" th:each="error:${#fields.globalErrors()}" th:text="${error}"></div>
         <div class="form-grid">
-            <div><label class="form-label">Дата *</label><input class="form-control" type="date" th:field="*{transferDate}"></div>
-            <div><label class="form-label">Организация-получатель *</label><select class="form-select" th:field="*{recipientOrganization.id}" required><option value="">Выберите организацию</option><option th:each="organization:${organizations}" th:value="${organization.id}" th:text="${organization.shortName?:organization.name}"></option></select></div>
+            <div><label class="form-label">Дата <span class="required" aria-hidden="true">*</span></label><input class="form-control" type="date" th:field="*{transferDate}"></div>
+            <div><label class="form-label">Организация-получатель <span class="required" aria-hidden="true">*</span></label><select class="form-select" th:field="*{recipientOrganization.id}" required><option value="">Выберите организацию</option><option th:each="organization:${organizations}" th:value="${organization.id}" th:text="${organization.shortName?:organization.name}"></option></select></div>
             <div class="form-grid-full"><label class="form-label">Примечание</label><textarea class="form-control" th:field="*{notes}"></textarea></div>
         </div>
         <div class="form-section">

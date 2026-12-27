@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('Лазерная резка')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
-<main class="app-container-wide">
+<main class="app-container-wide record-page">
     <a th:unless="${param.contractReturn!=null and order.contractLine!=null}" class="back-link" th:href="@{/projects/{p}/laser-cutting(p=${order.project.id})}">← К лазерной резке</a>
     <a class="back-link" th:if="${param.contractReturn!=null and order.contractLine!=null}" th:href="@{/contracts/{c}/laser-cutting(c=${order.contractLine.contract.id},contractLineIds=${param.contractReturn[0]},history=${param.contractReturnHistory!=null?param.contractReturnHistory[0]:false})}">← К разделу договора</a>
     <header class="page-header">

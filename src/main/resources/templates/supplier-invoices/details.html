@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('Счет поставщика')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
-<main class="app-container-wide" th:with="editLines=${invoice.paidDate==null and permissions.project(project.id)}">
+<main class="app-container-wide record-page" th:with="editLines=${invoice.paidDate==null and permissions.project(project.id)}">
     <a class="back-link" th:href="@{/projects/{p}/procurements/{id}(p=${project.id},id=${procurement.id})}">← К закупке</a>
     <header class="page-header">
         <div>
@@ -23,7 +23,19 @@
             <dt class="col-sm-3">Проекты счета</dt>
             <dd class="col-sm-9"><span th:each="invoiceProject,stat:${invoiceProjects}" th:text="${invoiceProject.designation+(stat.last?'':', ')}"></span></dd>
             <dt class="col-sm-3">Файл</dt>
-            <dd class="col-sm-9"><a th:if="${invoice.hasFile()}" th:href="@{/invoices/{id}/file(id=${invoice.id})}" target="_blank" th:text="${invoice.fileOriginalName}"></a><span th:unless="${invoice.hasFile()}">—</span></dd>
+            <dd class="col-sm-9">
+                <div class="attachment-actions" th:if="${invoice.hasFile()}">
+                    <span class="attachment-name" th:text="${invoice.fileOriginalName}"></span>
+                    <a class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/file(id=${invoice.id})}" target="_blank">Открыть файл</a>
+                    <a class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/download(id=${invoice.id})}">Скачать</a>
+                    <th:block th:with="deleteFileUrl=@{/projects/{p}/procurements/{pr}/invoices/{id}/file/delete(p=${project.id},pr=${procurement.id},id=${invoice.id})}">
+                    <form th:if="${invoice.paidDate==null and permissions.canPost(deleteFileUrl)}"
+                          method="post" th:action="${deleteFileUrl}" onsubmit="return confirm('Удалить прикреплённый файл счёта?')">
+                        <button class="btn btn-outline-danger btn-sm" type="submit">Удалить файл</button>
+                    </form></th:block>
+                </div>
+                <span th:unless="${invoice.hasFile()}">—</span>
+            </dd>
         </dl>
         <th:block th:with="postUrl=@{/projects/{p}/procurements/{pr}/invoices/{id}/submit-payment(p=${project.id},pr=${procurement.id},id=${invoice.id})}"><th:block th:if="${invoice.paidDate==null and permissions.canPost(postUrl)}"><form class="mt-3" th:if="${invoice.paymentSubmittedDate==null}" method="post" th:action="@{/projects/{p}/procurements/{pr}/invoices/{id}/submit-payment(p=${project.id},pr=${procurement.id},id=${invoice.id})}">
             <button class="btn btn-primary">Передать в оплату</button>

@@ -2,24 +2,24 @@
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments/layout :: head(${editing?'Редактирование лазерной резки':'Новый заказ лазерной резки'})}"></head>
 <body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
-<main class="app-container-wide">
+<main class="app-container-wide editor-page">
     <a class="back-link" th:href="@{/projects/{id}/laser-cutting(id=${order.project.id})}">← Назад</a>
     <header class="page-header"><h1 class="page-title" th:text="${editing?'Редактирование заказа':'Новый заказ лазерной резки'}"></h1></header>
-    <th:block th:with="postUrl=${editing}?@{/projects/{p}/laser-cutting/{id}(p=${order.project.id},id=${order.id})}:@{/projects/{p}/laser-cutting(p=${order.project.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card form-card form-card-wide form-card-full" method="post" th:object="${order}" th:action="${editing}?@{/projects/{p}/laser-cutting/{id}(p=${order.project.id},id=${order.id})}:@{/projects/{p}/laser-cutting(p=${order.project.id})}">
+    <th:block th:with="postUrl=${editing}?@{/projects/{p}/laser-cutting/{id}(p=${order.project.id},id=${order.id})}:@{/projects/{p}/laser-cutting(p=${order.project.id})}"><th:block th:with="writeAllowed=${permissions.canPost(postUrl)}"><form class="content-card document-editor form-card form-card-wide form-card-full" method="post" th:object="${order}" th:action="${editing}?@{/projects/{p}/laser-cutting/{id}(p=${order.project.id},id=${order.id})}:@{/projects/{p}/laser-cutting(p=${order.project.id})}">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
         <input type="hidden" th:field="*{project.id}"><div th:unless="${editing}"><label class="form-label">Договор<select class="form-select form-select-sm" required name="contractLineId"><option value="">Выберите договор</option><option th:each="l:${selectedLines!=null?selectedLines:activeLines}" th:value="${l.id}" th:selected="${l.id==scopeId or l.id==order.contractLineId or activeLines.size()==1}" th:text="${'№ '+l.contract.number+' · '+l.contract.customer.name+' · '+l.quantity+' уст.'}"></option></select></label></div>
         <div class="flash-message flash-error" th:each="error:${#fields.globalErrors()}" th:text="${error}"></div>
         <div class="form-grid">
-            <div><label class="form-label">Изготовитель *</label><select class="form-select" th:field="*{manufacturerOrganization.id}" required><option value="">Выберите организацию</option><option th:each="organization:${organizations}" th:value="${organization.id}" th:text="${organization.shortName?:organization.name}"></option></select></div>
+            <div><label class="form-label">Изготовитель <span class="required" aria-hidden="true">*</span></label><select class="form-select" th:field="*{manufacturerOrganization.id}" required><option value="">Выберите организацию</option><option th:each="organization:${organizations}" th:value="${organization.id}" th:text="${organization.shortName?:organization.name}"></option></select></div>
             <div><label class="form-label">Статус</label><select class="form-select" th:field="*{status}"><option th:each="status:${statuses}" th:value="${status}" th:text="${status.displayName}"></option></select></div>
             <div class="form-grid-full"><label class="form-label">Примечание</label><textarea class="form-control" th:field="*{notes}"></textarea></div>
         </div>
         <div class="form-section"><div class="content-card-header"><h2>Позиции</h2><button class="btn btn-secondary btn-sm" id="add-laser-row" type="button">+ Добавить строку</button></div>
             <div id="laser-items"><div class="laser-item-row" th:each="item,stat:*{items}">
                 <input type="hidden" th:field="*{items[__${stat.index}__].id}">
-                <div><label class="form-label">Обозначение *</label><input class="form-control" th:field="*{items[__${stat.index}__].designation}" required></div>
-                <div><label class="form-label">Наименование *</label><input class="form-control" th:field="*{items[__${stat.index}__].name}" required></div>
-                <div><label class="form-label">Количество, шт. *</label><input class="form-control" type="number" min="1" step="1" th:field="*{items[__${stat.index}__].quantity}" required></div>
+                <div><label class="form-label">Обозначение <span class="required" aria-hidden="true">*</span></label><input class="form-control" th:field="*{items[__${stat.index}__].designation}" required></div>
+                <div><label class="form-label">Наименование <span class="required" aria-hidden="true">*</span></label><input class="form-control" th:field="*{items[__${stat.index}__].name}" required></div>
+                <div><label class="form-label">Количество, шт. <span class="required" aria-hidden="true">*</span></label><input class="form-control" type="number" min="1" step="1" th:field="*{items[__${stat.index}__].quantity}" required></div>
                 <div><label class="form-label">&nbsp;</label><button class="btn btn-outline-danger btn-sm remove-laser-row" type="button">Удалить</button></div>
             </div></div>
         </div>

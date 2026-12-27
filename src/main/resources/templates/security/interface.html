@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('Настройки интерфейса')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('')}"></nav>
-<main class="app-container-wide">
+<main class="app-container-wide editor-page">
     <header class="page-header"><h1>Настройки интерфейса</h1></header>
     <div th:replace="~{fragments/layout :: messages}"></div>
     <form class="content-card preferences" id="preferences" method="post" th:action="@{/account/interface}">

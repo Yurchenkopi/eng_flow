@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('Договор')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
-<main class="app-container-wide">
+<main class="app-container-wide record-page">
     <th:block th:replace="~{contracts/workspace :: header}"></th:block>
     <div th:replace="~{fragments/layout :: messages}"></div>
     <p class="preserve-lines" th:if="${contract.notes!=null}" th:text="${contract.notes}"></p>

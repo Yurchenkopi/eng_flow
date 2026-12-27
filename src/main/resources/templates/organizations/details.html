@@ -3,7 +3,7 @@
 <head th:replace="~{fragments/layout :: head('Организация')}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('organizations')}"></nav>
-<main class="app-container-wide">
+<main class="app-container-wide record-page">
     <a class="back-link" th:href="@{/organizations}">← К организациям</a>
     <header class="page-header">
         <div><h1 th:text="${organization.name}"></h1><p th:text="${organization.shortName}"></p></div>
