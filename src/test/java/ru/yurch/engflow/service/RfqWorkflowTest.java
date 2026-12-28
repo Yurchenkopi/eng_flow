@@ -377,6 +377,27 @@ class RfqWorkflowTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Autowired
+    MeasurementUnitService unitSettings;
+
+    @Test
+    void requestUsesConfiguredIncrementAndItsSnapshotParticipatesInChangeValidation() {
+        var unit = unitSettings.save(null, "набор", "Набор материалов", new BigDecimal("0.25"), true);
+        product.setMeasurementUnit(unit);
+        em.flush();
+        assertThat(rfq.sources(scope, List.of(key())).getFirst().step()).isEqualByComparingTo("0.25");
+        long id = market("0.75", false, "qty@example.test");
+        assertThat(rfq.draft(id).lines().getFirst().quantity()).isEqualByComparingTo("0.75");
+        assertThatThrownBy(() -> market("0.1", false, "qty@example.test")).isInstanceOf(IllegalArgumentException.class);
+        // Even if the source item is later reassigned, the snapshot retains the
+        // original unit.
+        product.setMeasurementUnit(em.createQuery("select u from MeasurementUnit u where u.name='шт.'", MeasurementUnit.class)
+                .getSingleResult());
+        em.flush();
+        assertThatThrownBy(() -> unitSettings.save(unit.getId(), unit.getName(), unit.getFullName(), BigDecimal.ONE, true))
+                .hasMessageContaining("несовместим");
+    }
+
     @Test
     void filteredAllocationsPrefillSelectedNeedAndRejectInvalidQuantities() {
         var first = item.getAllocations().getFirst();

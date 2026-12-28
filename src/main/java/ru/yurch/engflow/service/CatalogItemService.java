@@ -68,7 +68,7 @@ public class CatalogItemService {
         if (item.getManufacturerOrganization() != null && item.getManufacturerOrganization().getId() != null) {
             item.setManufacturerOrganization(organizations.selectable(item.getManufacturerOrganization().getId(), null));
         }
-        normalize(item);
+        normalize(item, null);
         return repository.save(item);
     }
 
@@ -79,7 +79,9 @@ public class CatalogItemService {
         copy.setName(source.getName());
         copy.setManufacturer(source.getManufacturer());
         copy.setManufacturerOrganization(source.getManufacturerOrganization());
-        copy.setMeasurementUnit(source.getMeasurementUnit());
+        if (source.getMeasurementUnit().isActive()) {
+            copy.setMeasurementUnit(source.getMeasurementUnit());
+        }
         copy.setNotes(source.getNotes());
         return copy;
     }
@@ -91,7 +93,8 @@ public class CatalogItemService {
             values.setManufacturerOrganization(
                     organizations.selectable(values.getManufacturerOrganization().getId(), item.getManufacturerOrganization()));
         }
-        normalize(values);
+        normalize(values, item.getMeasurementUnit());
+        units.checkItemChange(id, item.getMeasurementUnit(), values.getMeasurementUnit());
         item.setDesignation(values.getDesignation());
         item.setName(values.getName());
         item.setManufacturer(values.getManufacturer());
@@ -101,14 +104,14 @@ public class CatalogItemService {
         return repository.save(item);
     }
 
-    private void normalize(CatalogItem item) {
+    private void normalize(CatalogItem item, ru.yurch.engflow.model.MeasurementUnit current) {
         item.setDesignation(trimToNull(item.getDesignation()));
         item.setName(item.getName() == null ? null : item.getName().trim());
         item.setManufacturer(trimToNull(item.getManufacturer()));
         if (item.getMeasurementUnit() == null || item.getMeasurementUnit().getId() == null) {
             throw new IllegalArgumentException("Укажите единицу измерения");
         }
-        item.setMeasurementUnit(units.findById(item.getMeasurementUnit().getId()));
+        item.setMeasurementUnit(units.selectable(item.getMeasurementUnit().getId(), current));
     }
 
     private String trimToNull(String value) {

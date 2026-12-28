@@ -120,10 +120,10 @@
     </div>
     <div class="configuration-table-tools">
         <label th:unless="${planning}" class="form-check small mb-0"><input type="checkbox" class="form-check-input" data-selected-only> Только выбранные</label>
-        <span class="ms-auto small" th:if="${cost!=null}"><span>По строкам счетов</span>
-            <strong th:if="${cost.totals.empty and cost.missingPriceLines==0}">—</strong>
-            <strong th:each="v:${cost.totals}" th:text="${@money.format(v.value,v.key)+' '}"></strong>
-            <small th:if="${cost.missingPriceLines>0}" th:text="${'Без цены: '+cost.missingPriceLines}"></small></span>
+        <span th:unless="${planning}" class="ms-auto small selection-cost-summary" hidden aria-live="polite"
+              data-selection-cost th:attr="data-url=@{${configurationPath+'/cost-summary'}}">
+            <th:block th:if="${costCalculation!=null}"><span th:replace="~{project-items/configuration-cost :: liveSelectionAmount}"></span></th:block>
+        </span>
     </div>
     <div th:replace="~{project-items/configuration-cost :: result(true)}"></div>
     <div th:replace="~{project-items/workspace :: tree(true, ${contractMode})}"></div>

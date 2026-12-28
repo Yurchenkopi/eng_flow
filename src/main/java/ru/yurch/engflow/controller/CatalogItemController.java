@@ -191,8 +191,9 @@ public class CatalogItemController {
     private void formData(Model model, String title, Long projectId) {
         model.addAttribute("pageTitle", title);
         model.addAttribute("projectId", projectId);
-        model.addAttribute("measurementUnits", units.findAll());
         var current = (CatalogItemForm) model.getAttribute("catalogItem");
+        Long currentUnit = current.getId() == null ? null : service.findById(current.getId()).getMeasurementUnit().getId();
+        model.addAttribute("measurementUnits", units.findSelectable(currentUnit));
         var supplierChoices = new java.util.LinkedHashMap<Long, ru.yurch.engflow.model.Organization>();
         organizations.findSuppliers().forEach(o -> supplierChoices.put(o.getId(), o));
         if (current.getId() != null) {

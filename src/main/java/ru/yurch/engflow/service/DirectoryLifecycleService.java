@@ -93,6 +93,10 @@ public class DirectoryLifecycleService {
                     + " group by organization_id", "Контакты будут удалены", "/organizations", false, ids);
             collect(dependencies, "select supplier_id owner,count(*) total from item_suppliers where supplier_id in (:ids)"
                     + " group by supplier_id", "Справочные связи поставщика будут удалены", "/catalog-items", false, ids);
+            collect(dependencies, "select organization_id owner,count(*) total from catalog_import_supplier_aliases"
+                    + " where organization_id in (:ids)"
+                    + " group by organization_id", "Сопоставления названий поставщика при импорте будут удалены", "/catalog-items/import",
+                    false, ids);
         } else {
             collect(dependencies, "select catalog_item_id owner,count(*) total from project_items where catalog_item_id in (:ids)"
                     + " group by catalog_item_id", "Комплектация проектов, включая завершённые", "/projects", true, ids);
@@ -288,6 +292,8 @@ public class DirectoryLifecycleService {
                             and p.is_primary=s.is_primary)
                         """, transfer);
                 jdbc.update("update contacts set organization_id=:primary where organization_id=:source", transfer);
+                jdbc.update("update catalog_import_supplier_aliases set organization_id=:primary where organization_id=:source",
+                        transfer);
                 jdbc.update("""
                         update contracts set revision=revision+1,updated_at=current_timestamp,updated_by_id=:actor
                         where customer_id=:source

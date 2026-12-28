@@ -1,5 +1,7 @@
 package ru.yurch.engflow.service;
 
+import ru.yurch.engflow.model.MeasurementUnit;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -188,7 +190,7 @@ public class ProjectItemAnalogReplacementService {
     }
 
     private void validateStep(BigDecimal value, CatalogItem item) {
-        if (value.signum() > 0 && value.remainder(item.getQuantityStep()).signum() != 0) {
+        if (value.signum() > 0 && !MeasurementUnit.matchesStep(value, item.getQuantityStep())) {
             throw new IllegalArgumentException("Количество должно соответствовать шагу единицы измерения " + item.getUnit());
         }
     }

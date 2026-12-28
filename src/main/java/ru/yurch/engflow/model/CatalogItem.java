@@ -171,6 +171,6 @@ public class CatalogItem {
 
     @Transient
     public BigDecimal getQuantityStep() {
-        return MeasurementUnit.stepFor(getUnit());
+        return measurementUnit == null ? null : measurementUnit.getQuantityStep();
     }
 }

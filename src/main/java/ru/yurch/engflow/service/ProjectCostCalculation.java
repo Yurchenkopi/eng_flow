@@ -91,6 +91,7 @@ public record ProjectCostCalculation(
             Long invoiceId,
             String invoiceNumber,
             LocalDate invoiceDate,
+            Long supplierId,
             String supplier,
             BigDecimal quantity,
             String unit,

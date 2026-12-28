@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments/layout :: head('Импорт изделий из Excel')}"></th:block><link rel="stylesheet" th:href="@{/css/catalog-import.css}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('catalog-items')}"></nav>
+<main class="app-container-wide record-page">
+    <a class="back-link" th:href="@{/catalog-items}">← К изделиям</a>
+    <header class="page-header"><div><h1 class="page-title">Импорт изделий из Excel</h1>
+        <p class="page-subtitle">1. Загрузка файлов</p></div></header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <form method="post" enctype="multipart/form-data" th:action="@{/catalog-items/import}" class="content-card details-card mb-3">
+        <label class="form-label fw-semibold" for="import-files">Excel-файлы комплектаций</label>
+        <input id="import-files" class="form-control" type="file" name="files" accept=".xlsx,.xls" multiple required>
+        <p class="cell-meta mt-2">До 10 файлов, до 10 МБ каждый, суммарно до 30 МБ. Читается только лист «Перечень позиций».</p>
+        <p class="small">Вы проверите изделия, поставщиков и найденные совпадения до внесения изменений. Проекты, закупки и документы не создаются.</p>
+        <button type="submit" class="btn btn-primary">Сопоставить столбцы</button>
+        <a class="btn btn-secondary" th:href="@{/catalog-items}">Отмена</a>
+    </form>
+    <section class="content-card">
+        <div class="content-card-header"><h2>Последние импорты</h2></div>
+        <div class="table-responsive">
+            <table class="table data-table mb-0">
+            <thead><tr><th>Дата и пользователь</th><th>Исходные файлы</th><th>Результат</th><th class="text-end">Изделий создано</th><th class="text-end">Организаций создано</th><th class="text-end">Связей добавлено</th><th></th></tr></thead>
+            <tbody><tr th:each="run:${history}">
+                <td><span th:text="${#temporals.format(run.occurredAt(),'dd.MM.yyyy HH:mm')}"></span><small class="cell-meta" th:text="${run.actor()}"></small></td>
+                <td><small th:each="file:${run.files()}" class="d-block" th:text="${file}"></small></td>
+                <td>Завершён</td><td class="text-end" th:text="${run.createdItems()}"></td><td class="text-end" th:text="${run.createdOrganizations()}"></td><td class="text-end" th:text="${run.addedLinks()}"></td>
+                <td><a class="btn btn-secondary btn-sm" th:href="@{/catalog-items/import/history/{id}(id=${run.id()})}">Отчёт</a></td>
+            </tr><tr th:if="${history.isEmpty()}"><td colspan="7" class="empty-state">Импорты ещё не выполнялись</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body></html>

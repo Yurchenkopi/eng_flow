@@ -304,7 +304,7 @@ class SecurityIntegrationTest {
         String foreign = "/projects/" + fixture.second.getId();
         String configuration = mvc.perform(get(foreign + "/configuration").with(user(AppPrincipal.from(fixture.lead))))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(configuration).contains("Security part", "Рассчитать стоимость")
+        assertThat(configuration).contains("Security part", "Оценка стоимости")
                 .doesNotContain("Добавить позицию", "Удалить выбранные", ">Изм.<", foreign + "/items/");
         var item = fixture.firstLine.getProjectItem().getCatalogItem();
         mvc.perform(get("/catalog-items/" + item.getId()).with(user(AppPrincipal.from(fixture.lead))))

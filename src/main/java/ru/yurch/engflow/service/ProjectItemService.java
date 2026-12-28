@@ -1,5 +1,7 @@
 package ru.yurch.engflow.service;
 
+import ru.yurch.engflow.model.MeasurementUnit;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -388,7 +390,7 @@ public class ProjectItemService {
                 allocation.setAppliesFor(null);
             }
             allocation.setProjectItem(item);
-            if (allocation.getQuantity().remainder(item.getCatalogItem().getQuantityStep()).signum() != 0) {
+            if (!MeasurementUnit.matchesStep(allocation.getQuantity(), item.getCatalogItem().getQuantityStep())) {
                 throw new IllegalArgumentException("Количество должно соответствовать шагу единицы измерения: "
                         + item.getCatalogItem().getQuantityStep().stripTrailingZeros().toPlainString());
             }

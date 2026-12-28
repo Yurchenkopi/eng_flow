@@ -91,3 +91,9 @@ databaseChangeLog:
       file: db/changelog/changes/045-invoice-payment-cancellations.yaml
   - include:
       file: db/changelog/changes/046-invoice-exchange-rate.yaml
+  - include:
+      file: db/changelog/changes/047-catalog-import.yaml
+  - include:
+      file: db/changelog/changes/048-measurement-unit-settings.yaml
+  - include:
+      file: db/changelog/changes/049-system-maintenance.yaml

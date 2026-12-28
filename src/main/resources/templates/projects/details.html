@@ -1,12 +1,17 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments/layout :: head(${project.designation})}"></head>
+<head><th:block th:replace="~{fragments/layout :: head(${project.designation})}"></th:block>
+<link rel="stylesheet" th:href="@{/css/cost-analysis.css}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide">
     <nav th:replace="~{fragments/layout :: projectNavigation(${project}, 'overview')}"></nav>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <section class="content-card details-card"><h2 class="section-heading">Общая информация</h2><dl class="row detail-list mb-0"><dt class="col-sm-3">Модификация</dt><dd class="col-sm-9" th:text="${project.modificationName?:'—'}"></dd><dt class="col-sm-3">Статус</dt><dd class="col-sm-9" th:text="${project.status.displayName}"></dd><dt class="col-sm-3">Дата завершения</dt><dd class="col-sm-9" th:text="${project.completionDate!=null?#temporals.format(project.completionDate,'dd.MM.yyyy'):'—'}"></dd><dt class="col-sm-3">Исходный проект</dt><dd class="col-sm-9" th:text="${project.basedOnProject!=null?project.basedOnProject.designation:'—'}"></dd><dt class="col-sm-3">Описание</dt><dd class="col-sm-9 preserve-lines" th:text="${project.description?:'—'}"></dd></dl>
+    <section class="content-card details-card"><h2 class="section-heading">Общая информация</h2><dl class="row detail-list mb-0"><dt class="col-sm-3">Модификация</dt><dd class="col-sm-9" th:text="${project.modificationName?:'—'}"></dd><dt class="col-sm-3">Статус</dt><dd class="col-sm-9" th:text="${project.status.displayName}"></dd><dt class="col-sm-3">Дата завершения</dt><dd class="col-sm-9" th:text="${project.completionDate!=null?#temporals.format(project.completionDate,'dd.MM.yyyy'):'—'}"></dd><dt class="col-sm-3">Исходный проект</dt><dd class="col-sm-9" th:text="${project.basedOnProject!=null?project.basedOnProject.designation:'—'}"></dd><dt class="col-sm-3">Описание</dt><dd class="col-sm-9 preserve-lines" th:text="${project.description?:'—'}"></dd><th:block th:if="${preliminaryCost!=null and (!preliminaryCost.totals().isEmpty() or preliminaryCost.incomplete())}">
+    <dt class="col-sm-3">Предварительные закупки без договора</dt>
+    <dd class="col-sm-9"><div class="cost-summary"><div th:replace="~{fragments/cost :: total(${preliminaryCost})}"></div></div>
+        <small class="cell-meta">Не входят в стоимость установок по договорам</small></dd>
+</th:block></dl>
 <h2 class="section-heading mt-3">Договоры</h2>
 <div class="cell-meta" th:with="s=${summaries[project.id]}" th:text="${s==null?'Договоров нет':'Всего '+s.total()+' · В работе '+s.active+' · Изготовлено '+s.completed+' · План '+s.draft}"></div>
 <table th:if="${!links.empty}" class="table table-sm"><tr th:each="l:${links}"><td><a data-row-link th:href="@{/contracts/{c}(c=${l.contract.id})}" th:text="${'№ '+l.contract.number}"></a></td><td th:text="${l.contract.customer.name}"></td><td th:text="${l.quantity+' уст.'}"></td><td th:text="${#temporals.format(l.dueDate,'dd.MM.yyyy')}"></td><td th:text="${l.status.label}"></td></tr></table></section>

@@ -1,0 +1,75 @@
+.table.project-register thead th { white-space: normal; line-height: 1.24; vertical-align: bottom; }
+.project-register .register-tree-cell {
+    --tree-inset: .75rem;
+    padding-inline-start: var(--tree-inset);
+    --tree-x: .65rem;
+    position: relative;
+    white-space: nowrap;
+}
+.register-project-node {
+    display: flex;
+    align-items: center;
+    gap: .3rem;
+}
+.register-project-node .project-cost-toggle {
+    width: calc(2 * var(--tree-x));
+    height: var(--row-control, 1.65rem);
+    flex: none;
+    padding: 0;
+}
+.register-project-node a { flex-shrink: 0; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+.register-project-node.register-leaf { padding-inline-start: calc(2 * var(--tree-x) + .3rem); }
+.project-contract-group[hidden] { display: none; }
+.register-child-row { --status-bg: color-mix(in srgb, var(--surface-muted) 50%, var(--surface)); }
+.register-child-row .register-tree-cell::before,
+.register-child-row .register-tree-cell::after {
+    content: "";
+    position: absolute;
+    left: calc(var(--tree-inset) + var(--tree-x));
+    border-color: var(--border);
+    border-style: solid;
+    pointer-events: none;
+}
+.register-child-row .register-tree-cell::before {
+    height: 100%;
+    top: 0;
+    border-width: 0 0 0 1px;
+}
+.register-child-row:last-child .register-tree-cell::before { height: 50%; }
+.register-child-row .register-tree-cell::after {
+    top: 50%;
+    width: .75rem;
+    border-width: 1px 0 0;
+}
+.register-child-node {
+    display: inline-block;
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
+    padding-inline-start: calc(var(--tree-x) + 1.1rem);
+}
+.register-preliminary { color: var(--text-muted); }
+.register-coverage { max-width: 7rem; font-variant-numeric: tabular-nums; }
+.register-amount { display: inline-flex; gap: .25rem; align-items: center; white-space: nowrap; }
+.register-cost-info {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.3rem;
+    min-height: 1.3rem;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--bs-warning-text-emphasis, var(--text-muted));
+    cursor: help;
+}
+.register-cost-info:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.register-cost-popover {
+    --bs-popover-bg: var(--surface);
+    --bs-popover-body-color: var(--text);
+    --bs-popover-border-color: var(--border);
+    --bs-popover-body-padding-x: .7rem;
+    --bs-popover-body-padding-y: .45rem;
+    --bs-popover-font-size: .85rem;
+}

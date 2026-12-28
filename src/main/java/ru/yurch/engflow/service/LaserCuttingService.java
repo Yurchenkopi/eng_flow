@@ -1,5 +1,7 @@
 package ru.yurch.engflow.service;
 
+import ru.yurch.engflow.model.MeasurementUnit;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -186,7 +188,7 @@ public class LaserCuttingService {
                 throw new IllegalArgumentException("Укажите обозначение и наименование позиции");
             }
             if (item.getQuantity() == null || item.getQuantity().signum() <= 0
-                    || item.getQuantity().remainder(BigDecimal.ONE).signum() != 0) {
+                    || !MeasurementUnit.matchesStep(item.getQuantity(), BigDecimal.ONE)) {
                 throw new IllegalArgumentException("Количество лазерной резки должно быть целым числом штук");
             }
             if (item.getId() != null && item.getQuantity().compareTo(transferred(item.getId())) < 0) {

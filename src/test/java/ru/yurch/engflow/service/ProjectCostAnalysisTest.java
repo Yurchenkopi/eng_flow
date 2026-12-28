@@ -181,6 +181,25 @@ class ProjectCostAnalysisTest {
         assertThat(invoiceCost.total().missingRates()).isOne();
     }
 
+    @Test
+    void chartHistoryKeepsSourcesAndUsesThePreviousComparablePrice() {
+        var line = em.createQuery("select l from ProcurementLine l where l.procurement.id=:id", ProcurementLine.class)
+                .setParameter("id", poB1.getId()).getSingleResult();
+        var withoutRate = invoice(poB1, "EUR без курса", LocalDate.of(2026, 12, 14), "EUR", null);
+        bill(withoutRate, line, "1", "3");
+        var newest = invoice(poB1, "USD без курса", LocalDate.of(2026, 12, 15), "USD", null);
+        bill(newest, line, "1", "4");
+        em.flush();
+        var history = costs.priceHistory(product.getId());
+        assertThat(history.getFirst().supplierId()).isEqualTo(supplier.getId());
+        assertThat(history.get(0).unitPriceRubles()).isNull();
+        assertThat(history.get(1).unitPriceRubles()).isNull();
+        assertThat(history.get(2).unitPriceRubles()).isEqualByComparingTo("180.24691356");
+        assertThat(history.stream().filter(p -> p.invoiceId().equals(shared.getId())).count()).isEqualTo(3);
+        assertThat(costs.priceChangePercent(history)).isEqualByComparingTo("100");
+        assertThat(costs.priceChangePercent(history.subList(0, 2))).isNull();
+    }
+
     private Project project(String designation) {
         var p = new Project();
         p.setDesignation(designation);

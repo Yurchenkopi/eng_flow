@@ -1,0 +1,38 @@
+.import-mapping-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(160px,1fr)); gap: .6rem 1rem; }
+.import-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: .55rem .8rem; padding: .65rem .85rem; }
+.import-toolbar .workspace-switch { width: auto; }
+.import-toolbar #import-search { width: min(100%, 22rem); }
+.import-unit-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.import-unit-actions select { width: auto; max-width: 100%; }
+.import-table { table-layout: auto; }
+.import-table th:nth-child(2) { min-width: 16rem; width: 31%; }
+.import-table th:nth-child(3) { min-width: 6rem; width: 8%; }
+.import-table th:nth-child(4) { min-width: 16rem; width: 36%; }
+.import-table th:nth-child(5) { min-width: 12rem; }
+.import-table tbody td { vertical-align: top; }
+#import-preview [hidden] { display: none !important; }
+.import-origin { font-size: .78rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.import-origin summary { cursor: pointer; color: var(--accent); }
+.import-origin ul { padding-left: 1.1rem; }
+.import-origin li + li { margin-top: .35rem; }
+.import-supplier + .import-supplier { margin-top: .6rem; padding-top: .5rem; border-top: 1px solid var(--component-border); }
+.import-supplier .form-control, .import-supplier .form-select { margin-top: .2rem; }
+.import-supplier-source { overflow-wrap: anywhere; }
+.import-supplier-tools, .import-supplier-candidates { display: flex; flex-wrap: wrap; gap: .15rem .4rem; }
+.import-supplier-tools .btn, .import-supplier-candidates .btn, [data-add-supplier] { padding: .1rem .05rem; font-size: .76rem; text-decoration: none; min-height: 0; white-space: normal; text-align: left; }
+.import-alias-toggle, .import-confirm-label { display: block; font-size: .78rem; margin-top: .35rem; color: var(--text-muted); }
+.import-alias-toggle input, .import-confirm-label input { vertical-align: middle; margin-right: .25rem; }
+.import-warning, .cost-warning { display: block; color: var(--bs-warning-text-emphasis,var(--text-muted)); font-size: .78rem; white-space: normal; margin-top: .3rem; overflow-wrap: anywhere; }
+.import-table tr[data-status=REVIEW] .import-status { background: var(--status-bg,#fff4d8); color: var(--text); }
+.import-table tr[data-status=NEW] .import-status { background: var(--status-bg,#e6f4ea); color: var(--text); }
+.import-table tr.import-row-invalid > td { border-bottom-color: var(--bs-danger,#be4b4b); }
+.import-table tr:has(.import-row-check:checked) > td:first-child { border-left: 3px solid var(--accent); }
+.import-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .65rem; padding: .5rem; }
+.import-footer { padding: .65rem .85rem; border-top: 1px solid var(--component-border); display: flex; align-items: center; flex-wrap: wrap; gap: .5rem .85rem; }
+.import-footer .alert { flex: 1 1 100%; }
+.import-result-grid { display: grid; grid-template-columns: minmax(0, 20rem) max-content; column-gap: 1.25rem; }
+.import-result-grid dd { text-align: right; font-weight: 600; }
+@media (max-width: 600px) {
+    .import-unit-actions select { width: 100%; }
+    .import-toolbar .workspace-switch { flex-wrap: wrap; }
+}

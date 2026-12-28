@@ -58,6 +58,8 @@ class CatalogAndConfigurationServiceTest {
     OrganizationRepository organizations;
     @Autowired
     ItemSupplierRepository itemSuppliers;
+    @Autowired
+    MeasurementUnitService settings;
     private CatalogItem valve;
     private CatalogItem tube;
 
@@ -67,6 +69,55 @@ class CatalogAndConfigurationServiceTest {
         tube = item("DIN-20", "Труба", "Example");
         valve = catalogService.create(valve);
         tube = catalogService.create(tube);
+    }
+
+    @Test
+    void customStepIsExactAndCannotBeChangedAcrossIncompatibleHistory() {
+        var pack = unit("уп.");
+        assertThat(pack.isValidQuantity(new BigDecimal("0.25"))).isTrue();
+        assertThat(pack.isValidQuantity(new BigDecimal("0.3333"))).isTrue();
+        var custom = settings.save(null, "каc.", "Кассета", new BigDecimal("0.25"), true);
+        var product = item("S-611", "Кассетное изделие", null);
+        product.setMeasurementUnit(custom);
+        catalogService.create(product);
+        var project = project("ИТ611-1");
+        var position = projectItem(project, product);
+        position.getAllocations().getFirst().setQuantity(new BigDecimal("0.75"));
+        projectItemService.create(project.getId(), position);
+        projectItems.flush();
+        assertThatThrownBy(() -> settings.save(custom.getId(), custom.getName(), custom.getFullName(), new BigDecimal("0.5"), true))
+                .hasMessageContaining("несовместим");
+        assertThat(position.getAllocations().getFirst().getQuantity()).isEqualByComparingTo("0.75");
+        assertThatThrownBy(() -> settings.delete(custom.getId())).hasMessageContaining("используется");
+        settings.save(custom.getId(), custom.getName(), custom.getFullName(), new BigDecimal("0.05"), false);
+        assertThat(settings.findSelectable(null)).extracting(MeasurementUnit::getId).doesNotContain(custom.getId());
+        assertThat(settings.findSelectable(custom.getId())).extracting(MeasurementUnit::getId).contains(custom.getId());
+        assertThat(catalogService.prepareCopy(product.getId()).getMeasurementUnit().getId()).isNull();
+        assertThatThrownBy(() -> catalogService.create(productWithUnit(custom))).hasMessageContaining("Неактивная");
+        assertThat(catalogService.update(product.getId(), productWithUnit(custom)).getQuantityStep()).isEqualByComparingTo("0.05");
+    }
+
+    private CatalogItem productWithUnit(MeasurementUnit unit) {
+        var product = item("S-611-X", "Позиция", null);
+        product.setMeasurementUnit(unit);
+        return product;
+    }
+
+    @Test
+    void validatesSettingsAndKeepsPieceQuantitiesIntegral() {
+        var pieces = unit("шт.");
+        for (String invalid : java.util.List.of("0", "-1", "0.00001", "1000000000000000")) {
+            assertThatThrownBy(() -> settings.save(null, "тст", "Тест", new BigDecimal(invalid), true)).hasMessageContaining("Шаг");
+        }
+        assertThatThrownBy(() -> settings.save(null, " ШТ. ", "Другое название", BigDecimal.ONE, true))
+                .hasMessageContaining("уже существует");
+        assertThatThrownBy(() -> settings.save(pieces.getId(), "шт.", "Штука", new BigDecimal("0.5"), true))
+                .hasMessageContaining("равен 1");
+        assertThatThrownBy(() -> settings.save(pieces.getId(), "другое", "Штука", new BigDecimal("0.5"), true))
+                .hasMessageContaining("переименовать");
+        var unused = settings.save(null, "дел.", "Деление", BigDecimal.TEN, true);
+        settings.delete(unused.getId());
+        assertThat(units.findById(unused.getId())).isEmpty();
     }
 
     @Test

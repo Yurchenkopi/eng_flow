@@ -189,6 +189,11 @@ public class AccessService {
                 || path.equals("/account/mail/disconnect")) {
             return true;
         }
+        // Both configuration summaries use POST only to carry long selections; neither
+        // endpoint mutates data.
+        if (path.matches("/(?:projects|contracts)/[0-9]+/configuration/cost-summary")) {
+            return true;
+        }
         if (path.equals("/logout")) {
             return true;
         }

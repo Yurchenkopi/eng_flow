@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments/layout :: head('Сопоставление столбцов')}"></th:block><link rel="stylesheet" th:href="@{/css/catalog-import.css}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('catalog-items')}"></nav>
+<main class="app-container-wide record-page">
+    <header class="page-header"><div><h1 class="page-title">Импорт изделий из Excel</h1><p class="page-subtitle">2. Сопоставление столбцов</p></div></header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <form method="post" th:action="@{/catalog-items/import/mapping}">
+        <input type="hidden" name="token" th:value="${token}">
+        <section class="content-card details-card mb-3" th:each="inspection,idx:${inspections}" th:with="mapping=${mappings[idx.index]}">
+            <h2 class="h6 mb-1" th:text="${inspection.fileName()}"></h2>
+            <p class="cell-meta" th:text="${inspection.sheetName()+' · строк листа: '+inspection.rowCount()}"></p>
+            <div class="alert alert-warning py-1 small" th:each="warning:${inspection.warnings()}" th:text="${warning}"></div>
+            <div class="import-mapping-grid">
+                <label class="form-label">Номер строки заголовков
+                    <input type="number" class="form-control form-control-sm" name="headerRow" min="0" max="10000" required th:value="${mapping==null?1:mapping.headerRow()}">
+                    <small class="cell-meta">0, если заголовков нет</small>
+                </label>
+                <label class="form-label">Обозначение <select class="form-select form-select-sm" name="designation" required>
+                    <option value="">Выберите столбец</option><option th:each="col:${inspection.columns()}" th:value="${col.index()}" th:selected="${mapping!=null and mapping.designation()==col.index()}" th:text="${col.letter()+' · '+col.header()}"></option>
+                </select></label>
+                <label class="form-label">Наименование <select class="form-select form-select-sm" name="name" required>
+                    <option value="">Выберите столбец</option><option th:each="col:${inspection.columns()}" th:value="${col.index()}" th:selected="${mapping!=null and mapping.name()==col.index()}" th:text="${col.letter()+' · '+col.header()}"></option>
+                </select></label>
+                <label class="form-label">Количество (справочно) <select class="form-select form-select-sm" name="quantity">
+                    <option value="0">Игнорировать</option><option th:each="col:${inspection.columns()}" th:value="${col.index()}" th:selected="${mapping!=null and mapping.quantity()!=null and mapping.quantity()==col.index()}" th:text="${col.letter()+' · '+col.header()}"></option>
+                </select></label>
+                <label class="form-label">Поставщик <select class="form-select form-select-sm" name="supplier">
+                    <option value="0">Игнорировать</option><option th:each="col:${inspection.columns()}" th:value="${col.index()}" th:selected="${mapping!=null and mapping.supplier()!=null and mapping.supplier()==col.index()}" th:text="${col.letter()+' · '+col.header()}"></option>
+                </select></label>
+            </div>
+            <details class="mt-2">
+                <summary>Примеры содержимого столбцов</summary>
+                <div class="table-responsive mt-2"><table class="table table-sm data-table mb-0">
+                    <thead><tr><th>Столбец</th><th>Заголовок</th><th>Примеры</th></tr></thead>
+                    <tbody><tr th:each="col:${inspection.columns()}"><td th:text="${col.letter()}"></td><td th:text="${col.header()}"></td><td th:text="${#strings.listJoin(col.samples(),' · ')}"></td></tr></tbody>
+                </table></div>
+            </details>
+            <label class="form-check mt-2"><input class="form-check-input" type="checkbox" name="remember" th:value="${idx.index}">
+                <span class="form-check-label">Запомнить сопоставление для этого формата при подтверждении импорта</span></label>
+        </section>
+        <button class="btn btn-primary" type="submit">Предварительный просмотр</button>
+        <button class="btn btn-secondary" type="submit" th:formaction="@{/catalog-items/import/cancel}" formnovalidate>Отмена</button>
+    </form>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body></html>

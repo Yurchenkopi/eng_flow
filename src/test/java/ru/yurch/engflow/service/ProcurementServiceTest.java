@@ -477,6 +477,31 @@ class ProcurementServiceTest {
                 .hasMessageContaining("используется в счете");
     }
 
+    @Autowired
+    MeasurementUnitService unitSettings;
+
+    @Test
+    void configurableStepFlowsThroughContractProcurementInvoiceAndReceipt() {
+        var unit = unitSettings.save(null, "нал.", "Наладочная партия", new BigDecimal("0.25"), true);
+        Project project = project("ИТ-611-REC");
+        var item = item(project, "Комплект крепежа", "2");
+        item.getCatalogItem().setMeasurementUnit(unit);
+        entityManager.flush();
+        var order = procurement(project, supplier("Поставщик 611"));
+        var line = addLine(order, item, "1.50");
+        var bill = invoice(project, order, "СЧ-611");
+        var billLine = addInvoiceLine(project, order, bill, line, "1.00");
+        invoices.submitForPayment(project.getId(), order.getId(), bill.getId());
+        invoices.confirmPayment(bill.getId(), LocalDate.now());
+        receive(project, order, billLine, "0.25");
+        entityManager.flush();
+        // Allocation, plan and invoice all permit a half-unit step. Only the receipt
+        // prevents it.
+        assertThatThrownBy(() -> unitSettings.save(unit.getId(), unit.getName(), unit.getFullName(), new BigDecimal("0.5"), true))
+                .hasMessageContaining("несовместим");
+        assertThatThrownBy(() -> receive(project, order, billLine, "0.15")).hasMessageContaining("шаг");
+    }
+
     @Test
     void deliveryDefaultsDatesAndEditingPreservesLinesWithoutUniqueConstraintErrors() {
         Project project = project("ИТ915-DELIVERY-EDIT");
@@ -769,6 +794,59 @@ class ProcurementServiceTest {
         var receipt = deliveries.history(invoice.getId()).getFirst();
         assertThatThrownBy(() -> deliveries.delete(active.getId(), order.getId(), receipt.getId(), receipt.getRevision()))
                 .hasMessageContaining("передач");
+    }
+
+    @Test
+    void registryUsesDashboardCoverageAndKeepsSharedContractProjectsAndReceiptsSeparate() {
+        Project first = project("COVER-1");
+        Project second = project("COVER-2");
+        Project empty = project("COVER-EMPTY");
+        var supplier = supplier("Coverage supplier");
+        ProjectItem valve = item(first, "Valve", "10");
+        item(first, "Pipe", "4");
+        item(second, "Shaft", "3");
+        Procurement order = procurement(first, supplier);
+        var originalLine = entityManager.find(ru.yurch.engflow.model.ContractLine.class, order.getContractLineId());
+        var shared = new ru.yurch.engflow.model.ContractLine(originalLine.getContract(), second, 2, LocalDate.now());
+        shared.activate();
+        entityManager.persist(shared);
+        var extraHeader = new ru.yurch.engflow.model.Contract("COVER-B", LocalDate.now(), originalLine.getContract().getCustomer(),
+                null, originalLine.getContract().getCreatedById());
+        entityManager.persist(extraHeader);
+        var extra = new ru.yurch.engflow.model.ContractLine(extraHeader, first, 3, LocalDate.now());
+        extra.activate();
+        entityManager.persist(extra);
+        var emptyLineId = activeLine(empty);
+        ProcurementLine line = addLine(order, valve, "10");
+        SupplierInvoice invoice = invoice(first, order, "COVER-I");
+        SupplierInvoiceLine billed = addInvoiceLine(first, order, invoice, line, "10");
+        invoices.submitForPayment(first.getId(), order.getId(), invoice.getId());
+        invoices.confirmPayment(invoice.getId(), LocalDate.now());
+        receive(first, order, billed, "4");
+        entityManager.flush();
+        var ids = List.of(first.getId(), second.getId(), empty.getId());
+        var registry = dashboard.registryCoverage(ids);
+        assertThat(registry.contractLines().get(originalLine.getId())).isEqualTo(new DashboardService.Coverage(2, 20L));
+        assertThat(registry.contractLines().get(shared.getId())).isEqualTo(new DashboardService.Coverage(1, 0L));
+        assertThat(registry.contractLines().get(extra.getId())).isEqualTo(new DashboardService.Coverage(2, 0L));
+        assertThat(registry.contractLines().get(emptyLineId)).isEqualTo(new DashboardService.Coverage(0, null));
+        assertThat(registry.projects().get(first.getId())).isEqualTo(new DashboardService.Coverage(4, 10L));
+        assertThat(registry.projects().get(empty.getId())).isEqualTo(new DashboardService.Coverage(0, 0L));
+        assertThat(dashboard.projectCoverage(false)).filteredOn(p -> p.id() == first.getId()).singleElement()
+                .extracting(Dashboard.ProjectRow::percent).isEqualTo(10L);
+        receive(first, order, billed, "6");
+        entityManager.flush();
+        var updated = dashboard.registryCoverage(List.of(first.getId()));
+        assertThat(updated.contractLines().get(originalLine.getId()).percent()).isEqualTo(50L);
+        assertThat(updated.contractLines().get(extra.getId()).percent()).isZero();
+        assertThat(updated.contractLines()).doesNotContainKey(shared.getId());
+        // Historical completed lines remain visible without diluting the active-project
+        // dashboard aggregate.
+        entityManager.createNativeQuery("update contract_lines set status='COMPLETED',completion_date=current_date where id=:id")
+                .setParameter("id", extra.getId()).executeUpdate();
+        var withHistory = dashboard.registryCoverage(List.of(first.getId()));
+        assertThat(withHistory.contractLines().get(extra.getId()).percent()).isZero();
+        assertThat(withHistory.projects().get(first.getId())).isEqualTo(new DashboardService.Coverage(2, 50L));
     }
 
     @Test

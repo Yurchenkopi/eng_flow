@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head><th:block th:replace="~{fragments/layout :: head('Проекты')}"></th:block><link rel="stylesheet" th:href="@{/css/cost-analysis.css}"></head>
+<head><th:block th:replace="~{fragments/layout :: head('Проекты')}"></th:block><link rel="stylesheet" th:href="@{/css/cost-analysis.css}"><link rel="stylesheet" th:href="@{/css/project-register.css}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide" th:with="hasActions=${permissions.hasProjectActions(projects)}">
@@ -19,63 +19,65 @@
             <a th:if="${!contractView and permissions.canCreateAt('/projects/new')}" class="btn btn-primary" th:href="@{/projects/new}">Новый проект</a>
         </div>
         <div class="table-responsive" th:unless="${contractView}">
-            <table class="table table-sm app-table mb-0 align-middle">
-                <thead><tr><th>Проект</th><th>Наименование</th><th>Статус</th><th class="text-end">Позиций в работе</th><th>Получено по комплектации</th><th>Модификация</th><th>Заказчик</th><th>Ответственные инженеры</th><th class="text-end" title="В работе и изготовлено">По договорам</th><th class="text-end" title="Стоимость по действующим и завершенным договорам; предварительные закупки показаны при раскрытии отдельно">По счетам</th><th class="text-end">На 1 уст.</th><th>Завершен</th><th th:if="${hasActions}">Действия</th></tr></thead>
+            <table class="table table-sm app-table mb-0 align-middle project-register">
+                <thead><tr>
+                    <th>Проект / договор</th><th>Наименование</th><th>Статус</th><th class="text-end">Позиций в работе</th>
+                    <th>Получено по комплектации</th><th>Модификация</th><th>Заказчик</th><th>Ответственные инженеры</th>
+                    <th class="text-end" title="В работе и изготовлено">Установок</th>
+                    <th class="text-end" title="По действующим и завершённым договорам, без предварительных закупок">По счетам</th>
+                    <th class="text-end">На 1 уст.</th><th>Завершен</th><th th:if="${hasActions}">Действия</th>
+                </tr></thead>
+                <th:block th:each="project : ${projects}" th:with="pc=${projectCosts[project.id]}, progress=${coverage[project.id]},
+                        preliminary=${pc!=null and (!pc.unallocated().totals().isEmpty() or pc.unallocated().incomplete())},
+                        children=${pc!=null and (!pc.contracts().isEmpty() or preliminary)}">
                 <tbody>
-                <th:block th:each="project : ${projects}" th:with="pc=${projectCosts[project.id]}">
                 <tr class="data-row-clickable" th:attr="data-href=@{/projects/{id}(id=${project.id})}">
-                    <td class="text-nowrap"><button th:if="${pc!=null and (!pc.contracts().isEmpty() or !pc.unallocated().totals().isEmpty() or pc.unallocated().incomplete())}"
-                            type="button" class="project-cost-toggle" data-project-cost-toggle
-                            aria-label="Показать стоимость по договорам" aria-expanded="false" th:attr="aria-controls=${'project-cost-'+project.id}"></button>
-                        <a class="fw-semibold" th:href="@{/projects/{id}(id=${project.id})}" th:text="${project.designation}"></a></td>
+                    <td class="register-tree-cell">
+                        <div class="register-project-node" th:classappend="${!children ? 'register-leaf' : ''}">
+                            <button th:if="${children}" type="button" class="project-cost-toggle" data-project-cost-toggle
+                                    aria-expanded="false" th:attr="aria-label=${'Раскрыть проект '+project.designation},
+                                    data-project-name=${project.designation},aria-controls=${'project-cost-'+project.id}"></button>
+                            <a class="fw-semibold" th:href="@{/projects/{id}(id=${project.id})}" th:text="${project.designation}"></a>
+                        </div>
+                    </td>
                     <td th:text="${project.name}"></td>
                     <td><span class="status-badge" th:classappend="${' status-' + #strings.toLowerCase(project.status.name())}" th:text="${project.status.displayName}"></span></td>
-                    <td class="text-end" th:text="${coverage[project.id]?.items ?: '—'}"></td>
-                    <td th:with="progress=${coverage[project.id]}">
-                        <span th:if="${progress==null}">—</span>
-                        <th:block th:if="${progress!=null}">
-                            <span th:text="${progress.percent+' %'}"></span>
-                            <progress class="coverage-meter" max="100" th:value="${progress.percent}"
-                                      th:attr="aria-label=${'Получено по комплектации проекта '+project.designation}"></progress>
-                        </th:block>
-                    </td>
+                    <td class="text-end" th:text="${progress?.items() ?: '—'}"></td>
+                    <td><th:block th:replace="~{fragments/register :: coverage(${progress},${project.designation})}"></th:block></td>
                     <td th:text="${project.modificationName ?: '—'}"></td>
                     <td th:text="${summaries[project.id]?.customers ?: '—'}"></td>
                     <td th:text="${project.responsibleSummary?:'—'}"></td>
                     <td class="text-end" th:text="${summaries[project.id]?.total() ?: 0}"></td>
-                    <td><div th:replace="~{fragments/cost :: total(${pc!=null ? pc.total() : null})}"></div>
-                        <small class="cost-native text-end" th:if="${pc!=null and (!pc.unallocated().totals().isEmpty() or pc.unallocated().incomplete())}">Без договора (отдельно)</small>
-                        <div th:if="${pc!=null and (!pc.unallocated().totals().isEmpty() or pc.unallocated().incomplete())}">
-                            <div th:replace="~{fragments/cost :: total(${pc.unallocated()})}"></div>
-                        </div>
-                    </td>
-                    <td><div th:replace="~{fragments/cost :: perInstallation(${pc!=null ? pc.perInstallationRubles() : null},${pc!=null ? pc.total() : null})}"></div></td>
+                    <td><th:block th:replace="~{fragments/register :: total(${pc?.total()})}"></th:block></td>
+                    <td><th:block th:replace="~{fragments/register :: perUnit(${pc?.perInstallationRubles()})}"></th:block></td>
                     <td class="text-nowrap" th:text="${project.completionDate != null ? #temporals.format(project.completionDate, 'dd.MM.yyyy') : '—'}"></td>
                     <td class="text-end" th:if="${hasActions}"><a th:if="${permissions.project(project.id)}" class="btn btn-sm btn-outline-secondary" th:href="@{/projects/{id}/edit(id=${project.id})}">Изменить</a></td>
                 </tr>
-                <tr class="project-cost-detail" th:id="${'project-cost-'+project.id}" hidden th:if="${pc!=null}">
-                    <td th:colspan="${hasActions ? 13 : 12}">
-                        <table class="table table-sm mb-0 project-cost-table">
-                            <thead><tr><th>Договор</th><th class="text-end">Установок</th><th class="text-end">По счетам</th><th class="text-end">На 1 уст.</th></tr></thead>
-                            <tbody>
-                            <tr th:each="cc:${pc.contracts()}">
-                                <td><a th:href="@{/contracts/{id}(id=${cc.contractId()})}" th:text="${'Договор № '+cc.contractNumber()}"></a></td>
-                                <td class="text-end" th:text="${cc.installations()}"></td>
-                                <td><div th:replace="~{fragments/cost :: total(${cc.total()})}"></div></td>
-                                <td><div th:replace="~{fragments/cost :: perInstallation(${cc.perInstallationRubles()},${cc.total()})}"></div></td>
-                            </tr>
-                            <tr th:if="${!pc.unallocated().totals().isEmpty() or pc.unallocated().incomplete()}">
-                                <td>Без договора <small class="cell-meta">Отдельно, не входит в стоимость на установку</small></td>
-                                <td class="text-end">—</td>
-                                <td><div th:replace="~{fragments/cost :: total(${pc.unallocated()})}"></div></td><td class="text-end">—</td>
-                            </tr>
-                            </tbody>
-                        </table>
-                    </td>
-                </tr>
-                </th:block>
-                <tr th:if="${#lists.isEmpty(projects)}"><td th:colspan="${hasActions ? 13 : 12}" class="empty-state">Проекты пока не созданы</td></tr>
                 </tbody>
+                <tbody class="project-contract-group" th:id="${'project-cost-'+project.id}" th:if="${children}" hidden>
+                <tr th:each="cc:${pc.contracts()}" th:with="lineProgress=${contractCoverage[cc.contractLineId()]}"
+                    class="data-row-clickable register-child-row" th:attr="data-href=@{/contracts/{id}(id=${cc.contractId()})}">
+                    <td class="register-tree-cell"><a class="register-child-node" th:href="@{/contracts/{id}(id=${cc.contractId()})}"
+                           th:text="${'Договор № '+cc.contractNumber()}"></a></td>
+                    <td></td><td></td>
+                    <td class="text-end" th:text="${lineProgress?.items() ?: '—'}"></td>
+                    <td><th:block th:replace="~{fragments/register :: coverage(${lineProgress},${project.designation+' · № '+cc.contractNumber()})}"></th:block></td>
+                    <td></td><td></td><td></td>
+                    <td class="text-end" th:text="${cc.installations()}"></td>
+                    <td><th:block th:replace="~{fragments/register :: total(${cc.total()})}"></th:block></td>
+                    <td><th:block th:replace="~{fragments/register :: perUnit(${cc.perInstallationRubles()})}"></th:block></td>
+                    <td></td><td th:if="${hasActions}"></td>
+                </tr>
+                <tr th:if="${preliminary}" class="register-child-row register-preliminary">
+                    <td class="register-tree-cell"><span class="register-child-node">Без договора</span></td>
+                    <td colspan="7"><small class="cell-meta">Предварительные закупки, отдельно от стоимости установок</small></td>
+                    <td class="text-end">—</td>
+                    <td><th:block th:replace="~{fragments/register :: total(${pc.unallocated()})}"></th:block></td>
+                    <td class="text-end">—</td><td></td><td th:if="${hasActions}"></td>
+                </tr>
+                </tbody>
+                </th:block>
+                <tbody th:if="${#lists.isEmpty(projects)}"><tr><td th:colspan="${hasActions ? 13 : 12}" class="empty-state">Проекты пока не созданы</td></tr></tbody>
             </table>
         </div>
         <div class="table-responsive" th:if="${contractView}">
@@ -95,13 +97,13 @@
                     <td>
                         <div class="contract-cost-line" th:each="line:${entry.value}" th:with="cc=${contractCosts[line.id]}">
                             <small class="cell-meta" th:if="${entry.value.size()>1}" th:text="${line.project.designation}"></small>
-                            <div th:replace="~{fragments/cost :: total(${cc!=null ? cc.total() : null})}"></div>
+                            <div th:replace="~{fragments/register :: total(${cc?.total()})}"></div>
                         </div>
                     </td>
                     <td>
                         <div class="contract-cost-line" th:each="line:${entry.value}" th:with="cc=${contractCosts[line.id]}">
                             <small class="cell-meta" th:if="${entry.value.size()>1}" th:text="${line.project.designation}"></small>
-                            <div th:replace="~{fragments/cost :: perInstallation(${cc!=null ? cc.perInstallationRubles() : null},${cc!=null ? cc.total() : null})}"></div>
+                            <div th:replace="~{fragments/register :: perUnit(${cc?.perInstallationRubles()})}"></div>
                         </div>
                     </td>
                 </tr>

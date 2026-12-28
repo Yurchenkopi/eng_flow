@@ -1,6 +1,13 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <body>
+<span th:fragment="liveSelectionAmount" data-cost-summary-result>
+    <th:block th:if="${costCalculation!=null}" th:with="actual=${costCalculation.actual}">
+        По счетам: <strong class="money-value" th:text="${actual.rubles()!=null ? @money.format(actual.rubles(),'RUB') : '—'}"></strong>
+        <span class="text-muted" th:if="${actual.incomplete()}" title="Подробности доступны в расчёте стоимости">(неполный итог)</span>
+    </th:block>
+    <th:block th:unless="${costCalculation!=null}">Выбранные позиции недоступны для расчёта.</th:block>
+</span>
 <th:block th:fragment="result(operational)">
     <div class="alert alert-warning py-2" id="cost-notice" role="status" th:if="${costNotice != null}" th:text="${costNotice}"></div>
     <section th:if="${costCalculation != null}" class="content-card cost-result configuration-cost" id="cost-result"
@@ -8,7 +15,7 @@
         <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start">
             <div>
                 <h2 class="mb-1" th:text="${calc.perInstallation?'Оценка стоимости одной установки':'Расчёт стоимости комплектации'}"></h2>
-                <div class="cell-meta" th:text="${calc.context+' · '+calc.installations+' уст. · Изделий: '+calc.items.size()}"></div>
+                <div class="cell-meta" th:text="${(costAll==true?'Вся комплектация':'Выбранные изделия')+' · '+calc.context+' · '+calc.installations+' уст. · Изделий: '+calc.items.size()}"></div>
             </div>
             <div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" data-copy-cost>Копировать таблицу</button>
             <form method="get" th:action="${operational}?@{${configurationPath}}:@{${configurationPath+'/cost.xlsx'}}">

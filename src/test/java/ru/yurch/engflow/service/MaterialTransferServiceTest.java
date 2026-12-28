@@ -88,6 +88,20 @@ class MaterialTransferServiceTest {
     EntityManager entityManager;
 
     @Test
+    void fractionalPackagesCanBeDistributedInTheTransferNoteWithoutRounding() {
+        Fixture f = fixture("MT-PACK", "2");
+        f.item().getCatalogItem().setMeasurementUnit(units.findByName("уп.").orElseThrow());
+        invoiceLine(f, "PACK-1", LocalDate.of(2026, 9, 1), "1.00");
+        var draft = transfers.prepare(f.project().getId(), List.of(f.item().getId()));
+        draft.setRecipientOrganization(f.recipient());
+        draft.getItems().getFirst().setQuantity(new BigDecimal("0.3333"));
+        draft.getItems().getFirst().getInvoiceAllocations().getFirst().setQuantity(new BigDecimal("0.25"));
+        var saved = transfers.create(draft).getItems().getFirst();
+        assertThat(saved.getQuantity()).isEqualByComparingTo("0.3333");
+        assertThat(saved.getUnallocatedQuantity()).isEqualByComparingTo("0.0833");
+    }
+
+    @Test
     void fifoCanBeManuallyChangedAndIsStoredAsSnapshot() {
         Fixture fixture = fixture("MT-FIFO", "10");
         invoiceLine(fixture, "100", LocalDate.of(2026, 9, 1), "4");

@@ -17,6 +17,10 @@ spring:
     change-log: classpath:db/changelog/db.changelog-master.yaml
   thymeleaf:
     encoding: UTF-8
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 32MB
 
 server:
   port: ${SERVER_PORT:8080}

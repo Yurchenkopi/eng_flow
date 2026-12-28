@@ -1,5 +1,7 @@
 package ru.yurch.engflow.service;
 
+import ru.yurch.engflow.model.MeasurementUnit;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -369,7 +371,7 @@ public class MaterialTransferService {
 
     private void requireQuantityStep(ProjectItem item, BigDecimal quantity) {
         BigDecimal step = item.getCatalogItem().getQuantityStep();
-        if (quantity.remainder(step).signum() != 0) {
+        if (!MeasurementUnit.matchesStep(quantity, step)) {
             throw new IllegalArgumentException("Количество должно быть кратно шагу "
                     + step.stripTrailingZeros().toPlainString() + " для единицы «" + item.getCatalogItem().getUnit() + "»");
         }

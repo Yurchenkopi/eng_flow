@@ -2,6 +2,8 @@
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <head><th:block th:replace="~{fragments/layout :: head('Изделие')}"></th:block>
     <link rel="stylesheet" th:href="@{/css/cost-analysis.css}">
+    <link rel="stylesheet" th:href="@{/css/price-history.css}">
+    <script defer th:src="@{/js/price-history.js}"></script>
 </head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('catalog-items')}"></nav>
@@ -38,14 +40,43 @@
                 </div>
                 <div th:if="${priceChange!=null}">
                     <small class="cell-meta">Изменение к предыдущей сопоставимой цене</small>
-                    <strong th:text="${(priceChange.signum()>0?'+':'')+@qty.format(priceChange)+' %'}"></strong>
+                    <strong th:with="change=${priceChange.setScale(2,T(java.math.RoundingMode).HALF_UP)}"
+                            th:text="${(change.signum()>0?'+':'')+@qty.format(change)+' %'}"></strong>
                 </div>
             </div>
+            <div class="price-history-tools" hidden data-price-tools>
+                <label>Период
+                    <select class="form-select form-select-sm" data-price-period>
+                        <option value="all" selected>Весь период</option>
+                        <option value="3">3 месяца</option>
+                        <option value="6">6 месяцев</option>
+                        <option value="12">1 год</option>
+                    </select>
+                </label>
+                <label hidden data-price-supplier-label>Поставщик
+                    <select class="form-select form-select-sm" data-price-supplier><option value="">Все поставщики</option></select>
+                </label>
+            </div>
+            <details class="price-plot" open hidden data-price-plot>
+                <summary>График цены за единицу</summary>
+                <div class="price-plot-area">
+                    <svg xmlns="http://www.w3.org/2000/svg" role="group" aria-labelledby="price-plot-title"
+                         th:attr="data-price-unit=${item.unit}">
+                        <title id="price-plot-title">Рублёвая цена за единицу по датам счетов</title>
+                    </svg>
+                    <div class="price-plot-tooltip" data-price-tip hidden aria-hidden="true"></div>
+                </div>
+            </details>
+            <p class="price-history-note" data-price-note hidden role="status"></p>
             <div class="table-responsive">
                 <table class="table data-table mb-0">
                     <thead><tr><th>Дата</th><th>Поставщик</th><th>Счет</th><th>Проект / договор</th><th class="text-end">Цена</th><th class="text-end">В рублях</th></tr></thead>
                     <tbody>
-                    <tr th:each="source,stat:${priceHistory}" th:classappend="${stat.first?'price-history-latest':''}">
+                    <tr th:each="source,stat:${priceHistory}" th:classappend="${stat.first?'price-history-latest':''}"
+                        th:attr="data-price-date=${source.invoiceDate()},data-price-rub=${source.unitPriceRubles()?.toPlainString()},
+                            data-price-supplier-id=${source.supplierId()},data-price-supplier-name=${source.supplier()},
+                            data-price-invoice=${source.invoiceNumber()},data-price-native=${source.unitPrice().toPlainString()},
+                            data-price-currency=${source.currencyCode()}">
                         <td th:text="${#temporals.format(source.invoiceDate(),'dd.MM.yyyy')}"></td>
                         <td th:text="${source.supplier()}"></td>
                         <td><a th:if="${source.invoiceId()!=null}" th:href="@{/invoices/{id}(id=${source.invoiceId()})}" th:text="${source.invoiceNumber()}"></a>

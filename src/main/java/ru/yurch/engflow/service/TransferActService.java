@@ -1,5 +1,7 @@
 package ru.yurch.engflow.service;
 
+import ru.yurch.engflow.model.MeasurementUnit;
+
 import java.math.BigDecimal;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -414,7 +416,7 @@ public class TransferActService {
             line.setTransferAct(act);
             if (laser) {
                 LaserCuttingItem source = findLaserItem(project.getId(), line.getLaserCuttingItem().getId());
-                if (line.getQuantity().remainder(BigDecimal.ONE).signum() != 0) {
+                if (!MeasurementUnit.matchesStep(line.getQuantity(), BigDecimal.ONE)) {
                     throw new IllegalArgumentException("Количество лазерной резки должно быть целым числом штук");
                 }
                 line.setLaserCuttingItem(source);
@@ -426,7 +428,7 @@ public class TransferActService {
             if (allocation.getProjectSubsection() == null && line.getId() == null) {
                 throw new IllegalArgumentException("Для передачи в цех необходимо указать подраздел");
             }
-            if (line.getQuantity().remainder(allocation.getProjectItem().getCatalogItem().getQuantityStep()).signum() != 0) {
+            if (!MeasurementUnit.matchesStep(line.getQuantity(), allocation.getProjectItem().getCatalogItem().getQuantityStep())) {
                 throw new IllegalArgumentException("Количество должно соответствовать шагу единицы измерения");
             }
             line.setProjectItemAllocation(allocation);

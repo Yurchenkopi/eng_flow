@@ -29,10 +29,8 @@
 </div>
 
 <div class="table-actions workspace-actions" th:fragment="engineeringActions(project)"><a class="btn btn-secondary btn-sm" th:href="@{/projects/{id}/assemblies(id=${project.id})}">Разделы</a><th:block th:with="createUrl=@{/projects/{id}/items/new(id=${project.id})}"><th:block th:if="${permissions.canCreateAt(createUrl)}"><a class="btn btn-primary btn-sm" th:href="@{/projects/{id}/items/new(id=${project.id})}"> + Добавить позицию</a></th:block></th:block>
-    <form th:if="${engineering!=null}" method="post" th:action="@{/projects/{id}/configuration/cost(id=${project.id})}">
-        <input type="hidden" name="all" value="true">
-        <button class="btn btn-secondary btn-sm" type="submit">Оценить всю комплектацию</button>
-    </form>
+    <button th:if="${engineering!=null}" class="btn btn-secondary btn-sm" type="submit"
+            form="configuration-cost">Оценка стоимости</button>
 </div>
 
 <div th:fragment="tree(operational, contractMode)" class="configuration-tree-toolbar">

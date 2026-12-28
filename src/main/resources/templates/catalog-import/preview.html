@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments/layout :: head('Предварительный просмотр импорта')}"></th:block><link rel="stylesheet" th:href="@{/css/catalog-import.css}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('catalog-items')}"></nav>
+<main class="app-container-wide record-page">
+    <header class="page-header"><div><h1 class="page-title">Импорт изделий из Excel</h1>
+        <p class="page-subtitle">3. Предварительный просмотр и корректировка</p></div></header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <div class="content-card details-card mb-3">
+        <p class="mb-1"><strong th:text="${#strings.listJoin(preview.files(),', ')}"></strong></p>
+        <p class="cell-meta mb-1">Перечень позиций · <span data-import-source-count th:text="${preview.sourceCount()}"></span> исходных строк ·
+            <span data-import-group-count th:text="${preview.groups().size()}"></span> групп изделий</p>
+        <small class="cell-meta">Изменения существующих карточек не выполняются: при сопоставлении сохраняются их обозначения, названия, производители и единицы измерения. Для добавления поставщика выберите организацию либо создание новой. Если в одной ячейке несколько организаций, разделите их и уточните названия.</small>
+    </div>
+    <datalist id="import-organizations"><option th:each="org:${preview.organizations()}" th:unless="${org.archived()}"
+        th:value="${organizationLabels[org.id()]}" th:attr="data-supplier=${org.supplier()}" th:label="${(org.shortName()?:'')+(org.supplier()?' · поставщик':' · добавить роль поставщика')}"></option></datalist>
+    <section class="content-card workspace-panel" id="import-preview">
+        <div class="import-toolbar">
+            <div class="workspace-switch" aria-label="Фильтр результатов проверки">
+                <button type="button" class="btn" data-import-filter="ALL" aria-pressed="true">Все <span data-filter-count="ALL"></span></button>
+                <button type="button" class="btn" data-import-filter="NEW">Новые <span data-filter-count="NEW"></span></button>
+                <button type="button" class="btn" data-import-filter="EXISTING">Существующие <span data-filter-count="EXISTING"></span></button>
+                <button type="button" class="btn" data-import-filter="REVIEW">Проверить <span data-filter-count="REVIEW"></span></button>
+            </div>
+            <input id="import-search" class="form-control form-control-sm" type="search" placeholder="Поиск по обозначению или наименованию">
+            <div class="import-unit-actions">
+                <select id="import-bulk-unit" class="form-select form-select-sm" aria-label="Единица для выделенных строк">
+                    <option value="">Ед. для выделенных новых изделий</option><option th:each="unit:${preview.units()}" th:value="${unit.id()}" th:text="${unit.name()}"></option>
+                </select>
+                <button id="import-assign-unit" type="button" class="btn btn-secondary btn-sm">Назначить</button>
+            </div>
+        </div>
+        <div class="table-responsive"><table class="table data-table mb-0 import-table">
+            <thead><tr>
+                <th class="selection-cell"><input type="checkbox" class="form-check-input" id="import-select-page" aria-label="Выбрать строки страницы" checked></th>
+                <th>Изделие / сопоставление</th><th>Ед.</th><th>Поставщики</th><th>Статус проверки</th>
+            </tr></thead>
+            <tbody id="import-rows">
+                <tr th:each="group,stat:${preview.groups()}" th:hidden="${stat.index>=80}" data-import-row
+                    th:attr="data-key=${group.key()},data-status=${group.status()},data-review=${group.review()}">
+                    <td class="selection-cell"><input class="form-check-input import-row-check" type="checkbox" checked th:attr="aria-label=${'Импортировать '+group.designation()+' '+group.name()}"></td>
+                    <td>
+                        <label class="visually-hidden" th:for="${'design-'+stat.index}">Обозначение</label>
+                        <input class="form-control form-control-sm import-designation fw-semibold" th:id="${'design-'+stat.index}" maxlength="255" th:value="${group.designation()}" placeholder="Обозначение">
+                        <label class="visually-hidden" th:for="${'name-'+stat.index}">Наименование</label>
+                        <input class="form-control form-control-sm import-name mt-1" th:id="${'name-'+stat.index}" maxlength="255" th:value="${group.name()}" placeholder="Наименование">
+                        <select class="form-select form-select-sm import-item-action mt-1" aria-label="Действие с изделием">
+                            <option value="CREATE" th:selected="${group.existingId()==null}">Создать новое изделие</option>
+                            <option value="USE_EXISTING" th:if="${!group.candidates().isEmpty()}" th:selected="${group.existingId()!=null}">Использовать существующее</option>
+                        </select>
+                        <select class="form-select form-select-sm import-item-match mt-1" aria-label="Существующее изделие" th:if="${!group.candidates().isEmpty()}">
+                            <option value="">Выберите совпадение</option>
+                            <option th:each="candidate:${group.candidates()}" th:value="${candidate.id()}" th:disabled="${candidate.archived()}"
+                                    th:selected="${group.existingId()!=null and group.existingId()==candidate.id()}"
+                                    th:attr="data-unit=${candidate.unitId()},data-unit-name=${candidate.unit()}"
+                                    th:text="${(candidate.designation()?:'')+' · '+candidate.name()+' · '+candidate.unit()+(candidate.archived()?' (архив)':'')+(candidate.manufacturer()!=null?' · '+candidate.manufacturer():'')}"></option>
+                        </select>
+                        <details class="import-origin mt-1">
+                            <summary th:text="${'Исходные строки: '+group.sources().size()}"></summary>
+                            <ul class="mb-0"><li th:each="source:${group.sources()}">
+                                <small th:text="${source.fileName()+' · строка '+source.rowNumber()}"></small>
+                                <small class="cell-meta" th:text="${source.designation()+' · '+source.name()}"></small>
+                                <small class="cell-meta" th:if="${!source.quantity().isBlank()}" th:text="${'Количество: '+source.quantity()}"></small>
+                                <small class="cell-meta" th:if="${!source.supplier().isBlank()}" th:text="${source.supplier()}"></small>
+                            </li></ul>
+                        </details>
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm import-unit" aria-label="Единица измерения">
+                            <option value="" th:selected="${group.unitId()==null}">Уточнить</option>
+                            <option th:each="unit:${preview.units()}" th:value="${unit.id()}" th:selected="${unit.id()==group.unitId()}" th:text="${unit.name()}"></option>
+                        </select>
+                        <small class="cell-meta import-unit-help" th:text="${group.unit()?:'Уточните'}"></small>
+                    </td>
+                    <td>
+                        <div class="import-suppliers">
+                            <div th:each="proposal:${group.suppliers()}" class="import-supplier" th:attr="data-source=${proposal.sourceName()}">
+                                <small class="cell-meta import-supplier-source" th:text="${proposal.sourceName()}"></small>
+                                <select class="form-select form-select-sm import-supplier-action" aria-label="Действие с поставщиком">
+                                    <option value="" th:selected="${proposal.action()==null or proposal.action().isBlank()}">Уточните поставщика</option>
+                                    <option value="CREATE" th:selected="${proposal.action()=='CREATE'}">Создать</option>
+                                    <option value="USE_EXISTING" th:selected="${proposal.action()=='USE_EXISTING'}">Сопоставить</option>
+                                    <option value="SKIP" th:selected="${proposal.action()=='SKIP'}">Не добавлять</option>
+                                </select>
+                                <input class="form-control form-control-sm import-supplier-name" maxlength="255" aria-label="Наименование поставщика" th:value="${proposal.name()}">
+                                <input class="form-control form-control-sm import-supplier-org" list="import-organizations" aria-label="Организация в EngFlow"
+                                       th:value="${proposal.organizationId()!=null ? organizationLabels[proposal.organizationId()] : ''}" placeholder="Найти организацию">
+                                <div th:if="${!proposal.candidates().isEmpty()}" class="import-supplier-candidates">
+                                    <button th:each="candidate:${proposal.candidates()}" th:unless="${candidate.archived()}" type="button" class="btn btn-link btn-sm"
+                                            data-use-org th:attr="data-label=${organizationLabels[candidate.id()]}" th:text="${candidate.name()}"></button>
+                                </div>
+                                <small class="cost-warning" th:if="${proposal.warning()!=null and !proposal.warning().isBlank()}" th:text="${proposal.warning()}"></small>
+                                <label class="import-alias-toggle"><input type="checkbox" class="form-check-input import-alias"> Запомнить соответствие</label>
+                                <div class="import-supplier-tools">
+                                    <button type="button" class="btn btn-link btn-sm" data-bulk-supplier>Ко всем таким названиям</button>
+                                    <button type="button" class="btn btn-link btn-sm" data-split-supplier>Разделить</button>
+                                </div>
+                            </div>
+                        </div>
+                        <button type="button" class="btn btn-link btn-sm" data-add-supplier>+ Поставщик</button>
+                    </td>
+                    <td>
+                        <span class="status-badge import-status" th:text="${group.status()=='NEW'?'Новое':(group.status()=='EXISTING'?'Существующее':'Проверить')}"></span>
+                        <small class="import-warning" th:if="${group.warning()!=null and !group.warning().isBlank()}" th:text="${group.warning()}"></small>
+                        <label class="import-confirm-label" th:hidden="${!group.review()}"><input type="checkbox" class="form-check-input import-reviewed"> Подтверждаю выбор</label>
+                    </td>
+                </tr>
+            </tbody>
+        </table></div>
+        <div class="import-pagination">
+            <button type="button" class="btn btn-secondary btn-sm" id="import-prev">Назад</button>
+            <small id="import-page-status" aria-live="polite"></small>
+            <button type="button" class="btn btn-secondary btn-sm" id="import-next">Далее</button>
+        </div>
+        <div class="import-footer">
+            <strong id="import-selected-count" aria-live="polite"></strong>
+            <button type="button" class="btn btn-secondary btn-sm" id="import-select-all">Выбрать все отфильтрованные</button>
+            <button type="button" class="btn btn-ghost btn-sm" id="import-clear-all">Снять весь выбор</button>
+            <div class="alert alert-warning mt-2 mb-0" id="import-error" role="alert" hidden></div>
+            <a class="small" id="import-refresh" hidden>Обновить проверку (правки в таблице придется повторить)</a>
+        </div>
+    </section>
+    <div class="header-actions mt-3">
+        <form id="import-confirm" th:action="@{/catalog-items/import/confirm}" method="post">
+            <input type="hidden" name="token" th:value="${token}">
+            <button type="submit" class="btn btn-primary" disabled>Импортировать</button>
+        </form>
+        <form method="post" th:action="@{/catalog-items/import/cancel}">
+            <input type="hidden" name="token" th:value="${token}">
+            <button class="btn btn-secondary">Отмена</button>
+        </form>
+    </div>
+</main>
+<template id="import-supplier-template">
+    <div class="import-supplier" data-source="">
+        <small class="cell-meta import-supplier-source"></small>
+        <select class="form-select form-select-sm import-supplier-action" aria-label="Действие с поставщиком">
+            <option value="CREATE">Создать</option><option value="USE_EXISTING">Сопоставить</option><option value="SKIP">Не добавлять</option>
+        </select>
+        <input class="form-control form-control-sm import-supplier-name" maxlength="255" aria-label="Наименование поставщика" placeholder="Название">
+        <input class="form-control form-control-sm import-supplier-org" list="import-organizations" aria-label="Организация в EngFlow" placeholder="Найти организацию">
+        <label class="import-alias-toggle"><input type="checkbox" class="form-check-input import-alias"> Запомнить соответствие</label>
+        <div class="import-supplier-tools"><button type="button" class="btn btn-link btn-sm" data-remove-supplier>Удалить строку</button></div>
+    </div>
+</template>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script defer th:src="@{/js/catalog-import.js}"></script>
+</body></html>

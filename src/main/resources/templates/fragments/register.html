@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="coverage(progress,label)">
+    <span th:if="${progress?.percent()==null}">—</span>
+    <div th:if="${progress?.percent()!=null}" class="register-coverage">
+        <span th:text="${progress.percent()+' %'}"></span>
+        <progress class="coverage-meter" max="100" th:value="${progress.percent()}"
+                  th:attr="aria-label=${'Получено по комплектации: '+label}"></progress>
+    </div>
+</th:block>
+<div th:fragment="total(total)" class="cost-value">
+    <span class="register-amount">
+        <button th:if="${total!=null and total.incomplete()}" type="button" class="register-cost-info" data-register-cost-info
+                th:with="reason=${'Неполный итог.'+(total.missingPrices()>0 ? ' Без цены: '+total.missingPrices()+'.' : '')
+                    +(total.missingRates()>0 ? ' Не указан курс валюты: '+total.missingRates()+'.' : '')
+                    +(total.missingCoverage()>0 ? ' Неполное покрытие: '+total.missingCoverage()+'.' : '')}"
+                th:title="${reason}" th:attr="aria-label=${reason}">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true">
+                <circle cx="8" cy="8" r="6.25"/><path d="M8 7.3v4"/><circle cx="8" cy="5" r=".75" fill="currentColor" stroke="none"/>
+            </svg>
+        </button>
+        <span class="cost-amount money-value" th:text="${total?.rubles()!=null ? @money.format(total.rubles(),'RUB') : '—'}"></span>
+    </span>
+    <th:block th:if="${total!=null}">
+        <small th:each="entry:${total.totals()}" th:if="${entry.key!='RUB'}" class="cost-native"
+               th:text="${@money.format(entry.value,entry.key)+' ('+entry.key+')'}"></small>
+    </th:block>
+</div>
+<div th:fragment="perUnit(amount)" class="cost-value">
+    <span class="cost-amount money-value" th:text="${amount!=null ? @money.format(amount,'RUB') : '—'}"></span>
+</div>
+</body>
+</html>

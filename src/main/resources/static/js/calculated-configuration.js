@@ -96,6 +96,57 @@ function bindConfiguration(main, signal, tree) {
         return 'Выбрано: ' + count + ' ' + (word[plural.select(count)] ?? word.many);
     }
 
+    const costHost = main.querySelector('[data-selection-cost]');
+    const costForm = main.querySelector('#selection-cost');
+    let previewKey = null;
+    let previewTimer;
+    let previewRequest;
+    function cancelPreview() {
+        clearTimeout(previewTimer);
+        previewRequest?.abort();
+    }
+    signal.addEventListener('abort', cancelPreview, {once: true});
+
+    function showSelectedCost(selected) {
+        if (!costHost || !costForm) return;
+        const keys = selected.map(box => box.dataset.key);
+        const key = keys.join(',');
+        if (key === previewKey) return;
+        cancelPreview();
+        const serverRendered = previewKey === null && costHost.querySelector('[data-cost-summary-result]');
+        previewKey = key;
+        costHost.hidden = !keys.length;
+        if (!keys.length) {
+            costHost.replaceChildren();
+            return;
+        }
+        // A detailed calculation includes the compact value for the same selected keys.
+        if (serverRendered) return;
+        costHost.textContent = 'По счетам: …';
+        const controller = new AbortController();
+        previewRequest = controller;
+        previewTimer = setTimeout(async () => {
+            try {
+                const body = new URLSearchParams(new FormData(costForm));
+                body.set('costItems', key);
+                const token = document.querySelector('meta[name=csrf-token]').content;
+                const header = document.querySelector('meta[name=csrf-header]').content;
+                const response = await fetch(costHost.dataset.url, {
+                    method: 'POST', body, headers: {[header]: token}, signal: controller.signal
+                });
+                if (!response.ok || response.redirected) throw new Error('Cost summary unavailable');
+                const result = new DOMParser().parseFromString(await response.text(), 'text/html')
+                    .querySelector('[data-cost-summary-result]');
+                if (!result) throw new Error('Cost summary missing');
+                if (!controller.signal.aborted && previewKey === key) costHost.replaceChildren(result);
+            } catch {
+                if (!controller.signal.aborted && previewKey === key) {
+                    costHost.textContent = 'Сумму не удалось обновить. Откройте расчёт стоимости.';
+                }
+            }
+        }, 160);
+    }
+
     function renderActions() {
         parents.forEach(box => {
             const children = groups.get(box.dataset.product) || [];
@@ -113,6 +164,7 @@ function bindConfiguration(main, signal, tree) {
             all.indeterminate = !all.checked && active.some(box => box.checked || box.indeterminate);
         }
         const selected = parts.filter(box => box.checked);
+        showSelectedCost(selected);
         if (parents.length) {
             main.querySelector('[data-product-actions]').hidden = selected.length === 0;
             const products = new Set(selected.map(box => box.dataset.product)).size;
@@ -258,7 +310,8 @@ function bindConfiguration(main, signal, tree) {
         }
     });
     main.querySelector('#selection-cost')?.addEventListener('submit', event => {
-        fields(event.target, 'costItems', parts.filter(box => box.checked).map(box => box.dataset.key), event);
+        const keys = parts.filter(box => box.checked).map(box => box.dataset.key);
+        fields(event.target, 'costItems', keys.length ? [keys.join(',')] : [], event);
     });
     main.querySelector('#procurement-selection')?.addEventListener('submit', event => {
         fields(event.target, 'itemIds', engineering.filter(box => box.checked && box.dataset.procurementAvailable === 'true')
@@ -412,6 +465,24 @@ function bindConfiguration(main, signal, tree) {
             const tree = sameScope && treeState();
             const scrollLeft = main.querySelector('.workspace-panel > .table-responsive')?.scrollLeft ?? 0;
             const scrollTop = window.scrollY;
+            // Carry only the latest selection still visible in the new context. A cost
+            // result in flight must not resurrect items the user just deselected.
+            const selectedKeys = new Set([...main.querySelectorAll('[data-part-select]:checked')]
+                .map(box => box.dataset.key));
+            const incomingParts = [...next.querySelectorAll('[data-part-select]')];
+            const changed = incomingParts.some(box =>
+                (box.dataset.selected === 'true') !== selectedKeys.has(box.dataset.key));
+            incomingParts.forEach(box => { box.dataset.selected = String(selectedKeys.has(box.dataset.key)); });
+            if (changed) {
+                next.querySelector('#cost-result')?.remove();
+                next.querySelector('#cost-notice')?.remove();
+                next.querySelector('[data-selection-cost]')?.replaceChildren();
+                url.searchParams.delete('costItems');
+            }
+            if (sameScope) {
+                const ids = new Set([...main.querySelectorAll('.procurement-check:checked')].map(box => box.value));
+                next.querySelectorAll('.procurement-check').forEach(box => { box.checked = ids.has(box.value); });
+            }
             listeners.abort();
             main.replaceWith(next);
             main = next;

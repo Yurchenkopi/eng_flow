@@ -112,9 +112,9 @@ class TemplateStructureTest {
     }
 
     @Test
-    void costFormCopiesAndRestoresSelectedConfigurationItems() throws IOException {
+    void costFormIncludesAndRestoresSelectedConfigurationItems() throws IOException {
         assertThat(resource("templates/project-items/configuration.html"))
-                .contains("id=\"configuration-cost\"", "data-copy-selection=\".procurement-check\"",
+                .contains("id=\"configuration-cost\"", "type=\"checkbox\" form=\"configuration-cost\"",
                         "th:checked=\"${selectedCostItemIds!=null and #lists.contains(selectedCostItemIds,item.id)}\"",
                         "configuration-workflow-actions",
                         "configuration-workflow-buttons", "data-procurement-available");

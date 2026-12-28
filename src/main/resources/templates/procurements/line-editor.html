@@ -9,24 +9,22 @@
         <select th:if="${line==null}" class="form-select form-select-sm" required name="projectItemId" aria-label="Позиция комплектации">
             <option value="">Выберите позицию</option>
             <option th:each="item:${projectItems}" th:value="${item.id}"
-                th:attr="data-remaining=${remainingToPlan[item.id].stripTrailingZeros().toPlainString()},data-step=${item.catalogItem.quantityStep},data-unit=${item.catalogItem.unit},data-suppliers=${item.catalogItem.supplierSummary}"
+                th:attr="data-remaining=${remainingToPlan[item.id].stripTrailingZeros().toPlainString()},data-step=${item.catalogItem.quantityStep},data-unit=${item.catalogItem.unit},data-suppliers=${item.catalogItem.supplierNames.empty ? '—' : #strings.listJoin(item.catalogItem.supplierNames,', ')}"
                 th:text="${(item.catalogItem.designation?:'')+' '+item.catalogItem.name+' · остаток '+@qty.format(remainingToPlan[item.id])+' '+item.catalogItem.unit}"></option>
         </select>
         <small class="field-error" data-error="projectItemId" hidden></small>
         <small class="field-error" data-error="row" hidden></small>
     </td>
-    <td><th:block th:if="${editable}">
+    <td class="procurement-quantity-cell"><th:block th:if="${editable}">
         <input class="form-control form-control-sm" name="quantity" type="number" aria-label="Количество" required
-               th:disabled="${line==null}" th:min="${line==null?null:inputMinimums[line.id]}"
-               th:step="${line?.projectItem?.catalogItem?.quantityStep}" th:max="${line==null?null:lineMax[line.id]}"
+               th:disabled="${line==null}" th:min="${line==null?null:inputMinimums[line.id].stripTrailingZeros().toPlainString()}"
+               th:step="${line?.projectItem?.catalogItem?.quantityStep}" th:max="${line==null?null:lineMax[line.id].stripTrailingZeros().toPlainString()}"
+               th:attr="data-document-floor=${line!=null and lineMinimums.containsKey(line.id)}"
                th:value="${line?.requestedQuantity?.stripTrailingZeros()?.toPlainString()}">
-        <small class="cell-meta" data-limit th:text="${line==null?'':'Макс.: '+@qty.format(lineMax[line.id])}"></small>
-        <small class="cell-meta" th:if="${line!=null and lineMinimums.containsKey(line.id)}"
-               th:text="${'Учтено в документах: '+@qty.format(lineMinimums[line.id])+' '+line.projectItem.catalogItem.unit}"></small>
         <small class="field-error" data-error="quantity" hidden></small></th:block>
         <span th:unless="${editable}" th:text="${@qty.format(line.requestedQuantity)}"></span></td>
     <td data-unit th:text="${line?.projectItem?.catalogItem?.unit}"></td>
-    <td data-suppliers th:text="${line?.projectItem?.catalogItem?.supplierSummary}"></td>
+    <td data-suppliers th:text="${line==null ? '' : (line.projectItem.catalogItem.supplierNames.empty ? '—' : #strings.listJoin(line.projectItem.catalogItem.supplierNames,', '))}"></td>
     <td><input th:if="${editable}" class="form-control form-control-sm" name="notes" aria-label="Примечание" th:value="${line?.notes}">
         <span th:unless="${editable}" th:text="${line.notes?:'—'}"></span></td>
     <td th:if="${actions}" class="text-end"><button th:if="${editable and (line==null or !lineMinimums.containsKey(line.id))}" type="button" class="btn btn-sm line-remove" data-remove>Удалить</button>

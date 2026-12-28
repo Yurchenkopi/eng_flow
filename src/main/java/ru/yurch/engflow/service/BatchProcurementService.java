@@ -1,5 +1,7 @@
 package ru.yurch.engflow.service;
 
+import ru.yurch.engflow.model.MeasurementUnit;
+
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -156,7 +158,7 @@ public class BatchProcurementService {
         for (int i = 0; i < preview.size(); i++) {
             var row = preview.get(i);
             BigDecimal quantity = quantities.get(i);
-            if (quantity == null || quantity.signum() < 0 || quantity.remainder(row.step()).signum() != 0) {
+            if (quantity == null || quantity.signum() < 0 || !MeasurementUnit.matchesStep(quantity, row.step())) {
                 throw new IllegalArgumentException("Недопустимое количество для " + row.name());
             }
             if (quantity.signum() == 0) {

@@ -1,0 +1,29 @@
+.system-settings-section {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+}
+.system-settings .table { font-size: .92em; }
+.system-settings .system-action-row { display: flex; flex-wrap: wrap; gap: .45rem; }
+.system-settings .unit-fields {
+    display: grid;
+    gap: .35rem .8rem;
+    grid-template-columns: minmax(7rem, 1fr) minmax(12rem, 2fr) minmax(7rem, 1fr);
+}
+.system-settings .unit-fields input { min-width: 0; }
+.system-settings .system-secret { max-width: 27rem; }
+.system-config { display: flex; flex-wrap: wrap; gap: .2rem .75rem; }
+.system-config dd, .maintenance-warning p { margin: 0; }
+.maintenance-warning {
+    padding: .7rem .85rem;
+    border-inline-start: .2rem solid var(--danger);
+    background: color-mix(in srgb, var(--danger) 5%, var(--surface));
+}
+.maintenance-warning p { margin-top: .3rem; }
+.maintenance-counts { max-height: 18rem; overflow: auto; border: 1px solid var(--border); }
+.maintenance-counts:focus-visible { outline: 2px solid var(--accent); }
+.maintenance-counts thead th { position: sticky; top: 0; z-index: 1; background: var(--table-head, var(--surface)); }
+.system-filename { overflow-wrap: anywhere; min-width: 8rem; }
+@media (max-width: 900px) {
+    .system-settings .unit-fields { grid-template-columns: 1fr; }
+}

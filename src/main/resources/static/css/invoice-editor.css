@@ -9,6 +9,10 @@
 .invoice-editor-table .invoice-term-col {width:auto}
 .invoice-editor-table .invoice-actions-col {width:5.7rem}
 .invoice-editor-table td {vertical-align:top;overflow-wrap:anywhere}
+.procurement-lines-table .procurement-quantity-col {width:7.5rem}
+.procurement-lines-table tbody td {vertical-align:middle}
+.procurement-lines-table .procurement-quantity-cell {text-align:right;font-variant-numeric:tabular-nums}
+.procurement-lines-table .field-error {text-align:left}
 .invoice-editor-table td.money-value {text-align:right;font-variant-numeric:tabular-nums;white-space:normal}
 .invoice-editor-table .form-control,.invoice-editor-table .form-select {width:100%;min-width:0}
 .invoice-editor-table input[type=number] {appearance:textfield;text-align:right;font-variant-numeric:tabular-nums}

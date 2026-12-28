@@ -173,7 +173,10 @@ public class ProjectConfigurationController {
             Long assemblyId,
             CalculatedConfigurationService.Filter filter,
             Model model) {
-        if (all) {
+        // An explicit selection always wins, even when submitted with the whole-BOM
+        // fallback.
+        boolean whole = all && (itemIds == null || itemIds.isEmpty());
+        if (whole) {
             filter = new CalculatedConfigurationService.Filter(null, null, null, null, null, null, null, null, "name", "asc");
             assemblyId = null;
         }
@@ -184,17 +187,17 @@ public class ProjectConfigurationController {
         String template = configuration(projectId, filter.search(), assemblyId, filter.supplierId(), null, sort, direction, model);
         var view = (CalculatedConfigurationService.EngineeringView) model.getAttribute("engineering");
         var requested = new LinkedHashSet<>(itemIds == null ? List.of() : itemIds);
-        var selection = view.items().stream().filter(item -> all || requested.contains(item.getId()))
+        var selection = view.items().stream().filter(item -> whole || requested.contains(item.getId()))
                 .map(item -> new Selection(projectId, null, item.getId(),
                         view.quantities().getOrDefault(item.getId(), item.getRequiredQuantity())))
                 .toList();
-        model.addAttribute("costAll", all);
-        model.addAttribute("selectedCostItemIds", selection.stream().map(Selection::projectItemId).toList());
+        model.addAttribute("costAll", whole);
+        model.addAttribute("selectedCostItemIds", whole ? List.of() : selection.stream().map(Selection::projectItemId).toList());
         if (selection.isEmpty()) {
             model.addAttribute("errorMessage", "Нет позиций для расчёта. Выберите изделия в текущем представлении.");
         } else {
             model.addAttribute("costCalculation", costs.forSelection(selection));
-            if (!all && selection.size() != requested.size()) {
+            if (!whole && selection.size() != requested.size()) {
                 model.addAttribute("costNotice", "Скрытые фильтрами позиции не включены в расчёт.");
             }
         }
@@ -211,6 +214,18 @@ public class ProjectConfigurationController {
             Model model) {
         estimate(projectId, itemIds, all, assemblyId, filter, model);
         return ConfigurationCostWorkbook.response((ProjectCostCalculation) model.getAttribute("costCalculation"));
+    }
+
+    @PostMapping("/cost-summary")
+    public String selectedSummary(
+            @PathVariable Long projectId,
+            @RequestParam String contractLineIds,
+            @ModelAttribute("filters") CalculatedConfigurationService.Filter filter,
+            Model model) {
+        projectService.findById(projectId);
+        @SuppressWarnings("unchecked")
+        var selected = (List<ru.yurch.engflow.model.ContractLine>) model.getAttribute("selectedLines");
+        return calculatedView.summary(model, selected == null ? List.of() : selected, filter);
     }
 
     @GetMapping(params = {"contractLineIds", "costExport"})

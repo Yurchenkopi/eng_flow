@@ -18,7 +18,6 @@ import ru.yurch.engflow.service.ContractDemandService.Contribution;
 import ru.yurch.engflow.service.OrganizationService;
 import ru.yurch.engflow.service.ProjectCostCalculationService;
 import ru.yurch.engflow.service.ProjectCostCalculationService.Selection;
-import ru.yurch.engflow.service.SupplierInvoiceService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -42,9 +41,8 @@ class CalculatedConfigurationCostTest {
     @Test
     void selectionHiddenByFilterNeverFallsBackToWholeContract() {
         var configuration = mock(CalculatedConfigurationService.class);
-        var invoices = mock(SupplierInvoiceService.class);
         var costs = mock(ProjectCostCalculationService.class);
-        var presentation = new CalculatedConfigurationView(configuration, invoices, mock(OrganizationService.class),
+        var presentation = new CalculatedConfigurationView(configuration, mock(OrganizationService.class),
                 mock(AccessService.class), costs);
         var filter = new Filter("hidden", null, null, null, null, null, null, null, "name", "asc", null,
                 List.of("1:100"));
@@ -55,7 +53,7 @@ class CalculatedConfigurationCostTest {
         assertThat(model.get("costNotice")).isNotNull();
         assertThat(model.get("cost")).isNull();
         assertThat(model.get("costCalculation")).isNull();
-        verifyNoInteractions(costs, invoices);
+        verifyNoInteractions(costs);
     }
 
     private Contribution contribution(Long line, Long project, Long item) {

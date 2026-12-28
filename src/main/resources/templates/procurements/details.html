@@ -61,9 +61,9 @@
         <div class="content-card-header"><h2 id="procurement-lines-heading">Позиции закупки</h2></div>
         <form id="procurement-lines-editor" method="post" th:action="${batchUrl}" novalidate
               th:attr="data-editable=${editLines},data-revision=${lineRevision}">
-            <div class="table-responsive"><table class="table data-table invoice-editor-table mb-0">
-                <colgroup><col class="invoice-item-col"><col class="invoice-quantity-col"><col style="width:7%"><col><col><col class="invoice-actions-col" th:if="${editLines}"></colgroup>
-                <thead><tr><th>Изделие</th><th>Количество</th><th>Ед.</th><th>Возможные поставщики</th><th>Примечание</th><th th:if="${editLines}"><span class="visually-hidden">Действия</span></th></tr></thead>
+            <div class="table-responsive"><table class="table data-table invoice-editor-table procurement-lines-table mb-0">
+                <colgroup><col class="invoice-item-col"><col class="procurement-quantity-col"><col style="width:7%"><col><col><col class="invoice-actions-col" th:if="${editLines}"></colgroup>
+                <thead><tr><th>Изделие</th><th class="text-end">Количество</th><th>Ед.</th><th>Возможные поставщики</th><th>Примечание</th><th th:if="${editLines}"><span class="visually-hidden">Действия</span></th></tr></thead>
                 <tbody data-lines>
                     <th:block th:each="line:${procurementLines}">
                         <tr th:replace="~{procurements/line-editor :: row(${line},${editLines},${editLines})}"></tr>

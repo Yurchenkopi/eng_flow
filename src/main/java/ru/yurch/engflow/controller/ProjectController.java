@@ -107,8 +107,9 @@ public class ProjectController {
             model.addAttribute("registry", rows.stream().collect(java.util.stream.Collectors.groupingBy(
                     ru.yurch.engflow.model.ContractLine::getContract, java.util.LinkedHashMap::new, java.util.stream.Collectors.toList())));
         } else {
-            model.addAttribute("coverage", dashboard.projectCoverage(onlyMine).stream().collect(
-                    java.util.stream.Collectors.toMap(ru.yurch.engflow.service.Dashboard.ProjectRow::id, row -> row)));
+            var coverage = dashboard.registryCoverage(projects.stream().map(Project::getId).toList());
+            model.addAttribute("coverage", coverage.projects());
+            model.addAttribute("contractCoverage", coverage.contractLines());
         }
         return "projects/list";
     }
@@ -158,6 +159,8 @@ public class ProjectController {
             ContractContext.populate(model, active, ContractContext.select(active, ids), true);
         }
         model.addAttribute("project", projectService.findById(id));
+        var summary = costs.forProjects(java.util.List.of(id)).get(id);
+        model.addAttribute("preliminaryCost", summary == null ? null : summary.unallocated());
         var items = projectItemService.findByProject(id);
         model.addAttribute("configurationCount", items.size());
         model.addAttribute("configurationPreview", items.stream().limit(5).toList());

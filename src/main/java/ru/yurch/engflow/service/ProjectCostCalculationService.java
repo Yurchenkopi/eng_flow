@@ -369,16 +369,15 @@ public class ProjectCostCalculationService {
             return null;
         }
         var first = history.getFirst();
-        var previous = history.get(1);
-        BigDecimal latest = first.unitPriceRubles();
-        BigDecimal old = previous.unitPriceRubles();
-        if (first.currencyCode().equals(previous.currencyCode())) {
-            latest = first.unitPrice();
-            old = previous.unitPrice();
+        for (var previous : history.subList(1, history.size())) {
+            boolean sameCurrency = first.currencyCode().equals(previous.currencyCode());
+            BigDecimal latest = sameCurrency ? first.unitPrice() : first.unitPriceRubles();
+            BigDecimal old = sameCurrency ? previous.unitPrice() : previous.unitPriceRubles();
+            if (latest != null && old != null) {
+                return old.signum() == 0 ? null : latest.subtract(old).multiply(BigDecimal.valueOf(100)).divide(old, DIVISION);
+            }
         }
-        return latest == null || old == null || old.signum() == 0
-                ? null
-                : latest.subtract(old).multiply(BigDecimal.valueOf(100)).divide(old, DIVISION);
+        return null;
     }
 
     private static InvoiceCost source(SupplierInvoiceLine line) {
@@ -391,8 +390,8 @@ public class ProjectCostCalculationService {
                 ? supplier.getName()
                 : supplier.getShortName();
         BigDecimal cost = line.getLineTotal();
-        return new InvoiceCost(line.getId(), invoice.getId(), invoice.getInvoiceNumber(), invoice.getInvoiceDate(), supplierName,
-                line.getQuantity(), item.getUnit(), invoice.getCurrencyCode(), line.getUnitPrice(), cost,
+        return new InvoiceCost(line.getId(), invoice.getId(), invoice.getInvoiceNumber(), invoice.getInvoiceDate(), supplier.getId(),
+                supplierName, line.getQuantity(), item.getUnit(), invoice.getCurrencyCode(), line.getUnitPrice(), cost,
                 p.getProject().getId(), p.getProject().getDesignation(), p.getContractLineId(),
                 c == null ? null : c.getContract().getNumber(), invoice.getExchangeRate(), invoice.getExchangeRateDate(),
                 CurrencySupport.rubleEquivalent(invoice.getCurrencyCode(), cost, invoice.getExchangeRate()), item.getDesignation(),

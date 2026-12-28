@@ -1,5 +1,7 @@
 package ru.yurch.engflow.service;
 
+import ru.yurch.engflow.model.MeasurementUnit;
+
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -793,7 +795,7 @@ public class ProcurementService {
 
     private void validateStep(BigDecimal value, ProjectItem item) {
         BigDecimal step = item.getCatalogItem().getQuantityStep();
-        if (value.remainder(step).signum() != 0) {
+        if (!MeasurementUnit.matchesStep(value, step)) {
             throw new IllegalArgumentException("Количество должно изменяться с шагом " + step.stripTrailingZeros().toPlainString()
                     + " для единицы «" + item.getCatalogItem().getUnit() + "»");
         }

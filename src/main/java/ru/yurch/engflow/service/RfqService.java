@@ -52,7 +52,7 @@ public class RfqService {
     }
 
     public record Source(long projectId, String projectDesignation, Long contractLineId, String contractNumber, long sourceItemId,
-            long catalogId, String designation, String name, String unit, BigDecimal maximum, BigDecimal covered,
+            long catalogId, String designation, String name, String unit, BigDecimal step, BigDecimal maximum, BigDecimal covered,
             String selectionKey, BigDecimal selectedQuantity) {
 
         public String key() {
@@ -63,13 +63,9 @@ public class RfqService {
             return Objects.toString(contractLineId, "0") + ":" + sourceItemId;
         }
 
-        public BigDecimal step() {
-            return MeasurementUnit.stepFor(unit);
-        }
-
         Source filtered(String key, BigDecimal quantity) {
             return new Source(projectId, projectDesignation, contractLineId, contractNumber, sourceItemId, catalogId, designation,
-                    name, unit, maximum, covered, key, quantity);
+                    name, unit, step, maximum, covered, key, quantity);
         }
 
         public boolean additionalByDefault(boolean purchase) {
@@ -215,7 +211,7 @@ public class RfqService {
             """;
     private static final String SOURCE = """
             select p.id project_id,p.designation project_designation,l.id contract_line_id,c.number contract_number,
-             i.id source_item_id,b.id catalog_id,b.designation,b.name,mu.name unit,
+             i.id source_item_id,b.id catalog_id,b.designation,b.name,mu.name unit,mu.quantity_step step,
              coalesce(q.requested_quantity,n.qty*coalesce(l.quantity,1)) maximum,
              case when q.id is not null then least(q.rfq_covered,q.requested_quantity) else coalesce(v.covered,0) end covered,
              '' selection_key,coalesce(q.requested_quantity,n.qty*coalesce(l.quantity,1)) selected_quantity
@@ -535,7 +531,7 @@ public class RfqService {
             BigDecimal q = pick.quantity();
             boolean extra = pick.additional() && (s.contractLineId() != null || cmd.scope().procurementId() != null);
             BigDecimal start = extra ? s.covered() : BigDecimal.ZERO;
-            if (q == null || q.signum() <= 0 || q.remainder(s.step()).signum() != 0 || q.stripTrailingZeros().scale() > 4
+            if (q == null || q.signum() <= 0 || !MeasurementUnit.matchesStep(q, s.step())
                     || q.add(start).compareTo(s.maximum()) > 0) {
                 throw new IllegalArgumentException("Количество превышает доступную потребность или неверно задано");
             }
@@ -563,13 +559,15 @@ public class RfqService {
             db.update(
                     """
                             insert into supplier_request_lines(request_id,project_id,project_designation,contract_line_id,contract_number,
-                             source_item_id,catalog_id,designation,name,unit,quantity,coverage_start,is_additional,procurement_line_ref)
+                             source_item_id,catalog_id,designation,name,unit,quantity,coverage_start,is_additional,
+                             procurement_line_ref,measurement_unit_id)
                             values (?,?,?,?,?,?,?,?,?,?,?,?,?,
-                              (select id from procurement_lines where procurement_id=? and project_item_id=?))
+                              (select id from procurement_lines where procurement_id=? and project_item_id=?),
+                              (select measurement_unit_id from catalog_items where id=?))
                             """,
                     request, l.projectId(), l.projectDesignation(), l.contractLineId(), l.contractNumber(), l.sourceItemId(), l.catalogId(),
                     l.designation(), l.name(), l.unit(), l.quantity(), l.coverageStart(), l.isAdditional(),
-                    cmd.scope().procurementId(), l.sourceItemId());
+                    cmd.scope().procurementId(), l.sourceItemId(), l.catalogId());
         }
         for (int i = 0; i < recipients.size(); i++) {
             var r = recipients.get(i);

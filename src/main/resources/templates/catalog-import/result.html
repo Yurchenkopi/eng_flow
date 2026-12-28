@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments/layout :: head('Результат импорта')}"></th:block><link rel="stylesheet" th:href="@{/css/catalog-import.css}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('catalog-items')}"></nav>
+<main class="app-container-wide record-page">
+    <a class="back-link" th:href="@{/catalog-items/import}">← К импорту и журналу</a>
+    <header class="page-header"><div><h1 class="page-title">Импорт завершён</h1>
+        <p class="page-subtitle" th:text="${#temporals.format(result.occurredAt(),'dd.MM.yyyy HH:mm')+' · '+result.actor()}"></p></div></header>
+    <section class="content-card details-card mb-3">
+        <p class="cell-meta" th:each="file:${result.files()}" th:text="${file}"></p>
+        <dl class="detail-list import-result-grid">
+            <dt>Исходных строк</dt><dd th:text="${result.sourceRows()}"></dd>
+            <dt>Новых изделий</dt><dd th:text="${result.createdItems()}"></dd>
+            <dt>Использовано существующих изделий</dt><dd th:text="${result.existingItems()}"></dd>
+            <dt>Новых организаций</dt><dd th:text="${result.createdOrganizations()}"></dd>
+            <dt>Добавлено ролей поставщика</dt><dd th:text="${result.addedSupplierRoles()}"></dd>
+            <dt>Добавлено связей с поставщиками</dt><dd th:text="${result.addedLinks()}"></dd>
+            <dt>Сохранено сопоставлений поставщиков</dt><dd th:text="${result.savedAliases()}"></dd>
+            <dt>Исключено позиций</dt><dd th:text="${result.skipped()}"></dd>
+        </dl>
+        <a class="btn btn-primary" th:href="@{/catalog-items}">Перейти к изделиям</a>
+        <a class="btn btn-secondary" th:href="@{/catalog-items/import}">Импортировать ещё</a>
+    </section>
+    <section class="content-card">
+        <div class="content-card-header"><h2>Созданные и изменённые записи</h2></div>
+        <div class="table-responsive"><table class="table data-table mb-0">
+            <thead><tr><th>Действие</th><th>Запись</th><th>Карточки</th></tr></thead>
+            <tbody><tr th:each="change:${result.changes()}">
+                <td th:switch="${change.type()}"><span th:case="'ITEM_CREATED'">Создано изделие</span><span th:case="'ORGANIZATION_CREATED'">Создана организация</span><span th:case="'ROLE_ADDED'">Добавлена роль поставщика</span><span th:case="'LINK_ADDED'">Добавлена связь</span><span th:case="'ALIAS_SAVED'">Сохранено соответствие</span><span th:case="*" th:text="${change.type()}"></span></td>
+                <td th:text="${change.label()}"></td><td><a th:if="${change.itemId()!=null}" th:href="@{/catalog-items/{id}(id=${change.itemId()})}">Изделие</a> <a th:if="${change.organizationId()!=null}" th:href="@{/organizations/{id}(id=${change.organizationId()})}">Организация</a></td>
+            </tr><tr th:if="${result.changes().isEmpty()}"><td colspan="3" class="empty-state">Новых записей и связей не потребовалось</td></tr></tbody>
+        </table></div>
+    </section>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body></html>

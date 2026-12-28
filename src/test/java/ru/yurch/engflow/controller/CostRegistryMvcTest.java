@@ -40,8 +40,10 @@ import ru.yurch.engflow.service.ProjectCostCalculation;
 import ru.yurch.engflow.service.SupplierInvoiceService;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -118,7 +120,9 @@ class CostRegistryMvcTest {
             assertThat(sheet.getRow(sheet.getLastRowNum()).getCell(14).getNumericCellValue()).isEqualTo(390);
         }
         var renderedProjects = mvc.perform(get("/projects")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(renderedProjects).contains("data-project-cost-toggle", "По счетам", "На 1 уст.", "project-cost-detail");
+        assertThat(renderedProjects).contains("data-project-cost-toggle", "По счетам", "На 1 уст.", "project-contract-group", "Установок")
+                .doesNotContain("project-cost-table", ">По договорам<");
+        assertThat(java.util.regex.Pattern.compile("<thead>").matcher(renderedProjects).results().count()).isEqualTo(1);
         mvc.perform(get("/projects").param("view", "contracts")).andExpect(status().isOk());
         var history = mvc.perform(get("/catalog-items/" + product.getId())).andExpect(status().isOk()).andReturn()
                 .getResponse().getContentAsString();
@@ -137,6 +141,62 @@ class CostRegistryMvcTest {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/invoices/cost.xlsx").param("invoiceIds", selection).with(user("cost-outsider").roles("USER")))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void liveConfigurationCostUsesOnlyCheckedPartsAndDistinguishesWholeUnitEstimate() throws Exception {
+        Project project = project("COST-SELECTION");
+        Organization supplier = new Organization();
+        supplier.setName("Supplier stage541");
+        supplier.getRoles().add(OrganizationRole.SUPPLIER);
+        Procurement order = order(project, organizations.save(supplier));
+        var first = line(project, sample("SEL-1"), order);
+        var second = line(project, sample("SEL-2"), order);
+        var invoice = invoice(order, "SEL-INV", LocalDate.of(2026, 12, 1));
+        bill(order, first, invoice, "1", "110");
+        bill(order, second, invoice, "2", "20");
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+                .alwaysDo(result -> org.springframework.security.core.context.SecurityContextHolder.setContext(
+                        org.springframework.security.test.context.TestSecurityContextHolder.getContext()))
+                .build();
+        var path = "/projects/" + project.getId() + "/configuration";
+        var lineId = order.getContractLineId().toString();
+        var firstKey = lineId + ":" + first.getProjectItem().getId();
+        var secondKey = lineId + ":" + second.getProjectItem().getId();
+        var regular = mvc.perform(get(path).param("contractLineIds", lineId)).andExpect(status().isOk()).andReturn();
+        assertThat(regular.getResponse().getContentAsString()).doesNotContain("По строкам счетов", "data-cost-summary-result");
+        assertThat(regular.getModelAndView().getModel()).doesNotContainKeys("cost", "costCalculation");
+        mvc.perform(post(path + "/cost-summary").param("contractLineIds", lineId).param("costItems", firstKey))
+                .andExpect(status().isForbidden());
+        Long contractId = tx.execute(status -> TestContract.active(em, project).getContract().getId());
+        var shortSummary = mvc.perform(post("/contracts/" + contractId + "/configuration/cost-summary").with(csrf())
+                .param("contractLineIds", lineId).param("costItems", firstKey)).andExpect(status().isOk()).andReturn();
+        assertThat(shortSummary.getResponse().getContentAsString()).contains("По счетам:", "110", "неполный итог").doesNotContain("<html");
+        var combined = mvc.perform(post(path + "/cost-summary").with(csrf()).param("contractLineIds", lineId)
+                .param("costItems", firstKey + "," + secondKey)).andExpect(status().isOk()).andReturn();
+        var sum = (ProjectCostCalculation) combined.getModelAndView().getModel().get("costCalculation");
+        assertThat(sum.actual().rubles()).isEqualByComparingTo("150");
+        var filtered = mvc.perform(post(path + "/cost-summary").with(csrf()).param("contractLineIds", lineId)
+                .param("costItems", firstKey).param("search", "no-matching-position")).andExpect(status().isOk()).andReturn();
+        assertThat(filtered.getModelAndView().getModel()).doesNotContainKey("costCalculation");
+        var unit = mvc.perform(post(path + "/cost").with(csrf()).param("all", "true"))
+                .andExpect(status().isOk()).andReturn();
+        assertThat(unit.getResponse().getContentAsString()).contains("Вся комплектация");
+        assertThat(unit.getModelAndView().getModel().get("selectedCostItemIds")).isEqualTo(java.util.List.of());
+        var subset = mvc.perform(post(path + "/cost").with(csrf()).param("all", "true")
+                .param("itemIds", second.getProjectItem().getId().toString())).andExpect(status().isOk()).andReturn();
+        assertThat(subset.getResponse().getContentAsString()).contains("Выбранные изделия");
+        assertThat(subset.getModelAndView().getModel().get("selectedCostItemIds"))
+                .isEqualTo(java.util.List.of(second.getProjectItem().getId()));
+    }
+
+    private CatalogItem sample(String designation) {
+        var item = new CatalogItem();
+        item.setName(designation);
+        item.setDesignation(designation);
+        item.setMeasurementUnit(units.findByName("шт.").orElseThrow());
+        return catalog.save(item);
     }
 
     private Project project(String code) {

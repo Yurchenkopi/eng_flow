@@ -48,6 +48,7 @@ class DeliveryTermAndQuantityTest {
     private void assertUnit(String name, String step, String valid, String invalid) {
         MeasurementUnit unit = new MeasurementUnit();
         unit.setName(name);
+        unit.setQuantityStep(new BigDecimal(step));
         assertThat(unit.getQuantityStep()).isEqualByComparingTo(step);
         assertThat(unit.isValidQuantity(new BigDecimal(valid))).isTrue();
         assertThat(unit.isValidQuantity(new BigDecimal(invalid))).isFalse();

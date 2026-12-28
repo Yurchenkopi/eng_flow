@@ -59,6 +59,24 @@ class DirectoryLifecycleServiceTest {
     org.springframework.transaction.PlatformTransactionManager transactions;
 
     @Test
+    void supplierAliasFollowsMergeAndIsRemovedWhenOrganizationIsDeleted() {
+        Organization primary = organization("Merge alias target");
+        Organization old = organization("Merge alias source");
+        entities.flush();
+        jdbc.update("insert into catalog_import_supplier_aliases(alias_key,alias_name,organization_id) values(?,?,?)",
+                "alias test", "Alias test", old.getId());
+        var preview = lifecycle.preview(Directory.ORGANIZATIONS, List.of(old.getId()));
+        assertThat(preview.getDeletable()).isOne();
+        assertThat(preview.entries().getFirst().dependencies()).hasSize(1);
+        lifecycle.merge(Directory.ORGANIZATIONS, List.of(primary.getId(), old.getId()), primary.getId(), Map.of());
+        assertThat(jdbc.queryForObject("select organization_id from catalog_import_supplier_aliases where alias_key=?",
+                Long.class, "alias test")).isEqualTo(primary.getId());
+        assertThat(lifecycle.deleteAvailable(Directory.ORGANIZATIONS, List.of(primary.getId()))).isOne();
+        assertThat(jdbc.queryForObject("select count(*) from catalog_import_supplier_aliases where alias_key=?",
+                Long.class, "alias test")).isZero();
+    }
+
+    @Test
     void deletesReferenceLinksWithoutDeletingSuppliersOrOtherItemsAndRechecksBulkDependencies() {
         Organization supplier = organization("Supplier");
         CatalogItem unused = item("Unused");

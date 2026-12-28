@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -17,6 +18,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -80,6 +82,30 @@ public class DashboardService {
             group by p.id,p.designation,p.name,p.status,cl.id,ct.number,cl.quantity,i.id,c.designation,c.name,u.name,i.created_at
             order by p.designation,i.id
             """;
+    // Aggregate allocations and receipts independently before joining them to a
+    // contract-line/item pair.
+    private static final String REGISTER_COVERAGE = """
+            select p.id project_id,p.status project_status,cl.id line_id,cl.status line_status,i.id item_id,
+                   coalesce(a.norm,0)*cl.quantity required_qty,coalesce(r.received,0) received
+            from projects p
+            left join contract_lines cl on cl.project_id=p.id and cl.status in ('ACTIVE','COMPLETED')
+            left join project_items i on i.project_id=cl.project_id
+            left join (select a.project_item_id,sum(a.quantity) norm from project_item_allocations a
+                join project_items pi on pi.id=a.project_item_id where pi.project_id in (:projects)
+                group by a.project_item_id) a on a.project_item_id=i.id
+            left join (select po.contract_line_id,l.project_item_id,sum(dl.quantity) received
+                from supplier_delivery_lines dl join procurement_lines l on l.id=dl.procurement_line_id
+                join procurements po on po.id=l.procurement_id where po.deleted_at is null and po.project_id in (:projects)
+                group by po.contract_line_id,l.project_item_id) r on r.contract_line_id=cl.id and r.project_item_id=i.id
+            where p.id in (:projects)
+            """;
+
+    public record Coverage(int items, Long percent) {
+    }
+
+    public record RegistryCoverage(Map<Long, Coverage> projects, Map<Long, Coverage> contractLines) {
+    }
+
     private static final String INVOICES = """
             select i.id,i.invoice_number,i.invoice_date,i.payment_submitted_date,o.name,links.designation
             from supplier_invoices i join organizations o on o.id=i.supplier_id
@@ -127,6 +153,39 @@ public class DashboardService {
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<ProjectRow> projectCoverage(boolean mine) {
         return readProjects(mine ? current.require().id() : null, LocalDate.now(), new ArrayList<>());
+    }
+
+    @Transactional(readOnly = true)
+    public RegistryCoverage registryCoverage(Collection<Long> projectIds) {
+        if (projectIds.isEmpty()) {
+            return new RegistryCoverage(Map.of(), Map.of());
+        }
+        Map<Long, CoverageTally> projectTallies = new HashMap<>();
+        Map<Long, CoverageTally> lineTallies = new HashMap<>();
+        new NamedParameterJdbcTemplate(jdbc).query(REGISTER_COVERAGE, Map.of("projects", projectIds), (RowCallbackHandler) row -> {
+            boolean activeProject = !"COMPLETED".equals(row.getString("project_status"));
+            var project = activeProject ? projectTallies.computeIfAbsent(row.getLong("project_id"), ignored -> new CoverageTally()) : null;
+            if (row.getObject("line_id") == null) {
+                return;
+            }
+            var line = lineTallies.computeIfAbsent(row.getLong("line_id"), ignored -> new CoverageTally());
+            if (row.getObject("item_id") != null) {
+                var required = row.getBigDecimal("required_qty");
+                var received = row.getBigDecimal("received");
+                line.add(required, received);
+                if (project != null && "ACTIVE".equals(row.getString("line_status"))) {
+                    project.add(required, received);
+                }
+            }
+        });
+        return new RegistryCoverage(results(projectTallies, false), results(lineTallies, true));
+    }
+
+    private static Map<Long, Coverage> results(Map<Long, CoverageTally> tallies, boolean distinguishNoDemand) {
+        Map<Long, Coverage> result = new HashMap<>();
+        tallies.forEach(
+                (id, tally) -> result.put(id, new Coverage(tally.items, distinguishNoDemand && !tally.hasDemand ? null : tally.percent())));
+        return Map.copyOf(result);
     }
 
     private List<ProjectRow> readProjects(Long mineUser, LocalDate today, List<Issue> issues) {
@@ -238,6 +297,27 @@ public class DashboardService {
         private final Set<String> suppliers = new TreeSet<>();
     }
 
+    // Both dashboard and register use the mean capped fulfillment ratio of the
+    // individual demand rows.
+    private static class CoverageTally {
+
+        private int items;
+        private BigDecimal coverage = BigDecimal.ZERO;
+        private boolean hasDemand;
+
+        void add(BigDecimal required, BigDecimal received) {
+            items++;
+            if (required.signum() > 0) {
+                hasDemand = true;
+                coverage = coverage.add(received.min(required).divide(required, MathContext.DECIMAL128));
+            }
+        }
+
+        long percent() {
+            return items == 0 ? 0 : Math.round(100 * coverage.doubleValue() / items);
+        }
+    }
+
     private static class ProjectSummary {
 
         private final long id;
@@ -245,8 +325,7 @@ public class DashboardService {
         private final String name;
         private final ProjectStatus status;
         private final Map<ProcurementStatus, Integer> states = new EnumMap<>(ProcurementStatus.class);
-        private int items;
-        private BigDecimal coverage = BigDecimal.ZERO;
+        private final CoverageTally tally = new CoverageTally();
 
         ProjectSummary(ResultSet row) throws SQLException {
             id = row.getLong("id");
@@ -256,14 +335,11 @@ public class DashboardService {
         }
 
         void add(ResultSet row, Quantities q, List<Issue> issues) throws SQLException {
-            items++;
             BigDecimal required = row.getBigDecimal("required_qty");
+            tally.add(required, q.received);
             ProcurementProgress progress = ProcurementService.progress(required, q.planned, row.getBigDecimal("requested"),
                     q.ordered, q.received);
             states.merge(progress.status(), 1, Integer::sum);
-            if (required.signum() > 0) {
-                coverage = coverage.add(q.received.min(required).divide(required, MathContext.DECIMAL128));
-            }
             String product = row.getString("product") + " · № " + row.getString("contract_number");
             String path = "/projects/" + id + "/configuration?contractLineId=" + row.getLong("contract_line_id");
             BigDecimal missing = required.subtract(q.ordered).max(BigDecimal.ZERO);
@@ -280,8 +356,7 @@ public class DashboardService {
         }
 
         ProjectRow row() {
-            return new ProjectRow(id, designation, name, status, items,
-                    items == 0 ? 0 : Math.round(100 * coverage.doubleValue() / items), states);
+            return new ProjectRow(id, designation, name, status, tally.items, tally.percent(), states);
         }
     }
 }

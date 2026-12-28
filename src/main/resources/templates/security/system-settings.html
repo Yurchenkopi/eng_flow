@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <th:block th:replace="~{fragments/layout :: head('Настройки системы')}"></th:block>
+    <link rel="stylesheet" th:href="@{/css/system-settings.css}">
+</head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('')}"></nav>
+<main class="app-container-wide editor-page">
+    <header class="page-header"><h1>Настройки системы</h1></header>
+    <div class="profile-layout system-settings">
+        <nav class="content-card profile-nav" aria-label="Разделы настроек системы">
+            <a th:href="@{/system-settings/units}" th:attr="aria-current=${tab=='units'?'page':null}">Единицы измерения</a>
+            <a th:href="@{/system-settings/backups}" th:attr="aria-current=${tab=='backups'?'page':null}">Резервные копии</a>
+            <a th:href="@{/system-settings/maintenance}" th:attr="aria-current=${tab=='maintenance'?'page':null}">Обслуживание</a>
+        </nav>
+        <section class="content-card profile-content" aria-labelledby="system-section">
+            <div th:replace="~{fragments/layout :: messages}"></div>
+            <th:block th:if="${tab=='units'}">
+                <h2 class="profile-title" id="system-section">Единицы измерения</h2>
+                <div class="table-responsive">
+                    <table class="table mb-0 align-middle">
+                        <caption class="visually-hidden">Справочник единиц измерения</caption>
+                        <thead><tr><th scope="col">Ед.</th><th scope="col">Наименование</th><th scope="col" class="text-end">Шаг</th>
+                            <th scope="col">Статус</th><th scope="col"><span class="visually-hidden">Действия</span></th></tr></thead>
+                        <tbody><tr th:each="unit:${units}">
+                            <th scope="row" th:text="${unit.name}"></th><td th:text="${unit.fullName}"></td>
+                            <td class="text-end" th:text="${#strings.replace(unit.quantityStep.stripTrailingZeros().toPlainString(),'.',',')}"></td>
+                            <td th:text="${unit.active?'Активна':'Неактивна'}"></td>
+                            <td class="text-end"><a th:href="@{/system-settings/units(edit=${unit.id})}+'#unit-editor'"
+                                th:attr="aria-label=${'Редактировать единицу '+unit.name}">Изменить</a></td>
+                        </tr><tr th:if="${units.empty}"><td colspan="5" class="cell-meta">Единиц измерения пока нет.</td></tr></tbody>
+                    </table>
+                </div>
+                <a class="btn btn-secondary btn-sm mt-3" th:if="${draft==null}" th:href="@{/system-settings/units(add=true)}+'#unit-editor'">+ Добавить единицу</a>
+                <section id="unit-editor" th:if="${draft!=null}" class="system-settings-section">
+                    <h3 class="profile-subtitle" th:text="${draft.id==null?'Новая единица':'Редактирование единицы'}"></h3>
+                    <form method="post" th:action="${draft.id==null}?@{/system-settings/units}:@{/system-settings/units/{id}(id=${draft.id})}">
+                        <div class="unit-fields">
+                            <label class="form-label">Обозначение <input class="form-control" name="name" maxlength="30" required th:value="${draft.name}"></label>
+                            <label class="form-label">Полное наименование <input class="form-control" name="fullName" maxlength="120" required th:value="${draft.fullName}"></label>
+                            <label class="form-label">Шаг количества <input class="form-control" type="text" inputmode="decimal" name="step" required
+                                maxlength="20" placeholder="Например, 0,1" th:value="${draft.step}" aria-describedby="unit-step-hint"></label>
+                        </div>
+                        <p class="cell-meta mb-2" id="unit-step-hint">До четырёх знаков после запятой. Ранее сохранённые количества не округляются.</p>
+                        <label class="form-check-label d-block mb-3"><input class="form-check-input" type="checkbox" name="active" value="true"
+                            th:checked="${draft.active}"> Предлагать для новых изделий</label>
+                        <div class="system-action-row">
+                            <button class="btn btn-primary btn-sm">Сохранить</button>
+                            <a class="btn btn-secondary btn-sm" th:href="@{/system-settings/units}">Отмена</a>
+                        </div>
+                    </form>
+                    <form th:if="${draft.id!=null}" class="mt-3" method="post"
+                          th:action="@{/system-settings/units/{id}/delete(id=${draft.id})}" data-confirm="Удалить неиспользуемую единицу измерения?">
+                        <button class="btn btn-outline-danger btn-sm">Удалить единицу</button>
+                    </form>
+                </section>
+            </th:block>
+            <th:block th:if="${tab=='backups'}">
+                <h2 class="profile-title" id="system-section">Резервные копии</h2>
+                <p>Полная копия включает базу PostgreSQL, файлы и сведения для восстановления. Во время копирования изменения блокируются.</p>
+                <dl class="system-config"><dt>Состояние</dt><dd th:text="${backupConfig}"></dd></dl>
+                <form method="post" th:action="@{/system-settings/backups/create}">
+                    <button class="btn btn-primary btn-sm">Создать резервную копию</button>
+                </form>
+                <section class="system-settings-section">
+                    <h3 class="profile-subtitle">История резервного копирования</h3>
+                    <p th:if="${backupListError!=null}" class="flash-message flash-error" role="alert" th:text="${backupListError}"></p>
+                    <p th:if="${backups.empty and backupListError==null}" class="cell-meta mb-0">Резервных копий пока нет.</p>
+                    <div class="table-responsive" th:unless="${backups.empty}">
+                        <table class="table mb-0">
+                            <thead><tr><th scope="col">Дата и время</th><th scope="col">Имя копии</th><th scope="col" class="text-end">Размер</th><th scope="col">Результат</th></tr></thead>
+                            <tbody><tr th:each="b:${backups}">
+                                <td class="text-nowrap" th:text="${#temporals.format(b.createdAt,'dd.MM.yyyy HH:mm')}"></td>
+                                <td class="system-filename" th:text="${b.name}"></td><td class="text-end text-nowrap" th:text="${b.status=='SUCCESS'?b.size:'—'}"></td>
+                                <td th:text="${b.status=='SUCCESS'?'Создана':'Не создана'}"></td>
+                            </tr></tbody>
+                        </table>
+                    </div>
+                    <p class="cell-meta mt-3 mb-0">Восстановление выполняет администратор на сервере; из этой формы перезаписать базу нельзя.</p>
+                </section>
+            </th:block>
+            <th:block th:if="${tab=='maintenance'}">
+                <h2 class="profile-title" id="system-section">Обслуживание</h2>
+                <h3 class="profile-subtitle mt-3">Очистка рабочих данных</h3>
+                <div class="maintenance-warning">
+                    <strong>Проекты, изделия, организации и рабочие документы будут удалены для всех пользователей.</strong>
+                    <p>Останутся пользователи и их права, настройки, единицы измерения, шаблоны, журнал обслуживания и резервные копии.
+                        Внешние почтовые ящики не изменятся.</p>
+                </div>
+                <p class="mt-3 mb-2">К удалению на данный момент:</p>
+                <p th:if="${previewError!=null}" role="alert" class="flash-message flash-error" th:text="${previewError}"></p>
+                <div th:if="${counts!=null}" class="maintenance-counts" role="region" aria-label="Фактическое количество объектов к удалению" tabindex="0">
+                    <table class="table mb-0">
+                        <thead><tr><th scope="col">Объект</th><th scope="col" class="text-end">Количество</th></tr></thead>
+                        <tbody><tr th:each="row:${counts}"><td th:text="${row.label}"></td><td class="text-end" th:text="${row.count}"></td></tr></tbody>
+                    </table>
+                </div>
+                <form th:if="${counts!=null}" method="post" th:action="@{/system-settings/maintenance/clear}" class="system-settings-section">
+                    <input type="hidden" name="reviewToken" th:value="${reviewToken}">
+                    <p>Перед очисткой EngFlow заблокирует изменения и создаст полную резервную копию.
+                        Если копию создать не удастся, очистка не начнётся. После успешной очистки потребуется снова войти в систему.</p>
+                    <label class="form-label d-block system-secret">Текущий пароль администратора
+                        <input type="password" class="form-control" name="password" autocomplete="current-password" maxlength="256" required></label>
+                    <label class="form-label d-block system-secret">Для подтверждения введите <strong>УДАЛИТЬ</strong>
+                        <input class="form-control" name="confirmation" pattern="УДАЛИТЬ" maxlength="7" autocomplete="off" spellcheck="false" required></label>
+                    <div class="system-action-row mt-3">
+                        <button class="btn btn-outline-danger">Очистить рабочие данные</button>
+                        <a class="btn btn-secondary" th:href="@{/system-settings}">Отмена</a>
+                    </div>
+                </form>
+                <section class="system-settings-section">
+                    <h3 class="profile-subtitle">Журнал обслуживания</h3>
+                    <p th:if="${history.empty}" class="cell-meta mb-0">Операций пока нет.</p>
+                    <div th:unless="${history.empty}" class="table-responsive">
+                        <table class="table mb-0">
+                            <thead><tr><th scope="col">Дата и время</th><th scope="col">Администратор</th>
+                                <th scope="col">Результат</th><th scope="col">Копия</th></tr></thead>
+                            <tbody><tr th:each="op:${history}">
+                                <td class="text-nowrap" th:text="${#temporals.format(op.startedAt,'dd.MM.yyyy HH:mm')}"></td>
+                                <td th:text="${op.actor}"></td>
+                                <td><span th:switch="${op.status}"><strong th:case="'SUCCESS'">Завершено</strong>
+                                    <strong th:case="'PENDING'">Не подтверждено</strong><strong th:case="'PARTIAL'">Требует проверки</strong>
+                                    <strong th:case="*">Не выполнено</strong></span><div class="cell-meta" th:text="${op.message}"></div></td>
+                                <td class="system-filename" th:text="${op.backupName?:'—'}"></td>
+                            </tr></tbody>
+                        </table>
+                    </div>
+                </section>
+            </th:block>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body></html>

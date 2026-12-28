@@ -12,25 +12,21 @@ import ru.yurch.engflow.model.ContractStatus;
 import ru.yurch.engflow.model.ProcurementStatus;
 import ru.yurch.engflow.service.CalculatedConfigurationService;
 import ru.yurch.engflow.service.OrganizationService;
-import ru.yurch.engflow.service.SupplierInvoiceService;
 
 @Component
 public class CalculatedConfigurationView {
 
     private final CalculatedConfigurationService configuration;
-    private final SupplierInvoiceService invoices;
     private final OrganizationService organizations;
     private final ru.yurch.engflow.security.AccessService access;
     private final ProjectCostCalculationService costs;
 
     public CalculatedConfigurationView(
             CalculatedConfigurationService configuration,
-            SupplierInvoiceService invoices,
             OrganizationService organizations,
             ru.yurch.engflow.security.AccessService access,
             ProjectCostCalculationService costs) {
         this.configuration = configuration;
-        this.invoices = invoices;
         this.organizations = organizations;
         this.access = access;
         this.costs = costs;
@@ -48,7 +44,6 @@ public class CalculatedConfigurationView {
         model.addAttribute("filters", filter);
         model.addAttribute("statuses", ProcurementStatus.values());
         model.addAttribute("suppliers", organizations.findSuppliers());
-        var lineIds = selected.stream().map(ContractLine::getId).toList();
         var requested = filter.costItems();
         var costKeys = new LinkedHashSet<String>();
         if (requested != null && status == ContractStatus.DRAFT) {
@@ -64,8 +59,6 @@ public class CalculatedConfigurationView {
                     model.addAttribute("costNotice", "Позиции, скрытые фильтрами или исключённые из контекста, не включены в расчёт.");
                 }
             }
-        } else {
-            model.addAttribute("cost", invoices.contractCosts(lineIds));
         }
         model.addAttribute("costSelection", costKeys);
         model.addAttribute("configurationPath", base);
@@ -74,6 +67,17 @@ public class CalculatedConfigurationView {
         model.addAttribute("planning", status == ContractStatus.DRAFT);
         model.addAttribute("canBuy", status == ContractStatus.ACTIVE
                 && selected.stream().map(l -> l.getProject().getId()).distinct().anyMatch(access::project));
+    }
+
+    String summary(Model model, List<ContractLine> selected, CalculatedConfigurationService.Filter filter) {
+        if (filter.costItems() != null && !filter.costItems().isEmpty() && !selected.isEmpty()) {
+            var view = configuration.view(selected, ContractStatus.ACTIVE, filter);
+            var selection = selectedCosts(view, filter.costItems());
+            if (!selection.isEmpty()) {
+                model.addAttribute("costCalculation", costs.forSelection(selection));
+            }
+        }
+        return "project-items/configuration-cost :: liveSelectionAmount";
     }
 
     static List<Selection> selectedCosts(CalculatedConfigurationService.View view, List<String> requested) {

@@ -101,6 +101,15 @@ class OrganizationAndTransferActServiceTest {
     }
 
     @Test
+    void workshopActAcceptsActualPackageFraction() {
+        var item = projectItem("ИТ611-ЦЕХ", "Упаковка", BigDecimal.ONE);
+        item.getCatalogItem().setMeasurementUnit(units.findByName("уп.").orElseThrow());
+        var saved = acts.create(act(item, LocalDate.of(2093, 1, 1), new BigDecimal("0.3333")));
+        acts.finalizeAct(saved.getId());
+        assertThat(acts.transferred(allocation(item).getId())).isEqualByComparingTo("0.3333");
+    }
+
+    @Test
     void draftDoesNotCountUntilFinalizedAndTotalsAreCalculated() {
         ProjectItem item = projectItem("ИТ802.00.00.000", "Труба", new BigDecimal("10"));
         TransferAct act = baseAct(item, LocalDate.of(2093, 1, 1));

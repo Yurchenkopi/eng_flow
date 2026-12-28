@@ -1,0 +1,45 @@
+databaseChangeLog:
+  - changeSet:
+      id: 048-measurement-unit-settings
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: measurement_units
+            columns:
+              - column: { name: full_name, type: VARCHAR(120) }
+              - column: { name: quantity_step, type: 'DECIMAL(19,4)', defaultValueNumeric: 0.0001, constraints: { nullable: false } }
+              - column: { name: active, type: BOOLEAN, defaultValueBoolean: true, constraints: { nullable: false } }
+        - sql:
+            sql: |
+              UPDATE measurement_units SET quantity_step = CASE
+                WHEN LOWER(TRIM(name)) IN ('шт.','шт') THEN 1
+                WHEN LOWER(TRIM(name)) IN ('кг','м') THEN 0.1 ELSE 0.0001 END,
+                full_name = CASE LOWER(TRIM(name))
+                  WHEN 'шт.' THEN 'Штука' WHEN 'шт' THEN 'Штука' WHEN 'м' THEN 'Метр'
+                  WHEN 'мм' THEN 'Миллиметр' WHEN 'кг' THEN 'Килограмм' WHEN 'г' THEN 'Грамм'
+                  WHEN 'л' THEN 'Литр' WHEN 'компл.' THEN 'Комплект' WHEN 'уп.' THEN 'Упаковка' ELSE name END;
+              INSERT INTO measurement_units(name,full_name,quantity_step,active)
+                SELECT 'уп.','Упаковка',0.0001,true WHERE NOT EXISTS
+                  (SELECT 1 FROM measurement_units WHERE LOWER(TRIM(name)) = 'уп.');
+              ALTER TABLE measurement_units ADD CONSTRAINT ck_measurement_unit_step
+                CHECK (quantity_step > 0 AND (LOWER(TRIM(name)) NOT IN ('шт.','шт') OR quantity_step = 1));
+        - addNotNullConstraint: { tableName: measurement_units, columnName: full_name, columnDataType: VARCHAR(120) }
+        # These immutable rows may outlive their source catalog/invoice. Retain the unit's identity as well as display text.
+        - sql:
+            sql: |
+              ALTER TABLE supplier_request_lines ADD COLUMN measurement_unit_id BIGINT;
+              UPDATE supplier_request_lines s SET measurement_unit_id=COALESCE(
+                (SELECT c.measurement_unit_id FROM catalog_items c JOIN measurement_units u ON c.measurement_unit_id=u.id
+                 WHERE c.id=s.catalog_id AND LOWER(TRIM(u.name))=LOWER(TRIM(s.unit))),
+                (SELECT MIN(u.id) FROM measurement_units u WHERE LOWER(TRIM(u.name))=LOWER(TRIM(s.unit))));
+              ALTER TABLE supplier_request_lines ADD CONSTRAINT fk_rfq_line_measurement_unit
+                FOREIGN KEY(measurement_unit_id) REFERENCES measurement_units(id);
+              CREATE INDEX idx_rfq_line_measurement_unit ON supplier_request_lines(measurement_unit_id);
+              ALTER TABLE receipt_deletions ADD COLUMN measurement_unit_id BIGINT;
+              UPDATE receipt_deletions r SET measurement_unit_id=(
+                SELECT c.measurement_unit_id FROM supplier_invoice_lines l
+                JOIN procurement_lines p ON p.id=l.procurement_line_id JOIN project_items i ON i.id=p.project_item_id
+                JOIN catalog_items c ON c.id=i.catalog_item_id WHERE l.id=r.invoice_line_id);
+              ALTER TABLE receipt_deletions ADD CONSTRAINT fk_receipt_audit_measurement_unit
+                FOREIGN KEY(measurement_unit_id) REFERENCES measurement_units(id);
+              CREATE INDEX idx_receipt_audit_measurement_unit ON receipt_deletions(measurement_unit_id);

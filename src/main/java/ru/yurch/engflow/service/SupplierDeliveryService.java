@@ -1,5 +1,7 @@
 package ru.yurch.engflow.service;
 
+import ru.yurch.engflow.model.MeasurementUnit;
+
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.Instant;
@@ -212,11 +214,13 @@ public class SupplierDeliveryService {
         var actor = currentUser.require();
         jdbc.update("""
                 insert into receipt_deletions(delivery_id,line_id,deleted_at,deleted_by_id,deleted_by_name,
-                    created_by_id,created_by_name,received_date,procurement_id,invoice_id,invoice_line_id,quantity)
+                    created_by_id,created_by_name,received_date,procurement_id,invoice_id,invoice_line_id,quantity,measurement_unit_id)
                 select d.id,r.id,current_timestamp,?,?,d.created_by_id,d.created_by_name,d.received_date,
-                    d.procurement_id,l.supplier_invoice_id,l.id,r.quantity
+                    d.procurement_id,l.supplier_invoice_id,l.id,r.quantity,c.measurement_unit_id
                 from supplier_deliveries d join supplier_delivery_lines r on r.supplier_delivery_id=d.id
-                join supplier_invoice_lines l on l.id=r.supplier_invoice_line_id where d.id=?
+                join supplier_invoice_lines l on l.id=r.supplier_invoice_line_id
+                join procurement_lines p on p.id=l.procurement_line_id join project_items i on i.id=p.project_item_id
+                join catalog_items c on c.id=i.catalog_item_id where d.id=?
                 """, actor.id(), actor.fullName(), id);
         deliveries.delete(target);
         deliveries.flush();
@@ -270,7 +274,7 @@ public class SupplierDeliveryService {
             var line = position.line();
             var source = line.getProcurementLine();
             var invoice = line.getSupplierInvoice();
-            if (quantity.signum() < 0 || quantity.remainder(source.getProjectItem().getCatalogItem().getQuantityStep()).signum() != 0) {
+            if (!MeasurementUnit.matchesStep(quantity, source.getProjectItem().getCatalogItem().getQuantityStep())) {
                 throw new IllegalArgumentException("Количество должно быть положительным и соответствовать шагу единицы измерения");
             }
             boolean increase = quantity.compareTo(position.previous()) > 0;

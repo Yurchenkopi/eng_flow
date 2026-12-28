@@ -44,7 +44,6 @@
         const {step, remaining, unit, suppliers} = opt?.dataset || {};
         q.disabled = !step;
         q.value = remaining || ''; q.max = remaining || ''; q.step = step || 'any'; q.min = step || '';
-        one('[data-limit]',row).textContent = remaining ? 'Макс.: ' + remaining.replace('.', ',') : '';
         one('td[data-unit]',row).textContent = unit || '';
         one('td[data-suppliers]',row).textContent = suppliers || '';
     };
@@ -78,6 +77,21 @@
             input.setAttribute('aria-invalid','true'); input.setAttribute('aria-describedby',label.id); input.classList.add('is-invalid');
         }
     };
+    const validationMessage = (row, input) => {
+        if (input.name !== 'quantity') return input.validationMessage;
+        const unit = one('td[data-unit]', row).textContent.trim();
+        const amount = value => [value.replace('.', ','), unit].filter(Boolean).join(' ');
+        const v = input.validity;
+        if (v.badInput || v.valueMissing) return 'Введите количество.';
+        if (v.rangeOverflow) return 'Допустимо не более ' + amount(input.max);
+        if (v.rangeUnderflow) {
+            const reason = input.dataset.documentFloor === 'true' ? ' (с учётом счетов и приходов)' : '';
+            return 'Минимальное количество: ' + amount(input.min) + reason;
+        }
+        if (v.stepMismatch) return input.step === '1' ? 'Введите целое количество (шаг 1).'
+                : 'Допустимый шаг количества: ' + amount(input.step);
+        return input.validationMessage;
+    };
     body.addEventListener('click', e => {
         const button = e.target.closest('[data-remove]'); if (!button || saving) return;
         const row = button.closest('[data-procurement-line]');
@@ -94,7 +108,11 @@
     for (const type of ['change','input']) body.addEventListener(type, e => {
         const row = e.target.closest('[data-procurement-line]'); if (!row || saving) return;
         if (type === 'change' && e.target.name === 'projectItemId') choose(row);
-        clear(row); show(''); refresh();
+        clear(row); show('');
+        if (type === 'change' && e.target.name === 'quantity' && !e.target.validity.valid) {
+            mark(row, 'quantity', validationMessage(row, e.target));
+        }
+        refresh();
     });
     window.addEventListener('beforeunload', e => {
         if (dirty && !leaving) {e.preventDefault(); e.returnValue = '';}
@@ -120,7 +138,7 @@
             clear(row);
             for (const input of all('input,select',row)) {
                 if (!input.disabled && !input.validity.valid) {
-                    mark(row,input.name,input.validationMessage); input.focus(); return;
+                    mark(row,input.name,validationMessage(row, input)); input.focus(); return;
                 }
             }
         }
