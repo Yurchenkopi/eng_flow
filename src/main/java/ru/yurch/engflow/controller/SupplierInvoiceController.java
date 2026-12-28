@@ -2,6 +2,11 @@ package ru.yurch.engflow.controller;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseBody;
+import ru.yurch.engflow.service.InvoiceLineBatch;
 import org.springframework.core.io.Resource;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -10,6 +15,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -58,11 +64,15 @@ public class SupplierInvoiceController {
     public String create(
             @PathVariable Long projectId,
             @PathVariable Long procurementId,
-            @ModelAttribute SupplierInvoice invoice,
+            @ModelAttribute("invoice") SupplierInvoice invoice,
+            BindingResult binding,
             @RequestParam(required = false) MultipartFile file,
             Model model,
             RedirectAttributes redirect) {
         try {
+            if (binding.hasErrors()) {
+                throw new IllegalArgumentException("Проверьте реквизиты счёта: дату и формат курса");
+            }
             SupplierInvoice saved = service.create(projectId, procurementId, invoice, file);
             redirect.addFlashAttribute("successMessage", "Счет добавлен");
             return redirect(projectId, procurementId, saved.getId());
@@ -84,7 +94,11 @@ public class SupplierInvoiceController {
         model.addAttribute("project", procurement.getProject());
         model.addAttribute("procurement", procurement);
         model.addAttribute("invoice", invoice);
-        model.addAttribute("invoiceLines", service.lines(id, procurementId));
+        model.addAttribute("paymentControl", service.paymentControl(id));
+        var visible = service.lines(id, procurementId);
+        model.addAttribute("invoiceLines", visible);
+        model.addAttribute("invoiceLinesRevision", InvoiceLineBatch.revision(invoice, procurementId, visible));
+        model.addAttribute("maxInvoiceQuantities", service.maxInvoiceQuantities(procurementId, visible));
         model.addAttribute("positions", receipts.positions(id, procurementId, null));
         model.addAttribute("deliveries",
                 receipts.history(id).stream().filter(d -> procurementId.equals(d.getProcurement().getId())).toList());
@@ -111,11 +125,15 @@ public class SupplierInvoiceController {
             @PathVariable Long projectId,
             @PathVariable Long procurementId,
             @PathVariable Long id,
-            @ModelAttribute SupplierInvoice invoice,
+            @ModelAttribute("invoice") SupplierInvoice invoice,
+            BindingResult binding,
             @RequestParam(required = false) MultipartFile file,
             Model model,
             RedirectAttributes redirect) {
         try {
+            if (binding.hasErrors()) {
+                throw new IllegalArgumentException("Проверьте реквизиты счёта: дату и формат курса");
+            }
             service.update(projectId, procurementId, id, invoice, file);
             redirect.addFlashAttribute("successMessage", "Счет обновлен");
             return redirect(projectId, procurementId, id);
@@ -129,6 +147,30 @@ public class SupplierInvoiceController {
             formData(projectId, procurementId, "Редактирование счета", model);
             return "supplier-invoices/form";
         }
+    }
+
+    @ResponseBody
+    @PostMapping(value = "/{id}/lines/batch", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> saveLines(
+            @PathVariable Long projectId,
+            @PathVariable Long procurementId,
+            @PathVariable Long id,
+            @RequestBody InvoiceLineBatch.Form form) {
+        try {
+            service.saveLines(projectId, procurementId, id, form);
+            return ResponseEntity.ok(Map.of("saved", true));
+        } catch (InvoiceLineBatch.Invalid ex) {
+            return ResponseEntity.status(422).body(Map.of("message", ex.getMessage(), "errors", ex.problems()));
+        } catch (IllegalStateException ex) {
+            return batchError(HttpStatus.CONFLICT, ex.getMessage());
+        } catch (IllegalArgumentException ex) {
+            return batchError(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage());
+        }
+    }
+
+    private ResponseEntity<?> batchError(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(Map.of("message", message, "errors", List.of(new InvoiceLineBatch.Problem(-1,
+                "rows", message))));
     }
 
     @PostMapping("/{id}/lines")
@@ -215,9 +257,16 @@ public class SupplierInvoiceController {
             @PathVariable Long projectId,
             @PathVariable Long procurementId,
             @PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean confirmed,
+            @RequestParam(defaultValue = "-1") long revision,
             RedirectAttributes redirect) {
-        service.submitForPayment(projectId, procurementId, id);
-        redirect.addFlashAttribute("successMessage", "Счет передан в оплату");
+        service.find(projectId, procurementId, id);
+        if (!confirmed || revision < 0) {
+            redirect.addFlashAttribute("errorMessage", "Подтвердите передачу в меню статуса счёта");
+        } else {
+            service.setPaymentSubmission(id, true, revision);
+            redirect.addFlashAttribute("successMessage", "Счёт передан на оплату");
+        }
         return redirect(projectId, procurementId, id);
     }
 

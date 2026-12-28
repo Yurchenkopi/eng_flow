@@ -24,8 +24,8 @@
                     </tr>
                     <tr th:attr="data-row-suppliers=${#strings.setJoin(row.suppliers,',')},data-detail-product=${row.catalogId}">
                         <td class="text-muted ps-4" th:text="${row.designation?:row.name}"></td><td th:text="${row.project}"></td>
-                        <td th:text="${'№ '+row.contract}"></td><td th:text="${row.selectedNeed.stripTrailingZeros().toPlainString()}"></td>
-                        <td th:text="${row.remaining.stripTrailingZeros().toPlainString()}"></td>
+                        <td th:text="${'№ '+row.contract}"></td><td th:text="${@qty.format(row.selectedNeed)}"></td>
+                        <td th:text="${@qty.format(row.remaining)}"></td>
                         <td><input class="form-control form-control-sm" name="quantities" type="number" min="0" required
                             th:max="${row.remaining}" th:step="${row.step}" th:value="${quantities[stat.index].stripTrailingZeros().toPlainString()}"
                             th:attr="data-line=${row.lineId},data-catalog=${row.catalogId}">

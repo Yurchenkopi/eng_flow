@@ -12,7 +12,7 @@
         </tbody></table></div></section>
         <section class="content-card mt-3"><div class="content-card-header"><h2>Сводный список изделий</h2></div>
             <table class="table data-table mb-0"><thead><tr><th>Обозначение</th><th>Наименование</th><th>Количество</th><th>Ед.</th></tr></thead>
-                <tbody><tr th:each="entry:${totals}" th:with="p=${products[entry.key]}"><td th:text="${p.designation}"></td><td th:text="${p.name}"></td><td th:text="${entry.value.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td></tr></tbody>
+                <tbody><tr th:each="entry:${totals}" th:with="p=${products[entry.key]}"><td th:text="${p.designation}"></td><td th:text="${p.name}"></td><td th:text="${@qty.format(entry.value)}"></td><td th:text="${p.unit}"></td></tr></tbody>
             </table></section>
         <a class="btn btn-primary mt-3" th:href="@{${returnUrl}}">Вернуться к комплектации</a>
     </div>

@@ -380,7 +380,7 @@ public class AccessService {
                 method.equals("replace") && project((Long) args[0]) && ownedContext("item", args, false);
             case "ProcurementService" -> Set
                     .of("bindContract", "create", "createFromConfiguration", "update", "markRfqSent", "cancelRfqSent",
-                            "addLine", "addLines", "createWithLines", "updateLineQuantity", "deleteLine", "delete")
+                            "addLine", "addLines", "saveLines", "createWithLines", "updateLineQuantity", "deleteLine", "delete")
                     .contains(method) && project((Long) args[0])
                     && (method.equals("create") || method.equals("createWithLines") || method.equals("createFromConfiguration")
                             || ownedContext("procurement", args, false));
@@ -428,8 +428,11 @@ public class AccessService {
         if (method.equals("confirmPayment")) {
             return pay();
         }
+        if (method.equals("setPaymentSubmission")) {
+            return invoice((Long) args[0]);
+        }
         if (!Set.of("update", "submitForPayment", "deleteFile", "delete", "create", "addLine", "unlink",
-                "updateLine", "updateLineQuantity", "deleteLine").contains(method)) {
+                "updateLine", "updateLineQuantity", "deleteLine", "saveLines").contains(method)) {
             return false;
         }
         if (Set.of("update", "submitForPayment", "deleteFile", "delete").contains(method)) {
@@ -442,7 +445,7 @@ public class AccessService {
         if (Set.of("updateLine", "updateLineQuantity", "deleteLine").contains(method)) {
             return args[0].equals(projectOf("invoice-line", (Long) args[3]));
         }
-        return Set.of("create", "addLine", "unlink").contains(method);
+        return Set.of("create", "addLine", "unlink", "saveLines").contains(method);
     }
 
     private boolean actOperation(String method, Object[] args) {

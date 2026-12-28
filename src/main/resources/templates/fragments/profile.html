@@ -10,7 +10,7 @@
 <nav th:fragment="email(active)" class="profile-email-nav" aria-label="Настройки электронной почты">
     <a th:href="@{/account/mail}" th:attr="aria-current=${active=='account'?'page':null}">Почтовый аккаунт</a>
     <a th:href="@{/account/rfq-signature}" th:attr="aria-current=${active=='signatures'?'page':null}">Мои подписи</a>
-    <a th:if="${permissions.admin()}" th:href="@{/admin/accounting-recipients}" th:attr="aria-current=${active=='accounting'?'page':null}">Адреса бухгалтерии</a>
     <a th:if="${permissions.admin()}" th:href="@{/admin/rfq-templates}" th:attr="aria-current=${active=='templates'?'page':null}">Общие шаблоны писем</a>
+    <a th:if="${permissions.admin()}" th:href="@{/admin/accounting-recipients}" th:attr="aria-current=${active=='accounting'?'page':null}">Бухгалтерия</a>
 </nav>
 </body></html>

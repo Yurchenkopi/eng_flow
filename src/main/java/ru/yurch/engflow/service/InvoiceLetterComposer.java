@@ -8,14 +8,14 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.BiFunction;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.util.HtmlUtils;
 import ru.yurch.engflow.mail.MailTransport;
+import ru.yurch.engflow.model.Contract;
 import ru.yurch.engflow.model.Project;
 import ru.yurch.engflow.model.SupplierInvoice;
 import ru.yurch.engflow.model.SupplierInvoiceLine;
@@ -26,8 +26,7 @@ public class InvoiceLetterComposer {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final Pattern DESIGNATION = Pattern.compile("^([\\p{L}]+[0-9]+)(?:\\.[0-9]+)+$");
-    private static final String COLUMNS = "Проект\tОбозначение\tНаименование\tКоличество";
-    private static final String CELL = "border:1px solid #bac1c8;padding:5px 8px;text-align:left";
+    private static final String COLUMNS = "Проект\tДоговор\tОбозначение\tНаименование\tКоличество";
 
     private final SupplierInvoiceLineRepository lines;
     private final InvoiceMailFiles files;
@@ -43,7 +42,17 @@ public class InvoiceLetterComposer {
     public record Composition(String subject, String body, List<Bill> bills, List<Long> projectIds) {
     }
 
-    private record Row(String project, long itemId, String designation, String name, String unit) {
+    private record Scope(long projectId, Long contractId) {
+    }
+
+    private record Row(Scope scope, long itemId, String designation, String name, String unit) {
+    }
+
+    private record Allocation(Bill bill, List<Scope> scopes, List<SupplierInvoiceLine> positions) {
+
+        boolean distributed() {
+            return scopes.size() > 1;
+        }
     }
 
     private static String text(String value) {
@@ -80,61 +89,141 @@ public class InvoiceLetterComposer {
         return codes;
     }
 
+    private static Contract contract(SupplierInvoiceLine line) {
+        var link = line.getProcurementLine().getProcurement().getContractLine();
+        return link == null ? null : link.getContract();
+    }
+
+    private static Scope scope(SupplierInvoiceLine line) {
+        var contract = contract(line);
+        return new Scope(project(line).getId(), contract == null ? null : contract.getId());
+    }
+
+    private static Map<Scope, String> contractLabels(List<SupplierInvoiceLine> rows) {
+        Map<Scope, Contract> contracts = new LinkedHashMap<>();
+        rows.forEach(row -> contracts.putIfAbsent(scope(row), contract(row)));
+        Map<Scope, String> result = new LinkedHashMap<>();
+        contracts.forEach((scope, header) -> result.put(scope,
+                header == null ? "Договор не указан" : "№ " + text(header.getNumber()).replaceFirst("^№\\s*", "")));
+        // A contract number is unique per customer, not per project. Only disambiguate
+        // colliding numbers, without leaking identifiers for the usual case.
+        distinguish(result, (scope, label) -> label + " (" + text(contracts.get(scope).getCustomer().getName()) + ")");
+        // Two different customers may even have identical display names.
+        distinguish(result, (scope, label) -> label + " [ID " + scope.contractId() + "]");
+        return result;
+    }
+
+    private static void distinguish(Map<Scope, String> labels, BiFunction<Scope, String, String> qualify) {
+        var counts = labels.entrySet().stream().collect(Collectors.groupingBy(e -> e.getKey().projectId(),
+                Collectors.groupingBy(Map.Entry::getValue, Collectors.counting())));
+        labels.replaceAll((scope, label) -> counts.get(scope.projectId()).get(label) > 1 ? qualify.apply(scope, label) : label);
+    }
+
     @Transactional(readOnly = true)
     public Composition compose(Collection<Long> ids) {
         var invoices = files.authorized(ids);
         var selected = invoices.stream().map(SupplierInvoice::getId).collect(Collectors.toSet());
         var rows = lines.findForInvoices(selected);
         var codes = projectCodes(rows);
+        var contracts = contractLabels(rows);
+        var scopeOrder = scopeOrder(codes, contracts);
         var allocations = rows.stream().collect(Collectors.groupingBy(row -> row.getSupplierInvoice().getId()));
-        Map<String, List<String>> groups = new TreeMap<>();
+        List<Allocation> listed = new ArrayList<>();
         Map<String, String> attachmentNames = new LinkedHashMap<>();
-        List<String> tables = new ArrayList<>();
-        List<Bill> bills = new ArrayList<>();
         for (SupplierInvoice invoice : invoices) {
             String label = label(invoice);
             var positions = allocations.getOrDefault(invoice.getId(), List.of());
             if (positions.isEmpty()) {
                 throw new IllegalArgumentException("Для счета не определен проект: " + label);
             }
-            Set<Long> invoiceProjects = positions.stream().map(row -> project(row).getId()).collect(Collectors.toSet());
-            if (invoiceProjects.size() == 1) {
-                String code = codes.get(invoiceProjects.iterator().next());
-                groups.computeIfAbsent(code, ignored -> new ArrayList<>()).add(label);
-            } else {
-                tables.add(distribution(label, positions, codes));
-            }
+            var scopes = positions.stream().map(InvoiceLetterComposer::scope).distinct().sorted(scopeOrder).toList();
             var original = files.inspect(invoice);
             boolean repeat = invoice.getPaymentSubmittedDate() != null || invoice.getPaidDate() != null;
             String filename = original == null
                     ? invoice.getFileOriginalName()
                     : attachmentNames.computeIfAbsent(invoice.getFileStorageName(), key -> original.document().filename());
-            bills.add(new Bill(invoice.getId(), label, filename, original == null ? 0 : original.size(), original != null, repeat));
+            var bill = new Bill(invoice.getId(), label, filename, original == null ? 0 : original.size(), original != null, repeat);
+            listed.add(new Allocation(bill, scopes, positions));
         }
         var sorted = codes.entrySet().stream().sorted(Map.Entry.comparingByValue()).toList();
         var subject = sorted.stream().map(Map.Entry::getValue).collect(Collectors.joining(" ")) + " СЧЕТА";
-        var paragraphs = new ArrayList<String>();
-        if (codes.size() > 1) {
-            groups.forEach((code, labels) -> paragraphs.add(code + "\n"
-                    + labels.stream().map(label -> "• " + label).collect(Collectors.joining("\n"))));
-            paragraphs.addAll(tables);
-        }
-        return new Composition(subject, String.join("\n\n", paragraphs), List.copyOf(bills),
+        String body = composeBody(listed, codes, contracts, scopeOrder);
+        return new Composition(subject, body, listed.stream().map(Allocation::bill).toList(),
                 sorted.stream().map(Map.Entry::getKey).toList());
     }
 
-    private static String distribution(String label, List<SupplierInvoiceLine> positions, Map<Long, String> codes) {
-        var order = Comparator.comparing(Row::project).thenComparing(Row::designation).thenComparing(Row::name)
-                .thenComparingLong(Row::itemId).thenComparing(Row::unit);
+    private static Comparator<Scope> scopeOrder(Map<Long, String> codes, Map<Scope, String> contracts) {
+        return Comparator.comparing((Scope key) -> codes.get(key.projectId())).thenComparingLong(Scope::projectId)
+                .thenComparing(contracts::get).thenComparing(Scope::contractId, Comparator.nullsLast(Comparator.naturalOrder()));
+    }
+
+    private static String filename(Allocation invoice) {
+        String name = invoice.bill().filename();
+        return name == null || name.isBlank() ? "Файл не указан" : name;
+    }
+
+    private static String composeBody(
+            List<Allocation> listed,
+            Map<Long, String> codes,
+            Map<Scope, String> contracts,
+            Comparator<Scope> scopeOrder) {
+        if (contracts.size() == 1 && contracts.keySet().iterator().next().contractId() != null) {
+            return "";
+        }
+        var byFile = Comparator.comparing(InvoiceLetterComposer::filename).thenComparingLong(invoice -> invoice.bill().id());
+        var ordinary = listed.stream().filter(invoice -> !invoice.distributed())
+                .sorted(Comparator.comparing((Allocation invoice) -> invoice.scopes().getFirst(), scopeOrder).thenComparing(byFile))
+                .toList();
+        var distributed = listed.stream().filter(Allocation::distributed).sorted(byFile).toList();
+        var blocks = new ArrayList<String>();
+        if (listed.size() > 1 || distributed.isEmpty()) {
+            var summary = new StringBuilder("Проект\tДоговор\tСчёт");
+            for (var invoice : ordinary) {
+                var key = invoice.scopes().getFirst();
+                summary.append('\n').append(codes.get(key.projectId())).append('\t').append(contracts.get(key))
+                        .append('\t').append(filename(invoice));
+            }
+            for (var invoice : distributed) {
+                // A continuation carries another aligned project/contract pair, never a
+                // repeated filename.
+                var pairs = invoice.scopes().stream().collect(Collectors.groupingBy(Scope::projectId, LinkedHashMap::new,
+                        Collectors.mapping(contracts::get, Collectors.joining(", "))));
+                boolean first = true;
+                for (var entry : pairs.entrySet()) {
+                    summary.append('\n').append(codes.get(entry.getKey())).append('\t').append(entry.getValue()).append('\t');
+                    if (first) {
+                        summary.append(filename(invoice));
+                        first = false;
+                    }
+                }
+                summary.append("\n\tРаспределение позиций — ниже");
+            }
+            blocks.add(summary.toString());
+        }
+        for (var invoice : distributed) {
+            blocks.add(distribution(filename(invoice), invoice.positions(), codes, contracts));
+        }
+        return String.join("\n\n", blocks);
+    }
+
+    private static String distribution(
+            String label,
+            List<SupplierInvoiceLine> positions,
+            Map<Long, String> codes,
+            Map<Scope, String> contracts) {
+        var order = Comparator.comparing(Row::scope, scopeOrder(codes, contracts))
+                .thenComparing(Row::designation).thenComparing(Row::name).thenComparingLong(Row::itemId).thenComparing(Row::unit);
         var amounts = new TreeMap<Row, BigDecimal>(order);
         for (var position : positions) {
             var item = position.getProcurementLine().getProjectItem().getCatalogItem();
-            var row = new Row(codes.get(project(position).getId()), item.getId(), text(item.getDesignation()), text(item.getName()),
+            var row = new Row(scope(position), item.getId(), text(item.getDesignation()), text(item.getName()),
                     text(item.getUnit()));
             amounts.merge(row, position.getQuantity(), BigDecimal::add);
         }
         var block = new StringBuilder(label).append('\n').append(COLUMNS);
-        amounts.forEach((row, quantity) -> block.append('\n').append(row.project()).append('\t').append(row.designation())
+        amounts.forEach((row, quantity) -> block.append('\n').append(codes.get(row.scope().projectId())).append('\t')
+                .append(contracts.get(row.scope()))
+                .append('\t').append(row.designation())
                 .append('\t').append(row.name()).append('\t').append(RfqDocuments.quantityText(quantity))
                 .append(row.unit().isBlank() ? "" : " " + row.unit()));
         return block.toString();
@@ -144,77 +233,11 @@ public class InvoiceLetterComposer {
         return files.attachments(ids);
     }
 
-    private static String normalize(String value) {
-        return value == null ? "" : value.replace("\r\n", "\n").replace('\r', '\n');
-    }
-
     public String plain(String body, String signature) {
-        String content = normalize(body);
-        String sign = normalize(signature);
-        return sign.isBlank() ? content : content.isBlank() ? sign : content + "\n\n" + sign;
+        return InvoiceMailBody.plain(body, signature);
     }
 
-    private static String escaped(String value) {
-        return HtmlUtils.htmlEscape(value, "UTF-8");
-    }
-
-    private static String paragraph(List<String> paragraph) {
-        return "<p style=\"margin:0 0 12px\">" + paragraph.stream().map(InvoiceLetterComposer::escaped)
-                .collect(Collectors.joining("<br>")) + "</p>";
-    }
-
-    /**
-     * The editable source is text; consecutive four-column tab-delimited rows
-     * become a real mail table.
-     */
     public String html(String body, String signature) {
-        String[] source = normalize(body).split("\n", -1);
-        StringBuilder html = new StringBuilder();
-        List<String> part = new ArrayList<>();
-        int index = 0;
-        while (index < source.length) {
-            String line = source[index];
-            if (!line.isEmpty() && line.split("\t", -1).length != 4) {
-                part.add(line);
-                index++;
-                continue;
-            }
-            if (!part.isEmpty()) {
-                html.append(paragraph(part));
-                part.clear();
-            }
-            if (line.isEmpty()) {
-                index++;
-                continue;
-            }
-            html.append("<table style=\"border-collapse:collapse;margin:0 0 12px\"><thead>");
-            boolean first = true;
-            while (index < source.length) {
-                String[] fields = source[index].split("\t", -1);
-                if (fields.length != 4) {
-                    break;
-                }
-                html.append("<tr>");
-                String tag = first ? "th" : "td";
-                for (String field : fields) {
-                    html.append('<').append(tag).append(" style=\"").append(CELL).append("\">")
-                            .append(escaped(field)).append("</").append(tag).append('>');
-                }
-                html.append("</tr>");
-                if (first) {
-                    html.append("</thead><tbody>");
-                    first = false;
-                }
-                index++;
-            }
-            html.append("</tbody></table>");
-        }
-        if (!part.isEmpty()) {
-            html.append(paragraph(part));
-        }
-        if (!normalize(signature).isBlank()) {
-            html.append(paragraph(List.of(normalize(signature).split("\n", -1))));
-        }
-        return html.toString();
+        return InvoiceMailBody.html(body, signature);
     }
 }

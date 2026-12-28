@@ -709,9 +709,16 @@ tr[data-href]:focus-visible { outline:2px solid var(--accent); outline-offset:-2
 .table:not(.configuration-table) tr:has(.selection-cell input:checked) > td:first-child {
     box-shadow:inset 3px 0 var(--accent);
 }
-.table:not(.configuration-table) tr:has(.selection-cell input:checked) > td:is(.fw-semibold,:nth-child(2)) {
+.table:not(.configuration-table,.invoice-registry-table) tr:has(.selection-cell input:checked) > td:is(.fw-semibold,:nth-child(2)),
+.invoice-registry-table tr:has(.selection-cell input:checked) .invoice-registry-number {
     color:var(--accent); font-weight:600;
 }
+
+.invoice-registry-table .selection-cell { width:44px; height:40px; }
+.invoice-registry-table .selection-cell:has(.form-check-input:enabled) { cursor:pointer; }
+.invoice-registry-table .selection-cell .form-check-input { margin:0; width:21px; height:21px; vertical-align:middle; }
+#invoice-mail-selection[hidden] { display:none; }
+#invoice-mail-selection .btn-primary { display:inline-flex; align-items:center; gap:.4rem; }
 
 /* Registers pair controls and data on one work surface. */
 .workspace-panel { min-width:0; }

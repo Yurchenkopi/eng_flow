@@ -18,6 +18,11 @@
             <label class="form-label" for="payment-to">Получатели</label>
             <textarea class="form-control mb-2" id="payment-to" name="recipientText" rows="2" maxlength="8000" required
                       placeholder="Каждый адрес с новой строки" th:text="${recipientText}"></textarea>
+            <p class="cell-meta mb-2" th:if="${!hasDefaultAccountingRecipients and #strings.isEmpty(recipientText)}">
+                Адреса бухгалтерии по умолчанию не настроены. Введите получателей для этого письма
+                <span th:if="${permissions.admin()}">или <a th:href="@{/admin/accounting-recipients}">настройте общие адреса</a>.</span>
+                <span th:unless="${permissions.admin()}">или обратитесь к администратору.</span>
+            </p>
             <details class="mb-3" th:if="${!addresses.empty}"><summary>Адреса бухгалтерии</summary>
                 <ul class="mt-2"><li th:each="r:${addresses}"><span th:text="${r.address}"></span>
                     <small class="text-muted" th:if="${!r.note.empty}" th:text="${r.note}"></small>

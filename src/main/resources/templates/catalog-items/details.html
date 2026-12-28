@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments/layout :: head('Изделие')}"></head>
+<head><th:block th:replace="~{fragments/layout :: head('Изделие')}"></th:block>
+    <link rel="stylesheet" th:href="@{/css/cost-analysis.css}">
+</head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('catalog-items')}"></nav>
 <main class="app-container-wide record-page">
@@ -24,6 +26,42 @@
                    th:text="${(analog.designation?:'')+' '+analog.name}"></a><span th:if="${analogs.isEmpty()}">—</span></dd>
             <dt>Примечание</dt><dd th:text="${item.notes?:'—'}"></dd>
         </dl>
+    </section>
+    <section class="content-card mt-3" id="price-history">
+        <div class="content-card-header"><h2>История цен</h2></div>
+        <div th:if="${priceHistory.isEmpty()}" class="empty-state">В счетах пока нет действительных цен изделия</div>
+        <th:block th:unless="${priceHistory.isEmpty()}">
+            <div class="px-3 py-2 cost-price-summary" th:with="latest=${priceHistory[0]}">
+                <div>
+                    <small class="cell-meta">Последняя известная цена</small>
+                    <strong class="cost-latest" th:text="${@money.format(latest.unitPrice(),latest.currencyCode())+' ('+latest.currencyCode()+')'}"></strong>
+                </div>
+                <div th:if="${priceChange!=null}">
+                    <small class="cell-meta">Изменение к предыдущей сопоставимой цене</small>
+                    <strong th:text="${(priceChange.signum()>0?'+':'')+@qty.format(priceChange)+' %'}"></strong>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table data-table mb-0">
+                    <thead><tr><th>Дата</th><th>Поставщик</th><th>Счет</th><th>Проект / договор</th><th class="text-end">Цена</th><th class="text-end">В рублях</th></tr></thead>
+                    <tbody>
+                    <tr th:each="source,stat:${priceHistory}" th:classappend="${stat.first?'price-history-latest':''}">
+                        <td th:text="${#temporals.format(source.invoiceDate(),'dd.MM.yyyy')}"></td>
+                        <td th:text="${source.supplier()}"></td>
+                        <td><a th:if="${source.invoiceId()!=null}" th:href="@{/invoices/{id}(id=${source.invoiceId()})}" th:text="${source.invoiceNumber()}"></a>
+                            <span th:unless="${source.invoiceId()!=null}" th:text="${source.invoiceNumber()}"></span></td>
+                        <td><span th:text="${source.projectDesignation()?:'—'}"></span><small class="cell-meta" th:if="${source.contractNumber()!=null}" th:text="${'№ '+source.contractNumber()}"></small></td>
+                        <td class="text-end money-value" th:text="${@money.format(source.unitPrice(),source.currencyCode())+' ('+source.currencyCode()+')'}"></td>
+                        <td class="text-end money-value"><span th:text="${source.unitPriceRubles()!=null ? @money.format(source.unitPriceRubles(),'RUB') : '—'}"></span>
+                            <small class="cost-warning" th:if="${source.unitPriceRubles()==null}">Курс не указан</small>
+                            <small class="cell-meta" th:if="${source.currencyCode()!='RUB' and source.exchangeRate()!=null}"
+                                th:text="${'Курс '+source.exchangeRate().stripTrailingZeros().toPlainString()+' · '+#temporals.format(source.exchangeRateDate(),'dd.MM.yyyy')}"></small>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </th:block>
     </section>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>

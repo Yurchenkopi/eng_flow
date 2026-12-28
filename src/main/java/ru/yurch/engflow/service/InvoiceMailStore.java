@@ -75,12 +75,16 @@ class InvoiceMailStore {
     }
 
     static void requireNotSending(JdbcTemplate db, long invoiceId) {
-        if (Boolean.TRUE.equals(db.queryForObject("""
-                select exists(select 1 from invoice_mail_bills l join invoice_mail_batches b on b.id=l.batch_id
-                where l.invoice_id=? and b.smtp_state='SENDING' and b.smtp_started_at>=?)
-                """, Boolean.class, invoiceId, OffsetDateTime.now().minusMinutes(15)))) {
+        if (isSending(db, invoiceId)) {
             throw new IllegalStateException("Отправка счёта уже выполняется");
         }
+    }
+
+    static boolean isSending(JdbcTemplate db, long invoiceId) {
+        return Boolean.TRUE.equals(db.queryForObject("""
+                select exists(select 1 from invoice_mail_bills l join invoice_mail_batches b on b.id=l.batch_id
+                where l.invoice_id=? and b.smtp_state='SENDING' and b.smtp_started_at>=?)
+                """, Boolean.class, invoiceId, OffsetDateTime.now().minusMinutes(15)));
     }
 
     void validateBill(long id) {
@@ -100,9 +104,9 @@ class InvoiceMailStore {
                 draft.plain(), draft.html(), sourceToken, draft.createdAt());
         for (var bill : draft.bills()) {
             db.update("""
-                    insert into invoice_mail_bills(batch_id,invoice_id,invoice_label,filename,size_bytes,repeat_bill)
-                    values(?,?,?,?,?,?)
-                    """, draft.id(), bill.id(), bill.label(), bill.filename(), bill.size(), bill.repeat());
+                    insert into invoice_mail_bills(batch_id,invoice_id,invoice_label,filename,size_bytes,repeat_bill,payment_revision)
+                    values(?,?,?,?,?,?,(select coalesce(max(id),0) from invoice_payment_cancellations where invoice_id=?))
+                    """, draft.id(), bill.id(), bill.label(), bill.filename(), bill.size(), bill.repeat(), bill.id());
         }
         for (Long project : projects.stream().distinct().toList()) {
             db.update("insert into invoice_mail_projects(batch_id,project_id) values(?,?)", draft.id(), project);
@@ -200,9 +204,11 @@ class InvoiceMailStore {
 
     void checkTokens(UUID id, String senderToken, String sourceToken) {
         if (!Boolean.TRUE.equals(db.queryForObject("""
-                select exists(select 1 from invoice_mail_batches where id=? and sender_token=? and source_token=?)
+                select exists(select 1 from invoice_mail_batches b where b.id=? and b.sender_token=? and b.source_token=?
+                and not exists(select 1 from invoice_mail_bills l where l.batch_id=b.id and l.payment_revision<>
+                (select coalesce(max(c.id),0) from invoice_payment_cancellations c where c.invoice_id=l.invoice_id)))
                 """, Boolean.class, id, senderToken, sourceToken))) {
-            throw new IllegalStateException("Изменились отправитель, распределение или файлы счетов. Сформируйте письмо заново.");
+            throw new IllegalStateException("Изменились отправитель, статус, распределение или файлы счетов. Сформируйте письмо заново.");
         }
     }
 
@@ -235,8 +241,17 @@ class InvoiceMailStore {
                 id);
         if (changed == 1 && sent) {
             for (var bill : snap.bills()) {
-                db.queryForList("select id from supplier_invoices where id=? for update", Long.class, bill.id());
-                invoices.submittedByMail(bill.id(), snap.authorId(), snap.author(), now);
+                if (db.queryForList("select id from supplier_invoices where id=? for update", Long.class, bill.id()).isEmpty()) {
+                    continue;
+                }
+                // A late SMTP acceptance remains a historical fact. It may not reopen a later
+                // cancellation.
+                if (Boolean.TRUE.equals(db.queryForObject("""
+                        select l.payment_revision=(select coalesce(max(c.id),0) from invoice_payment_cancellations c
+                        where c.invoice_id=l.invoice_id) from invoice_mail_bills l where l.batch_id=? and l.invoice_id=?
+                        """, Boolean.class, id, bill.id()))) {
+                    invoices.submittedByMail(bill.id(), snap.authorId(), snap.author(), now);
+                }
             }
         }
     }

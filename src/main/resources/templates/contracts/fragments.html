@@ -31,17 +31,17 @@
             <tbody th:each="product:${demand.products}">
                 <tr><td><strong th:text="${product.designation?:'—'}"></strong></td><td th:text="${product.name}"></td>
                     <td th:text="${product.unit}"></td>
-                    <td class="text-end" th:text="${combined and product.parts.size()>1?'По проектам':product.parts[0].perUnit.stripTrailingZeros().toPlainString()}"></td>
-                    <td class="text-end"><strong th:text="${product.required.stripTrailingZeros().toPlainString()}"></strong></td></tr>
+                    <td class="text-end" th:text="${combined and product.parts.size()>1?'По проектам':@qty.format(product.parts[0].perUnit)}"></td>
+                    <td class="text-end"><strong th:text="${@qty.format(product.required)}"></strong></td></tr>
                 <tr><td colspan="5" class="pt-0">
                     <details>
                         <summary class="small text-primary">Состав потребности</summary>
                         <div th:each="part:${product.parts}" class="contract-breakdown">
                             <strong th:text="${part.designation+' · № '+part.number}"></strong>
-                            <b th:text="${part.perUnit.stripTrailingZeros().toPlainString()+' × '+part.units+' = '+part.required.stripTrailingZeros().toPlainString()+' '+product.unit}"></b>
+                            <b th:text="${@qty.format(part.perUnit)+' × '+part.units+' = '+@qty.format(part.required)+' '+product.unit}"></b>
                             <th:block th:each="a:${part.allocations}">
                                 <span th:text="${(a.assembly?:'Без раздела')+' / '+(a.subsection?:'Без подраздела')+(a.appliesFor!=null?' · Для '+a.appliesFor:'')}"></span>
-                                <span th:text="${a.perUnit.stripTrailingZeros().toPlainString()+' × '+part.units+' = '+a.required.stripTrailingZeros().toPlainString()+' '+product.unit}"></span>
+                                <span th:text="${@qty.format(a.perUnit)+' × '+part.units+' = '+@qty.format(a.required)+' '+product.unit}"></span>
                             </th:block>
                         </div>
                     </details>

@@ -117,6 +117,8 @@ public class InvoicePaymentMailController {
         var draft = composer.compose(invoiceIds);
         var signatures = rfq.signatures();
         var addresses = recipients.all();
+        model.addAttribute("hasDefaultAccountingRecipients",
+                addresses.stream().anyMatch(AccountingRecipientService.Recipient::selectedByDefault));
         model.addAttribute("recipientText", addresses.stream().filter(AccountingRecipientService.Recipient::selectedByDefault)
                 .map(AccountingRecipientService.Recipient::address).collect(Collectors.joining("\n")));
         model.addAttribute("draft", draft);

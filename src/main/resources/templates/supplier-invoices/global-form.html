@@ -7,19 +7,20 @@
     <a class="back-link" th:href="@{/invoices/{id}(id=${invoice.id})}">← К счету</a>
     <header class="page-header"><h1 class="page-title">Редактирование счета</h1></header>
     <div th:replace="~{fragments/layout :: messages}"></div>
-    <th:block th:with="postUrl=@{/invoices/{id}(id=${invoice.id})}"><th:block th:with="writeAllowed=${invoice.paidDate==null and permissions.canPost(postUrl)}"><form class="content-card form-card form-card-full" method="post" enctype="multipart/form-data" th:object="${invoice}" th:action="@{/invoices/{id}(id=${invoice.id})}">
+    <th:block th:with="postUrl=@{/invoices/{id}(id=${invoice.id})}"><th:block th:with="writeAllowed=${invoice.paidDate==null and permissions.canPost(postUrl)}"><form id="invoice-form" class="content-card form-card form-card-full" th:attr="data-has-prices=${invoiceHasPrices}" method="post" enctype="multipart/form-data" th:object="${invoice}" th:action="@{/invoices/{id}(id=${invoice.id})}">
 <p class="text-muted" th:if="${!writeAllowed}">Только просмотр</p><fieldset th:disabled="${!writeAllowed}">
         <section class="form-section"><h2>Реквизиты счёта</h2><div class="row g-3">
             <div class="col-md-4"><label class="form-label">Поставщик</label><input class="form-control" th:value="${invoice.supplier.shortName?:invoice.supplier.name}" disabled></div>
             <div class="col-md-4"><label class="form-label">Номер счета <span class="required" aria-hidden="true">*</span></label><input class="form-control" th:field="*{invoiceNumber}" required></div>
             <div class="col-md-4"><label class="form-label">Дата счета <span class="required" aria-hidden="true">*</span></label><input class="form-control" type="date" th:field="*{invoiceDate}" required></div>
-            <div class="col-md-3"><label class="form-label">Валюта <span class="required" aria-hidden="true">*</span></label><select class="form-select" th:field="*{currencyCode}" required><option th:each="currency:${currencies}" th:value="${currency.code}" th:text="${currency.code+' — '+currency.name}"></option></select></div>
-            <div class="col-md-3"><label class="form-label">Передан в оплату</label><input class="form-control" type="date" th:field="*{paymentSubmittedDate}"></div>
+            <div class="col-md-3"><label class="form-label">Валюта <span class="required" aria-hidden="true">*</span></label><select id="invoice-currency" class="form-select" th:field="*{currencyCode}" th:attr="data-original=${invoice.currencyCode}" required><option th:each="currency:${currencies}" th:value="${currency.code}" th:text="${currency.code+' — '+currency.name}"></option></select></div>
+            <th:block th:replace="~{supplier-invoices/exchange-rate :: fields}"></th:block>
             </div></section><section class="form-section"><h2>Документы</h2><div class="row g-3"><div class="col-md-8"><label class="form-label" for="invoice-file">Заменить файл</label><input class="form-control" type="file" name="file" id="invoice-file" accept=".pdf,.png,.jpg,.jpeg,.webp,.xls,.xlsx"><div class="form-text" th:if="${invoice.fileOriginalName!=null}" th:text="${'Сейчас прикреплен: '+invoice.fileOriginalName}"></div></div>
             </div></section><section class="form-section"><label class="form-label" for="notes">Примечание</label><textarea class="form-control" rows="4" th:field="*{notes}"></textarea></section>
         <div class="form-actions"><th:block th:if="${writeAllowed}"><button class="btn btn-primary">Сохранить счет</button></th:block><a class="btn btn-secondary" th:href="@{/invoices/{id}(id=${invoice.id})}">Отмена</a></div>
     </fieldset></form></th:block></th:block>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script defer th:src="@{/js/invoice-currency-form.js}"></script>
 </body>
 </html>

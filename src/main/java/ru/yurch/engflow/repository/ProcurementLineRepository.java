@@ -33,10 +33,6 @@ public interface ProcurementLineRepository extends JpaRepository<ProcurementLine
 
     boolean existsByProcurementIdAndProjectItemId(Long procurementId, Long projectItemId);
 
-    boolean existsByIdAndProcurementRfqSentAtIsNull(Long id);
-
-    boolean existsByProjectItemIdAndProcurementRfqSentAtIsNotNull(Long projectItemId);
-
     boolean existsByProjectItemId(Long projectItemId);
 
     List<ProcurementLine> findByProjectItemId(Long projectItemId);
@@ -49,8 +45,7 @@ public interface ProcurementLineRepository extends JpaRepository<ProcurementLine
             + "line.projectItem.id=:projectItemId")
     BigDecimal requestedByProjectItem(@Param("projectItemId") Long projectItemId);
 
-    @Query("select coalesce(sum(line.requestedQuantity),0) from ProcurementLine line where "
-            + "line.projectItem.id=:projectItemId and line.procurement.rfqSentAt is not null")
+    @Query(value = "select coalesce(sum(covered),0) from rfq_purchase_coverage where project_item_id=:projectItemId", nativeQuery = true)
     BigDecimal requestedSentByProjectItem(@Param("projectItemId") Long projectItemId);
 
     @Query("select coalesce(sum(line.requestedQuantity),0) from ProcurementLine line where "

@@ -1,0 +1,40 @@
+.invoice-editor-card {margin-bottom:1rem}
+/* Keep the absolute visually-hidden table heading inside the scrolling area on narrow screens. */
+.invoice-editor-card .table-responsive {position:relative}
+.invoice-editor-table {table-layout:fixed;width:100%;min-width:680px}
+.invoice-editor-table .invoice-item-col {width:23%}
+.invoice-editor-table .invoice-quantity-col,.invoice-editor-table .invoice-price-col {width:10%}
+.invoice-editor-table .invoice-total-col {width:13%}
+.invoice-editor-table .invoice-notes-col {width:14%}
+.invoice-editor-table .invoice-term-col {width:auto}
+.invoice-editor-table .invoice-actions-col {width:5.7rem}
+.invoice-editor-table td {vertical-align:top;overflow-wrap:anywhere}
+.invoice-editor-table td.money-value {text-align:right;font-variant-numeric:tabular-nums;white-space:normal}
+.invoice-editor-table .form-control,.invoice-editor-table .form-select {width:100%;min-width:0}
+.invoice-editor-table input[type=number] {appearance:textfield;text-align:right;font-variant-numeric:tabular-nums}
+.invoice-editor-table input[type=number]::-webkit-inner-spin-button {appearance:none}
+.invoice-editor-table .cell-meta {display:block;margin-top:.2rem}
+.invoice-editor-table .line-term {display:flex;flex-wrap:wrap;align-items:center;gap:.25rem}
+.invoice-editor-table .line-term select {flex:1 1 7rem}
+.invoice-editor-table .line-term input[type=number] {flex:1 1 3rem;max-width:5rem}
+.invoice-editor-table .line-term input[type=date] {flex:1 1 8rem;max-width:11rem}
+.invoice-editor-table .line-remove {color:var(--bs-danger,#b33);padding-inline:.25rem}
+.invoice-editor-table .is-removed>td:not(:last-child) {opacity:.55}
+.invoice-editor-table .is-removed .line-remove {color:var(--accent)}
+.invoice-editor-table .is-new>td {background-color:var(--surface-muted)}
+.invoice-editor-table .field-error:not([hidden]) {display:block;color:var(--bs-danger,#b33);margin-top:.25rem}
+.invoice-editor-card .line-add-actions,.invoice-editor-card .line-save-actions,.invoice-editor-card .line-editor-footer {display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}
+.invoice-editor-card .line-add-actions,.invoice-editor-card .line-editor-footer {padding:.8rem 1rem}
+.invoice-editor-card .line-editor-footer {justify-content:space-between;border-top:1px solid var(--border)}
+.invoice-editor-card .line-editor-footer .financial-summary {margin:0;padding:0;border:0}
+.invoice-editor-card .line-save-actions {margin-inline-start:auto}
+.invoice-editor-card [data-save-state].is-dirty::before {content:"";display:inline-block;width:.45rem;height:.45rem;margin-right:.35rem;vertical-align:middle;border-radius:50%;background:#c78d32}
+.invoice-editor-card [hidden] {display:none!important}
+@media (max-width:760px) {
+    .invoice-editor-table th,.invoice-editor-table td {padding-inline:.35rem}
+    .invoice-editor-table .invoice-actions-col {width:4.7rem}
+    .invoice-editor-table .form-select-sm,.invoice-editor-table .form-control-sm {padding-inline:.3rem}
+    .invoice-editor-table .form-select-sm {padding-right:1rem;background-position:right .15rem center;background-size:.65rem}
+    .invoice-editor-table .line-term select {flex-basis:4rem}
+    .invoice-editor-table .line-term input[type=number] {flex-basis:2rem;max-width:2.6rem}
+}

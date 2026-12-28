@@ -226,6 +226,37 @@ function bindConfiguration(main, signal, tree) {
     material?.addEventListener('submit', event => {
         fields(material, 'itemIds', [...new Set(parts.filter(box => box.checked && box.dataset.document === 'true').map(box => box.dataset.item))], event);
     });
+    // A calculation belongs to the exact selection displayed when it was made.
+    const invalidateCost = () => {
+        main.querySelector('#cost-result')?.remove();
+        main.querySelector('#cost-notice')?.remove();
+        const url = new URL(location.href);
+        if (url.searchParams.has('costItems')) {
+            url.searchParams.delete('costItems');
+            history.replaceState(history.state, '', url);
+        }
+    };
+    [...parents, ...parts, ...engineering, all].filter(Boolean).forEach(box => {
+        box.addEventListener('change', invalidateCost);
+    });
+    main.querySelectorAll('[data-clear-selection],[data-clear-engineering]').forEach(button => {
+        button.addEventListener('click', invalidateCost);
+    });
+    main.querySelector('[data-copy-cost]')?.addEventListener('click', async event => {
+        const button = event.currentTarget;
+        const table = main.querySelector('.configuration-cost-table');
+        if (!table) return;
+        const rows = [...table.rows].map(row => [...row.cells].map(cell => {
+            const summary = cell.querySelector('summary');
+            return (summary || cell).innerText.replace(/\s*\n\s*/g, ' ').trim();
+        }).join('\t')).join('\n');
+        try {
+            await navigator.clipboard.writeText(rows);
+            button.textContent = 'Скопировано';
+        } catch {
+            button.textContent = 'Не удалось скопировать';
+        }
+    });
     main.querySelector('#selection-cost')?.addEventListener('submit', event => {
         fields(event.target, 'costItems', parts.filter(box => box.checked).map(box => box.dataset.key), event);
     });
@@ -249,7 +280,7 @@ function bindConfiguration(main, signal, tree) {
         if (editor) editor.href = row.dataset.href;
     });
 
-    const scroller = main.querySelector('.table-responsive');
+    const scroller = main.querySelector('.workspace-panel > .table-responsive');
     if (scroller) {
         const resize = new ResizeObserver(() => {
             scroller.classList.toggle('has-overflow', scroller.scrollWidth > scroller.clientWidth + 1);
@@ -265,6 +296,12 @@ function bindConfiguration(main, signal, tree) {
 
 (() => {
     let main = document.querySelector('.configuration-workspace');
+    if (main && location.pathname.endsWith('/configuration/cost')) {
+        const toolbar = main.querySelector('[data-configuration-filters]');
+        const url = new URL(toolbar.action, location.href);
+        url.search = new URLSearchParams(new FormData(toolbar)).toString();
+        history.replaceState(history.state, '', url);
+    }
     if (!main) return;
 
     let listeners = new AbortController();
@@ -332,6 +369,9 @@ function bindConfiguration(main, signal, tree) {
         }
         if (form.matches('[data-context-picker]')) pendingScope = data.get('contractLineIds');
         if (pendingScope) data.set('contractLineIds', pendingScope);
+        // Re-evaluate the exact calculated selection under the new filters; never turn
+        // a filtered-out explicit selection into an implicit whole-contract result.
+        new URLSearchParams(location.search).getAll('costItems').forEach(value => data.append('costItems', value));
         const url = new URL(form.action, location.href);
         url.search = new URLSearchParams(data).toString();
         return url;
@@ -370,7 +410,7 @@ function bindConfiguration(main, signal, tree) {
             const sameScope = next.dataset.selectionKey === main.dataset.selectionKey;
             const preferred = main.querySelector('#batch-buy [name=supplierId],#procurement-supplier')?.value;
             const tree = sameScope && treeState();
-            const scrollLeft = main.querySelector('.table-responsive')?.scrollLeft ?? 0;
+            const scrollLeft = main.querySelector('.workspace-panel > .table-responsive')?.scrollLeft ?? 0;
             const scrollTop = window.scrollY;
             listeners.abort();
             main.replaceWith(next);
@@ -398,7 +438,7 @@ function bindConfiguration(main, signal, tree) {
                 target?.focus({preventScroll: true});
                 if (control && textRange) control.setSelectionRange(...textRange);
             }
-            const table = main.querySelector('.table-responsive');
+            const table = main.querySelector('.workspace-panel > .table-responsive');
             if (table) table.scrollLeft = scrollLeft;
             window.scrollTo(0, scrollTop);
         } catch (error) {

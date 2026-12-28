@@ -13,6 +13,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.security.access.AccessDeniedException;
 import ru.yurch.engflow.model.CatalogItem;
+import ru.yurch.engflow.model.Contract;
+import ru.yurch.engflow.model.ContractLine;
 import ru.yurch.engflow.model.MeasurementUnit;
 import ru.yurch.engflow.model.Organization;
 import ru.yurch.engflow.model.Procurement;
@@ -77,6 +79,18 @@ class InvoiceLetterComposerTest {
     }
 
     private void row(SupplierInvoice invoice, Project project, long itemId, String name, String quantity, String unit) {
+        row(invoice, project, itemId, name, quantity, unit, 1L, "1");
+    }
+
+    private void row(
+            SupplierInvoice invoice,
+            Project project,
+            long itemId,
+            String name,
+            String quantity,
+            String unit,
+            Long contractId,
+            String contractNumber) {
         var item = new CatalogItem();
         item.setId(itemId);
         item.setDesignation("KD-" + itemId);
@@ -88,7 +102,15 @@ class InvoiceLetterComposerTest {
         assigned.setCatalogItem(item);
         var procurement = new Procurement();
         procurement.setProject(project);
-        procurement.setContractLineId((long) rows.size() + 1);
+        if (contractId != null) {
+            var contract = mock(Contract.class);
+            when(contract.getId()).thenReturn(contractId);
+            when(contract.getNumber()).thenReturn(contractNumber);
+            var customer = new Organization();
+            customer.setName("Заказчик " + contractId);
+            when(contract.getCustomer()).thenReturn(customer);
+            procurement.assignContract(new ContractLine(contract, project, 1, date));
+        }
         var selected = new ProcurementLine();
         selected.setProjectItem(assigned);
         selected.setProcurement(procurement);
@@ -121,7 +143,7 @@ class InvoiceLetterComposerTest {
     }
 
     @Test
-    void multipleOrdinaryProjectsAreGroupedWithoutTablesOrPositionLists() {
+    void multipleOrdinaryProjectsShareOneSummaryAndDoNotListPositions() {
         var a = invoice(1, "Криосистемы", "1284");
         var b = invoice(2, "Камоцци", "570");
         var c = invoice(3, "ФлюидЛайн", "984");
@@ -133,9 +155,13 @@ class InvoiceLetterComposerTest {
         when(allocations.findForInvoices(Set.of(1L, 2L, 3L))).thenReturn(rows);
         var result = composer.compose(List.of(3L, 2L, 1L));
         assertThat(result.subject()).isEqualTo("ИТ123 ИТ235 СЧЕТА");
-        assertThat(result.body()).isEqualTo("ИТ123\n• Криосистемы — счёт № 1284 от 25.12.2026\n• Камоцци — счёт № 570 от 25.12.2026"
-                + "\n\nИТ235\n• ФлюидЛайн — счёт № 984 от 25.12.2026");
-        assertThat(composer.html(result.body(), "")).doesNotContain("<table", "KD-", "Патрубок");
+        assertThat(result.body()).isEqualTo("Проект\tДоговор\tСчёт\nИТ123\t№ 1\tСчёт 1284.pdf\nИТ123\t№ 1\tСчёт 570.pdf"
+                + "\nИТ235\t№ 1\tСчёт 984.pdf");
+        String html = composer.html(result.body(), "");
+        assertThat(html).containsOnlyOnce("<table ").containsOnlyOnce(">ИТ123</td>").containsOnlyOnce(">ИТ235</td>")
+                .containsOnlyOnce("Счёт 1284.pdf").containsOnlyOnce("Счёт 570.pdf").containsOnlyOnce("Счёт 984.pdf")
+                .doesNotContain("KD-", "Патрубок", "Распределение позиций");
+        assertThat(html.split(">№ 1</td>", -1)).hasSize(3); // Reprint identical contract label when the project changes.
     }
 
     @Test
@@ -150,10 +176,12 @@ class InvoiceLetterComposerTest {
         when(allocations.findForInvoices(Set.of(1L))).thenReturn(List.copyOf(rows));
         var result = composer.compose(List.of(1L));
         assertThat(result.subject()).isEqualTo("ИТ123 ИТ235 СЧЕТА");
-        assertThat(result.body()).contains("ИТ123\tKD-11\tПатрубок\t4 шт.", "ИТ235\tKD-11\tПатрубок\t6 шт.", "ИТ235\tKD-12\tЛента\t1,275 м")
+        assertThat(result.body())
+                .contains("ИТ123\t№ 1\tKD-11\tПатрубок\t4 шт.", "ИТ235\t№ 1\tKD-11\tПатрубок\t6 шт.", "ИТ235\t№ 1\tKD-12\tЛента\t1,275 м")
                 .doesNotContain("999", "6,0000");
         var rich = composer.html(result.body(), "");
-        assertThat(rich).containsOnlyOnce("<table ").containsOnlyOnce("Криосистемы").contains("<thead>", "<tbody>", ">6 шт.</td>");
+        assertThat(rich).containsOnlyOnce("<table ").containsOnlyOnce("<strong>Счёт 1284.pdf</strong>")
+                .contains("<thead>", "<tbody>", ">6 шт.</td>").doesNotContain("Распределение позиций", "Криосистемы");
         var b = invoice(2, "Второй", "99");
         row(b, p1, 11, "Патрубок", "10", "шт.");
         row(b, p2, 11, "Патрубок", "11", "шт.");
@@ -161,13 +189,14 @@ class InvoiceLetterComposerTest {
         row(c, p1, 11, "Патрубок", "100", "шт.");
         when(allocations.findForInvoices(Set.of(1L, 2L, 3L))).thenReturn(rows);
         String mixed = composer.html(composer.compose(List.of(1L, 1L, 2L, 3L)).body(), "");
-        assertThat(mixed.split("<table ", -1)).hasSize(3);
-        assertThat(mixed).containsOnlyOnce("Криосистемы").containsOnlyOnce("Второй").containsOnlyOnce("Третий")
-                .contains(">10 шт.</td>", ">11 шт.</td>").doesNotContain(">100 шт.</td>");
+        assertThat(mixed.split("<table ", -1)).hasSize(4);
+        assertThat(mixed).containsOnlyOnce("<strong>Счёт 1284.pdf</strong>").containsOnlyOnce("<strong>Счёт 99.pdf</strong>")
+                .containsOnlyOnce("Счёт 10.pdf").contains(">10 шт.</td>", ">11 шт.</td>").doesNotContain(">100 шт.</td>");
+        assertThat(mixed.split("Распределение позиций — ниже", -1)).hasSize(3);
     }
 
     @Test
-    void textAndSignatureAreEscapedAndEditedTableRemainsEditable() {
+    void legacyFourColumnBodyAndSignatureAreEscapedAndRemainEditable() {
         String body = "Примечание: <b>текст</b>\n\nПроект\tКод\tНазвание\tКол-во\nИТ123\tА\tА & Б\t4 шт.";
         String signature = "Ведущий инженер\nПавел";
         var rich = composer.html(body, signature);
@@ -186,7 +215,106 @@ class InvoiceLetterComposerTest {
         when(allocations.findForInvoices(Set.of(1L))).thenReturn(rows);
         var result = composer.compose(List.of(1L));
         assertThat(result.subject()).isEqualTo("ИТ123.00.00.000 ИТ123.01.00.000 СЧЕТА");
-        assertThat(result.body()).contains("ИТ123.00.00.000\tKD-8", "ИТ123.01.00.000\tKD-8");
+        assertThat(result.body()).contains("ИТ123.00.00.000\t№ 1\tKD-8", "ИТ123.01.00.000\t№ 1\tKD-8");
+    }
+
+    @Test
+    void groupsByInvoiceProjectAndContractWithoutLosingPlainTextOrCombiningDifferentContracts() {
+        var a = invoice(1, "Криосистемы", "234567");
+        var b = invoice(2, "Камоцци", "587");
+        var p = project(100, "ИТ123");
+        var q = project(200, "ИТ235");
+        row(a, p, 16, "Патрубок KF16", "42", "шт.", 1L, "1");
+        row(a, p, 16, "Патрубок KF16", "12", "шт.", 2L, "2");
+        row(a, p, 25, "Патрубок KF25", "15", "шт.", 2L, "2");
+        row(a, q, 16, "Патрубок KF16", "8", "шт.", 2L, "2");
+        row(a, q, 40, "Патрубок KF40", "5", "шт.", 2L, "2");
+        row(b, q, 40, "Патрубок KF40", "3", "шт.", 3L, "3");
+        when(allocations.findForInvoices(Set.of(1L, 2L))).thenReturn(rows);
+        var draft = composer.compose(List.of(1L, 2L));
+        var plain = composer.plain(draft.body(), "");
+        assertThat(plain).contains("ИТ123\t№ 1\tKD-16\tПатрубок KF16\t42 шт.", "ИТ123\t№ 2\tKD-16\tПатрубок KF16\t12 шт.",
+                "ИТ123\t№ 2\tKD-25\tПатрубок KF25\t15 шт.", "ИТ235\t№ 2\tKD-16\tПатрубок KF16\t8 шт.",
+                "ИТ235\t№ 2\tKD-40\tПатрубок KF40\t5 шт.", "ИТ235\t№ 3\tСчёт 587.pdf",
+                "ИТ123\t№ 1, № 2\tСчёт 234567.pdf", "ИТ235\t№ 2\tСчёт 234567.pdf")
+                .doesNotContain("3 шт.");
+        var rich = composer.html(draft.body(), "");
+        assertThat(rich.split("<table ", -1)).hasSize(3);
+        String summary = rich.substring(0, rich.indexOf("</table>"));
+        assertThat(summary).containsOnlyOnce("rowspan=\"2\"").containsOnlyOnce("Счёт 234567.pdf")
+                .containsOnlyOnce("Счёт 587.pdf").containsOnlyOnce("Распределение позиций — ниже")
+                .contains(">№ 1, № 2</td>").doesNotContain("KD-", "Патрубок", "<strong>");
+        assertThat(summary.indexOf("Счёт 587.pdf")).isLessThan(summary.indexOf("Счёт 234567.pdf"));
+        String details = rich.substring(rich.indexOf("</table>"));
+        assertThat(details).containsOnlyOnce(">ИТ123</td>").containsOnlyOnce(">ИТ235</td>").containsOnlyOnce(">№ 1</td>")
+                .doesNotContain("Счёт 587.pdf")
+                .contains("text-align:right;", "border-top:2px solid", "border-top:1px solid", ">Договор</th>");
+        assertThat(details.split(">№ 2</td>", -1)).hasSize(3);
+    }
+
+    @Test
+    void singleProjectSeveralOrdinaryContractsListsOnlyFilenames() {
+        var a = invoice(1, "А", "1");
+        var b = invoice(2, "Б", "2");
+        var p = project(1, "ИТ123");
+        row(a, p, 8, "Болт", "4", "шт.", 1L, "1");
+        row(b, p, 8, "Болт", "6", "шт.", 2L, "2");
+        when(allocations.findForInvoices(Set.of(1L, 2L))).thenReturn(rows);
+        var draft = composer.compose(List.of(1L, 2L));
+        assertThat(draft.subject()).isEqualTo("ИТ123 СЧЕТА");
+        String html = composer.html(draft.body(), null);
+        assertThat(html).containsOnlyOnce("<table ").containsOnlyOnce(">ИТ123</td>").containsOnlyOnce(">№ 1</td>")
+                .containsOnlyOnce(">№ 2</td>").contains("Счёт 1.pdf", "Счёт 2.pdf").doesNotContain("Болт", ">Обозначение</th>");
+    }
+
+    @Test
+    void singleDistributedByContractHasOnlyBoldExactFilenameAndDetails() {
+        var a = invoice(1, "А", "1");
+        String longName = "Расшифровка_" + "абв".repeat(42) + " & финал.xlsx";
+        a.setFileOriginalName(longName);
+        var p = project(1, "ИТ123");
+        row(a, p, 8, "Болт", "4", "шт.", 1L, "1");
+        row(a, p, 8, "Болт", "6", "шт.", 2L, "2");
+        when(allocations.findForInvoices(Set.of(1L))).thenReturn(rows);
+        var draft = composer.compose(List.of(1L, 1L));
+        var html = composer.html(draft.body(), "");
+        assertThat(draft.bills()).hasSize(1);
+        assertThat(composer.plain(draft.body(), "")).startsWith(longName + "\nПроект\tДоговор\tОбозначение");
+        assertThat(html).containsOnlyOnce("<table ").containsOnlyOnce("<strong>" + longName.replace("&", "&amp;") + "</strong>")
+                .contains("overflow-wrap:anywhere;", ">4 шт.</td>", ">6 шт.</td>").doesNotContain(">Счёт</th>", "Распределение позиций");
+    }
+
+    @Test
+    void summaryNotesAndEditsAreEscapedAndNeverBecomeRawMarkup() {
+        String body = "Проект\tДоговор\tФайл\nИТ1\t№ 1\tfile <1>.pdf\nИТ2\t№ 1, № 2\t\n\tПометка <изменена>\n\nТекст & подпись";
+        String html = composer.html(body, "");
+        assertThat(html).containsOnlyOnce("rowspan=\"2\"").containsOnlyOnce("file &lt;1&gt;.pdf").contains("Пометка &lt;изменена&gt;",
+                "Текст &amp; подпись", ">ИТ2</td>", ">№ 1, № 2</td>").doesNotContain("<изменена>");
+        assertThat(composer.plain(body, "")).contains("ИТ1\t№ 1\tfile <1>.pdf", "ИТ2\t№ 1, № 2\tfile <1>.pdf",
+                "Пометка <изменена>", "Текст & подпись");
+    }
+
+    @Test
+    void missingAndCollidingContractNumbersAreExplicit() {
+        var a = invoice(1, "А", "1");
+        var p = project(1, "ИТ123");
+        row(a, p, 8, "Болт", "10", "шт.", null, null);
+        when(allocations.findForInvoices(Set.of(1L))).thenReturn(rows);
+        assertThat(composer.compose(List.of(1L)).body()).contains("ИТ123\tДоговор не указан\tСчёт 1.pdf").doesNotContain("KD-8");
+        row(a, p, 8, "Болт", "4", "шт.", 1L, "7");
+        row(a, p, 8, "Болт", "6", "шт.", 2L, "7");
+        var html = composer.html(composer.compose(List.of(1L)).body(), null);
+        assertThat(html).contains(">4 шт.</td>", ">6 шт.</td>", ">10 шт.</td>", "Заказчик 1", "Заказчик 2", ">Договор не указан</td>")
+                .doesNotContain("ID ");
+    }
+
+    @Test
+    void blankEditedGroupedLabelsAreExpandedForPlainTextAndDoNotLeakAcrossProjectBoundary() {
+        String body = "Проект\tДоговор\tКод\tНазвание\tКол-во\nИТ123\t№ 1\tA\tТруба\t1 шт.\n\t\tB\tГайка\t2 шт."
+                + "\nИТ235\t\tA\tТруба\t3 шт.";
+        assertThat(composer.plain(body, "")).contains("ИТ123\t№ 1\tB", "ИТ235\tДоговор не указан\tA");
+        assertThat(composer.html(body, "")).containsOnlyOnce(">ИТ123</td>").containsOnlyOnce(">№ 1</td>")
+                .contains(">Договор не указан</td>");
     }
 
     @Test
@@ -199,9 +327,11 @@ class InvoiceLetterComposerTest {
         Files.write(root.resolve(a.getFileStorageName()), pdf);
         var p = project(10, "Особый.код");
         row(a, p, 7, "Кольцо", "1", "шт.");
-        row(b, p, 7, "Кольцо", "1", "шт.");
+        row(b, p, 7, "Кольцо", "1", "шт.", 2L, "2");
         when(allocations.findForInvoices(Set.of(1L, 2L))).thenReturn(rows);
-        var bill = composer.compose(List.of(1L, 2L)).bills().get(1);
+        var draft = composer.compose(List.of(2L, 1L, 2L));
+        var bill = draft.bills().get(1);
+        assertThat(composer.plain(draft.body(), "")).contains("№ 1\tСчёт 10.pdf", "№ 2\tСчёт 10.pdf").doesNotContain("Счёт 11.pdf");
         assertThat(bill.available()).isTrue();
         assertThat(bill.repeat()).isTrue();
         assertThat(bill.size()).isEqualTo(4L);

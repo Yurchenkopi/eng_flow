@@ -120,7 +120,7 @@ class ProjectTableUxMvcTest {
         procurements.markRfqSent(project.getId(), procurement.getId());
         String requested = mvc.perform(get(base + "/procurements")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(requested).contains("data-row-clickable procurement-requested");
+        assertThat(requested).contains("data-row-clickable procurement-requested", "Отмечено вручную", ">Отправлен</td>");
         SupplierInvoice invoice = new SupplierInvoice();
         invoice.setInvoiceNumber("UX-INVOICE");
         invoice.setInvoiceDate(LocalDate.now());
@@ -129,6 +129,11 @@ class ProjectTableUxMvcTest {
         invoiceLine.setProcurementLine(line);
         invoiceLine.setQuantity(BigDecimal.ONE);
         invoices.addLine(project.getId(), procurement.getId(), invoice.getId(), invoiceLine);
+        String register = mvc.perform(get("/invoices").param("query", invoice.getInvoiceNumber())).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(register).contains("data-select-all=\".invoice-mail-check\"", "form=\"invoice-mail-selection\"",
+                "data-enable-selection=\".invoice-mail-check\"", "data-clear-invoices", "class=\"invoice-registry-number\"",
+                "href=\"/invoices/" + invoice.getId() + "\"", "action=\"/invoices/payment-mail/prepare\"");
         invoices.submitForPayment(project.getId(), procurement.getId(), invoice.getId());
         String ordered = mvc.perform(get(base + "/procurements")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
@@ -137,13 +142,15 @@ class ProjectTableUxMvcTest {
                 .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
                 .param("procurementIds", procurement.getId().toString()))
                 .andExpect(redirectedUrl(base + "/procurements"));
-        assertThat(procurements.lines(procurement.getId())).isEmpty();
-        assertThat(procurements.invoices(procurement.getId())).isEmpty();
+        assertThat(procurements.lines(procurement.getId())).hasSize(1);
+        assertThat(procurements.invoices(procurement.getId())).hasSize(1);
+        ProjectItem unplanned = item(project, "Удаляемая свободная позиция");
         mvc.perform(post(base + "/items/delete-selected")
                 .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
-                .param("itemIds", item.getId().toString()))
+                .param("itemIds", unplanned.getId().toString()))
                 .andExpect(redirectedUrl(base + "/configuration"));
-        assertThat(items.existsById(item.getId())).isFalse();
+        assertThat(items.existsById(unplanned.getId())).isFalse();
+        assertThat(items.existsById(item.getId())).isTrue();
         assertThat(items.existsById(keep.getId())).isTrue();
         assertThat(catalog.existsById(item.getCatalogItem().getId())).isTrue();
     }
@@ -198,7 +205,7 @@ class ProjectTableUxMvcTest {
 
         String url = "/projects/" + project.getId() + "/procurements/" + current.getId();
         String html = mvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        int selectStart = html.indexOf("id=\"new-procurement-item\"");
+        int selectStart = html.indexOf("name=\"projectItemId\"");
         assertThat(selectStart).isGreaterThanOrEqualTo(0);
         String options = html.substring(selectStart, html.indexOf("</select>", selectStart));
         assertThat(options).contains("Available product").doesNotContain("Other supplier product", "Unlisted product",
@@ -264,6 +271,110 @@ class ProjectTableUxMvcTest {
                 .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
                 .param("lineItemIds", first.getId().toString()).param("lineQuantities", "1")).andExpect(status().is3xxRedirection());
         assertThat(procurements.lines(saved.getId())).hasSize(2);
+    }
+
+    @Test
+    void procurementLineEditorRejectsWholeInvalidBatchAndStaleOrLockedChanges() throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(context)
+                .apply(org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity())
+                .alwaysDo(result -> org.springframework.security.core.context.SecurityContextHolder.setContext(
+                        org.springframework.security.test.context.TestSecurityContextHolder.getContext()))
+                .build();
+        var project = new Project();
+        project.setName("Line editor");
+        project.setDesignation("UX-LINE-EDITOR");
+        project = projects.save(project);
+        var supplier = new Organization();
+        supplier.setName("Editor supplier");
+        supplier.getRoles().add(OrganizationRole.SUPPLIER);
+        supplier = organizations.save(supplier);
+        var first = item(project, "Editor A");
+        var second = item(project, "Editor B");
+        relate(first, supplier);
+        relate(second, supplier);
+        var order = new Procurement();
+        order.setSupplier(supplier);
+        order = procurements.create(project.getId(), order);
+        String url = "/projects/" + project.getId() + "/procurements/" + order.getId();
+        String revision = editorRevision(mvc, url);
+        String a = editRow(null, first.getId(), "3", "Строка А", false);
+        mvc.perform(post(url + "/lines/batch").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{}")).andExpect(status().isForbidden());
+        String lead = "procurement-batch-unassigned";
+        contractTx.executeWithoutResult(tx -> {
+            contractManager.createNativeQuery("""
+                    insert into app_users(username,password_hash,full_name,enabled,security_version,created_at,updated_at)
+                    values (:name,'test only',:name,true,0,current_timestamp,current_timestamp)
+                    """).setParameter("name", lead).executeUpdate();
+            contractManager.createNativeQuery("""
+                    insert into app_user_roles(app_user_id,role) select id,'LEAD_ENGINEER' from app_users where username=:name
+                    """).setParameter("name", lead).executeUpdate();
+        });
+        mvc.perform(post(url + "/lines/batch").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user(lead))
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .content("{}")).andExpect(status().isForbidden());
+        String b = editRow(null, second.getId(), "4", "Строка Б", false);
+        for (String invalid : List.of(editRow(null, second.getId(), "4.5", "", false),
+                editRow(null, second.getId(), "6", "", false), a, editRow(null, -1L, "1", "", false))) {
+            submitEditor(mvc, url, revision, 422, a, invalid);
+            assertThat(procurements.lines(order.getId())).isEmpty();
+        }
+        submitEditor(mvc, url, revision, 200, a, b);
+        var saved = procurements.lines(order.getId());
+        assertThat(saved).extracting(ProcurementLine::getNotes).containsExactly("Строка А", "Строка Б");
+        String update = editRow(saved.getFirst().getId(), first.getId(), "5", "Изменено", false);
+        String remove = editRow(saved.getLast().getId(), second.getId(), "4", "", true);
+        submitEditor(mvc, url, revision, 409, update);
+        revision = editorRevision(mvc, url);
+        submitEditor(mvc, url, revision, 422, update, editRow(saved.getLast().getId(), first.getId(), "1", "", true));
+        assertThat(procurements.lines(order.getId()).getFirst().getNotes()).isEqualTo("Строка А");
+        submitEditor(mvc, url, revision, 200, update, remove);
+        assertThat(procurements.lines(order.getId())).singleElement().satisfies(line -> {
+            assertThat(line.getNotes()).isEqualTo("Изменено");
+            assertThat(line.getRequestedQuantity()).isEqualByComparingTo("5");
+        });
+        var invoice = new SupplierInvoice();
+        invoice.setInvoiceNumber("LOCK-533");
+        invoice.setInvoiceDate(LocalDate.now());
+        invoice = invoices.create(project.getId(), order.getId(), invoice, null);
+        var billed = new SupplierInvoiceLine();
+        billed.setProcurementLine(saved.getFirst());
+        billed.setQuantity(BigDecimal.ONE);
+        invoices.addLine(project.getId(), order.getId(), invoice.getId(), billed);
+        var csrf = org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf();
+        var deleteBilled = editRow(saved.getFirst().getId(), first.getId(), "5", "", true);
+        submitEditor(mvc, url, editorRevision(mvc, url), 422, b, deleteBilled);
+        assertThat(procurements.lines(order.getId())).hasSize(1);
+        submitEditor(mvc, url, editorRevision(mvc, url), 200, update);
+        mvc.perform(post(url + "/rfq-sent").with(csrf).param("confirmed", "true")).andExpect(status().is3xxRedirection());
+        submitEditor(mvc, url, editorRevision(mvc, url), 200, b);
+        var page = mvc.perform(get(url)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(page).contains("data-status-mixed=\"true\"", "data-status-off", "data-add-all");
+        mvc.perform(post(url + "/rfq-sent/cancel").with(csrf)).andExpect(status().is3xxRedirection());
+        assertThat(procurements.requestedFor(order.getId())).isEqualByComparingTo("5");
+        mvc.perform(post(url + "/rfq-sent/cancel").with(csrf).param("confirmed", "true")).andExpect(status().is3xxRedirection());
+        assertThat(procurements.requestedFor(order.getId())).isZero();
+    }
+
+    private String editorRevision(MockMvc mvc, String url) throws Exception {
+        var result = mvc.perform(get(url)).andExpect(status().isOk()).andReturn();
+        return (String) result.getModelAndView().getModel().get("lineRevision");
+    }
+
+    private String editRow(Long id, Long item, String quantity, String notes, boolean deleted) {
+        return """
+                {"id":%s,"projectItemId":%s,"quantity":"%s","notes":"%s","deleted":%s}
+                """.formatted(id, item, quantity, notes, deleted).trim();
+    }
+
+    private void submitEditor(MockMvc mvc, String url, String revision, int code, String... rows) throws Exception {
+        var payload = """
+                {"revision":"%s","rows":[%s]}
+                """.formatted(revision, String.join(",", rows));
+        mvc.perform(post(url + "/lines/batch").contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf())
+                .content(payload)).andExpect(status().is(code));
     }
 
     private void relate(ProjectItem item, Organization supplier) {

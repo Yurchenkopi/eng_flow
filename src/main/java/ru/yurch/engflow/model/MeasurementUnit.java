@@ -66,6 +66,11 @@ public class MeasurementUnit {
     }
 
     public BigDecimal getQuantityStep() {
+        return stepFor(name);
+    }
+
+    /** Business increment for a unit, independent of the database column scale. */
+    public static BigDecimal stepFor(String name) {
         String value = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
         return "шт".equals(value) || "шт.".equals(value)
                 ? BigDecimal.ONE

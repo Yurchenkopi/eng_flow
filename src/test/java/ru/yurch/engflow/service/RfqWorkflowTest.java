@@ -66,6 +66,8 @@ class RfqWorkflowTest {
     @Autowired
     ContractDemandService demand;
     @Autowired
+    ProcurementRequestState requestState;
+    @Autowired
     JdbcTemplate db;
     @Autowired
     WebApplicationContext context;
@@ -168,7 +170,7 @@ class RfqWorkflowTest {
     }
 
     @Test
-    void procurementQuantitiesAndLegacySendAreNotCountedTwice() {
+    void procurementQuantitiesAndLegacySendAreNotCountedTwice() throws Exception {
         var po = order("3");
         var linked = new Scope(project.getId(), null, po.getId());
         assertThat(rfq.sources(linked, List.of()).getFirst().maximum()).isEqualByComparingTo("3");
@@ -176,10 +178,91 @@ class RfqWorkflowTest {
         sendAll(id);
         assertThat(balance().requested()).isEqualByComparingTo("2");
         assertThat(orders.status(po).name()).isEqualTo("PARTIALLY_REQUESTED");
-        orders.markRfqSent(project.getId(), po.getId());
+        assertThat(rfq.history(linked)).hasSize(1);
+        String legacy = "/projects/" + project.getId() + "/procurements/" + po.getId() + "/rfq-sent";
+        mvc.perform(post(legacy).with(csrf())).andExpect(status().is3xxRedirection());
+        assertThat(balance().requested()).isEqualByComparingTo("2");
+        mvc.perform(post(legacy).with(csrf()).param("confirmed", "true")).andExpect(status().is3xxRedirection());
         em.flush();
         assertThat(balance().requested()).isEqualByComparingTo("3");
-        assertThat(rfq.history(linked)).hasSize(1);
+    }
+
+    @Test
+    void procurementEditInvalidatesObsoleteDraftButRegisteringDoesNotProtectTheLine() {
+        var po = order("3");
+        var linked = new Scope(project.getId(), null, po.getId());
+        var old = persisted(command(linked, List.of(sel(key(), "3", false)), "HTML", List.of(), "a@test.ru"));
+        var row = orders.lines(po.getId()).getFirst();
+        var edit = new ProcurementLineBatch.Row(row.getId(), item.getId(), BigDecimal.ONE, "Изменено", false);
+        orders.saveLines(project.getId(), po.getId(),
+                new ProcurementLineBatch.Form(ProcurementLineBatch.revision(po, List.of(row)), List.of(edit)));
+        assertThatThrownBy(() -> sendAll(old)).hasMessageContaining("изменились");
+        var fresh = persisted(command(linked, List.of(sel(key(), "1", false)), "HTML", List.of(), "a@test.ru"));
+        sendAll(fresh);
+        var revision = ProcurementLineBatch.revision(po, orders.lines(po.getId()));
+        assertThat(orders.protectedLineIds(po.getId())).doesNotContain(row.getId());
+        orders.saveLines(project.getId(), po.getId(), new ProcurementLineBatch.Form(revision, List.of(edit)));
+    }
+
+    @Test
+    void editsAndAdditionalRequestsOnlyCoverCurrentQuantitiesOnce() {
+        var po = order("3");
+        var linked = new Scope(project.getId(), null, po.getId());
+        var row = orders.lines(po.getId()).getFirst();
+        assertThat(requestState.summary(po.getId()).info()).isEqualTo("Запрос ещё не отправлен");
+        long sent = persisted(command(linked, List.of(sel(key(), "2", false)), "HTML", List.of(), "a@test.ru,b@test.ru"));
+        sendAll(sent);
+        assertThat(requestState.summary(po.getId()).info()).contains("часть", "вручную");
+        orders.updateLineQuantity(project.getId(), po.getId(), row.getId(), new BigDecimal("5"));
+        em.flush();
+        var source = rfq.sources(linked, List.of()).getFirst();
+        assertThat(source.suggested(true)).isEqualByComparingTo("3");
+        var extra = persisted(command(linked, List.of(sel(key(), "3", true)), "HTML", List.of(), "c@test.ru"));
+        sendAll(extra);
+        assertThat(requestState.summary(po.getId()).full()).isTrue();
+        orders.updateLineQuantity(project.getId(), po.getId(), row.getId(), BigDecimal.ONE);
+        em.flush();
+        orders.updateLineQuantity(project.getId(), po.getId(), row.getId(), new BigDecimal("3"));
+        em.flush();
+        assertThat(balance().requested()).isEqualByComparingTo("1");
+        assertThat(rfq.draft(sent).lines().getFirst().quantity()).isEqualByComparingTo("2");
+        orders.cancelRfqSent(project.getId(), po.getId());
+        assertThat(requestState.summary(po.getId()).info()).contains("Отметка отменена");
+        assertThat(balance().requested()).isZero();
+        assertThat(rfq.draft(sent).letters()).allMatch(RfqService.Letter::sent);
+        assertThat(rfq.draft(extra).lines().getFirst().quantity()).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void procurementResetNeverClearsMonitoringOrAnotherPurchasesCoverage() {
+        var po = order("3");
+        var other = order("4");
+        sendAll(market("6", false, "monitor@test.ru"));
+        orders.markRfqSent(project.getId(), po.getId());
+        orders.markRfqSent(project.getId(), other.getId());
+        assertThat(balance().requested()).isEqualByComparingTo("7");
+        orders.cancelRfqSent(project.getId(), po.getId());
+        assertThat(balance().requested()).isEqualByComparingTo("6");
+        assertThat(rfq.sources(new Scope(project.getId(), null, other.getId()), List.of()).getFirst().covered())
+                .isEqualByComparingTo("4");
+        assertThat(rfq.sources(new Scope(project.getId(), null, po.getId()), List.of()).getFirst().covered()).isZero();
+    }
+
+    @Test
+    void deletingAndReaddingSameItemCannotInheritCoverageOrOldDraft() {
+        var po = order("3");
+        var linked = new Scope(project.getId(), null, po.getId());
+        long old = persisted(command(linked, List.of(sel(key(), "2", false)), "HTML", List.of(), "a@test.ru"));
+        orders.markRfqSent(project.getId(), po.getId());
+        orders.deleteLine(project.getId(), po.getId(), orders.lines(po.getId()).getFirst().getId());
+        em.flush();
+        var row = new ProcurementLine();
+        row.setProjectItem(item);
+        row.setRequestedQuantity(new BigDecimal("3"));
+        orders.addLine(project.getId(), po.getId(), row, true);
+        em.flush();
+        assertThat(requestState.summary(po.getId()).any()).isFalse();
+        assertThatThrownBy(() -> sendAll(old)).hasMessageContaining("изменились");
     }
 
     @Test

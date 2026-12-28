@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Both persisted and unsaved lines use the same seven editable cells. -->
+<table><tbody><tr th:fragment="row(line)" data-invoice-line
+    th:attr="data-id=${line?.id},data-procurement-line-id=${line?.procurementLine?.id}">
+    <td>
+        <th:block th:if="${line!=null}">
+            <strong th:text="${line.procurementLine.projectItem.catalogItem.designation?:'—'}"></strong>
+            <small class="cell-meta" th:text="${line.procurementLine.projectItem.catalogItem.name+' · '+line.procurementLine.procurement.contractLabel}"></small>
+        </th:block>
+        <select th:if="${line==null}" class="form-select form-select-sm" name="procurementLineId" required aria-label="Позиция закупки">
+            <option value="">Выберите позицию</option>
+            <option th:each="source:${procurementLines}" th:value="${source.id}"
+                th:attr="data-step=${source.projectItem.catalogItem.quantityStep},data-remaining=${remainingToInvoice[source.id].stripTrailingZeros().toPlainString()},data-unit=${source.projectItem.catalogItem.unit}"
+                th:text="${(source.projectItem.catalogItem.designation?:'')+' '+source.projectItem.catalogItem.name+' · остаток '+@qty.format(remainingToInvoice[source.id])+' '+source.projectItem.catalogItem.unit}"></option>
+        </select>
+        <small class="field-error" data-error="procurementLineId" hidden></small>
+    </td>
+    <td>
+        <input class="form-control form-control-sm" name="quantity" type="number" aria-label="Количество" th:disabled="${line==null}" required
+            th:min="${line==null?null:line.procurementLine.projectItem.catalogItem.quantityStep}"
+            th:step="${line==null?null:line.procurementLine.projectItem.catalogItem.quantityStep}"
+            th:max="${line==null?null:maxInvoiceQuantities[line.id]}" th:value="${line?.quantity?.stripTrailingZeros()?.toPlainString()}">
+        <small class="cell-meta" data-unit-label th:text="${line?.procurementLine?.projectItem?.catalogItem?.unit}"></small>
+        <small class="field-error" data-error="quantity" hidden></small>
+    </td>
+    <td>
+        <input class="form-control form-control-sm" name="unitPrice" type="number" aria-label="Цена за единицу" min="0" step="0.01"
+            th:value="${line?.unitPrice?.toPlainString()}">
+        <small class="cell-meta" th:text="${invoice.currencyCode}"></small>
+        <small class="field-error" data-error="unitPrice" hidden></small>
+    </td>
+    <td class="money-value" data-line-total th:text="${line?.lineTotal==null?'—':@money.format(line.lineTotal,invoice.currencyCode)}"></td>
+    <td>
+        <input class="form-control form-control-sm" name="notes" aria-label="Примечание" th:value="${line?.notes}">
+        <small class="field-error" data-error="notes" hidden></small>
+    </td>
+    <td>
+        <div class="line-term">
+            <select class="form-select form-select-sm" name="deliveryTermType" aria-label="Вариант срока поставки">
+                <option value="">Не задан</option>
+                <option th:each="type:${deliveryTermTypes}" th:value="${type}" th:selected="${type==line?.deliveryTermType}" th:text="${type.displayName}"></option>
+            </select>
+            <input class="form-control form-control-sm" name="deliveryTermDays" type="number" min="1" step="1" aria-label="Количество дней" placeholder="Дней"
+                th:hidden="${line?.deliveryTermDays==null}" th:value="${line?.deliveryTermDays}">
+            <input class="form-control form-control-sm" name="plannedDeliveryDate" type="date" aria-label="Дата поставки"
+                th:hidden="${line?.deliveryTermType?.name()!='FIXED_DATE'}" th:value="${line?.plannedDeliveryDate}">
+        </div>
+        <small class="cell-meta" data-delivery-hint th:if="${line?.plannedDeliveryDate!=null and line.deliveryTermType?.name()!='FIXED_DATE'}"
+            th:text="${line.deliveryTermDisplay}"></small>
+        <small class="field-error" data-error="deliveryTermType" hidden></small>
+        <small class="field-error" data-error="deliveryTermDays" hidden></small>
+        <small class="field-error" data-error="plannedDeliveryDate" hidden></small>
+    </td>
+    <td class="text-end">
+        <button type="button" class="btn btn-ghost btn-sm line-remove" data-remove>Удалить</button>
+        <small class="field-error" data-error="row" hidden></small>
+    </td>
+</tr></tbody></table>
+</body></html>

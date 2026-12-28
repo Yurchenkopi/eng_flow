@@ -64,14 +64,20 @@ public class RfqService {
         }
 
         public BigDecimal step() {
-            var measurement = new MeasurementUnit();
-            measurement.setName(unit);
-            return measurement.getQuantityStep();
+            return MeasurementUnit.stepFor(unit);
         }
 
         Source filtered(String key, BigDecimal quantity) {
             return new Source(projectId, projectDesignation, contractLineId, contractNumber, sourceItemId, catalogId, designation,
                     name, unit, maximum, covered, key, quantity);
+        }
+
+        public boolean additionalByDefault(boolean purchase) {
+            return purchase && covered.signum() > 0 && remaining().signum() > 0;
+        }
+
+        public BigDecimal suggested(boolean purchase) {
+            return additionalByDefault(purchase) ? remaining() : covered.signum() > 0 ? covered.min(selectedQuantity) : selectedQuantity;
         }
 
         public BigDecimal remaining() {
@@ -124,7 +130,7 @@ public class RfqService {
 
         public String sendingLabel() {
             if (sent()) {
-                return "SENT".equals(smtpState) ? "Отправлено" : "Отправлено вручную";
+                return "SENT".equals(smtpState) ? "Отправлено через SMTP" : "Отмечено вручную";
             }
             if (unknown()) {
                 return "Результат отправки не подтверждён";
@@ -193,7 +199,11 @@ public class RfqService {
     }
 
     public record Entry(long id, OffsetDateTime createdAt, String authorName, String subject, long products, long recipients, long sent,
-            long errors, long unconfirmed, long copyErrors) {
+            long smtpSent, long errors, long unconfirmed, long copyErrors) {
+
+        public long manualSent() {
+            return sent - smtpSent;
+        }
     }
 
     public record Download(String name, Resource resource) {
@@ -206,7 +216,8 @@ public class RfqService {
     private static final String SOURCE = """
             select p.id project_id,p.designation project_designation,l.id contract_line_id,c.number contract_number,
              i.id source_item_id,b.id catalog_id,b.designation,b.name,mu.name unit,
-             coalesce(q.requested_quantity,n.qty*coalesce(l.quantity,1)) maximum,coalesce(v.covered,0) covered,
+             coalesce(q.requested_quantity,n.qty*coalesce(l.quantity,1)) maximum,
+             case when q.id is not null then least(q.rfq_covered,q.requested_quantity) else coalesce(v.covered,0) end covered,
              '' selection_key,coalesce(q.requested_quantity,n.qty*coalesce(l.quantity,1)) selected_quantity
             from project_items i join projects p on p.id=i.project_id join catalog_items b on b.id=i.catalog_item_id
             join measurement_units mu on mu.id=b.measurement_unit_id
@@ -224,8 +235,16 @@ public class RfqService {
     private final CurrentUserService users;
     private final FileStorageService storage;
     private final MailTransport mail;
+    private final ProcurementRequestState requestState;
 
-    public RfqService(JdbcTemplate db, AccessService access, CurrentUserService users, FileStorageService storage, MailTransport mail) {
+    public RfqService(
+            JdbcTemplate db,
+            AccessService access,
+            CurrentUserService users,
+            FileStorageService storage,
+            MailTransport mail,
+            ProcurementRequestState requestState) {
+        this.requestState = requestState;
         this.db = db;
         this.sql = JdbcClient.create(db);
         this.access = access;
@@ -514,7 +533,7 @@ public class RfqService {
             var pick = cmd.selection().get(i);
             var s = available.get(i);
             BigDecimal q = pick.quantity();
-            boolean extra = pick.additional() && s.contractLineId() != null && cmd.scope().procurementId() == null;
+            boolean extra = pick.additional() && (s.contractLineId() != null || cmd.scope().procurementId() != null);
             BigDecimal start = extra ? s.covered() : BigDecimal.ZERO;
             if (q == null || q.signum() <= 0 || q.remainder(s.step()).signum() != 0 || q.stripTrailingZeros().scale() > 4
                     || q.add(start).compareTo(s.maximum()) > 0) {
@@ -544,11 +563,13 @@ public class RfqService {
             db.update(
                     """
                             insert into supplier_request_lines(request_id,project_id,project_designation,contract_line_id,contract_number,
-                             source_item_id,catalog_id,designation,name,unit,quantity,coverage_start,is_additional)
-                            values (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                             source_item_id,catalog_id,designation,name,unit,quantity,coverage_start,is_additional,procurement_line_ref)
+                            values (?,?,?,?,?,?,?,?,?,?,?,?,?,
+                              (select id from procurement_lines where procurement_id=? and project_item_id=?))
                             """,
                     request, l.projectId(), l.projectDesignation(), l.contractLineId(), l.contractNumber(), l.sourceItemId(), l.catalogId(),
-                    l.designation(), l.name(), l.unit(), l.quantity(), l.coverageStart(), l.isAdditional());
+                    l.designation(), l.name(), l.unit(), l.quantity(), l.coverageStart(), l.isAdditional(),
+                    cmd.scope().procurementId(), l.sourceItemId());
         }
         for (int i = 0; i < recipients.size(); i++) {
             var r = recipients.get(i);
@@ -649,25 +670,81 @@ public class RfqService {
 
     @Transactional
     public void register(long id, Collection<Long> letters) {
+        register(id, letters, null, false);
+    }
+
+    @Transactional
+    public void register(long id, Collection<Long> letters, Map<Long, Long> revisions, boolean verifiedUnknown) {
         lock(id);
         var draft = draft(id);
         if (letters == null || letters.isEmpty() || !draft.letters().stream().map(Letter::id).toList().containsAll(letters)) {
             throw new IllegalArgumentException("Выберите письма этого запроса");
         }
-        validateCoverage(draft);
-        if (draft.letters().stream().anyMatch(m -> letters.contains(m.id()) && m.sending())) {
-            throw new IllegalArgumentException("Письмо отправляется. Дождитесь окончания операции");
+        // Confirming an ambiguous SMTP result records what actually happened, even if
+        // the purchase changed meanwhile.
+        boolean resolvingOnly = verifiedUnknown && draft.letters().stream().filter(m -> letters.contains(m.id()))
+                .allMatch(m -> m.unknown() || m.sent());
+        if (!resolvingOnly) {
+            validateCoverage(draft);
         }
         var actor = users.require();
-        for (long letter : letters) {
-            db.update("""
-                    update supplier_request_letters set state='SENT',sent_at=current_timestamp,registered_by=?,registered_name=?
+        for (var letter : draft.letters()) {
+            if (!letters.contains(letter.id())) {
+                continue;
+            }
+            if (letter.sent()) {
+                if (revisions != null && "SENT".equals(letter.smtpState())) {
+                    throw new IllegalArgumentException("Письмо уже отправлено через SMTP. Ручная отметка не нужна");
+                }
+                continue;
+            }
+            if (letter.sending()) {
+                throw new IllegalArgumentException("Письмо отправляется. Дождитесь окончания операции");
+            }
+            if (revisions != null && !Objects.equals(revisions.get(letter.id()), letter.revision())) {
+                throw new IllegalArgumentException("Письмо изменилось. Обновите предпросмотр");
+            }
+            if (letter.unknown() && !verifiedUnknown) {
+                throw new IllegalArgumentException("Проверьте результат предыдущей SMTP-отправки и подтвердите отправку вручную");
+            }
+            int changed = db.update("""
+                    update supplier_request_letters set state='SENT',sent_at=current_timestamp,
+                    registered_by=?,registered_name=?,revision=revision+1
                     where request_id=? and id=? and state<>'SENT' and smtp_state<>'SENDING'
-                    """, actor.id(), actor.fullName(), id, letter);
+                    """, actor.id(), actor.fullName(), id, letter.id());
+            if (changed == 1) {
+                requestState.confirmed(id, letter.id(), false, actor);
+            }
         }
     }
 
     private void validateCoverage(Draft draft) {
+        Long procurement = draft.head().procurementId();
+        if (procurement != null) {
+            // Serialize submission/SMTP claim with procurement line edits, including
+            // preliminary purchases.
+            if (db.queryForList("select id from procurements where id=? and deleted_at is null for update",
+                    Long.class, procurement).isEmpty()) {
+                throw new IllegalArgumentException("Закупка изменилась. Подготовьте новый запрос");
+            }
+            Long invalid = db.queryForObject("""
+                    select count(*) from supplier_request_lines s where s.request_id=? and not exists(
+                       select 1 from procurement_lines l join procurements p on p.id=l.procurement_id
+                       join project_items i on i.id=l.project_item_id where p.id=? and l.project_item_id=s.source_item_id
+                       and i.catalog_item_id=s.catalog_id and coalesce(p.contract_line_id,0)=coalesce(s.contract_line_id,0)
+                       and l.id=s.procurement_line_ref and l.requested_quantity>=s.coverage_start+s.quantity)
+                    """, Long.class, draft.head().id(), procurement);
+            if (invalid != null && invalid > 0) {
+                throw new IllegalArgumentException("Состав или количество в закупке изменились. Подготовьте новый запрос");
+            }
+            if (draft.letters().stream().noneMatch(Letter::sent) && Boolean.TRUE.equals(db.queryForObject("""
+                    select exists(select 1 from supplier_request_lines s join procurement_lines l on l.id=s.procurement_line_ref
+                      where s.request_id=? and s.is_additional and s.coverage_start<>l.rfq_covered)
+                    """, Boolean.class, draft.head().id()))) {
+                throw new IllegalArgumentException("Покрытие закупки изменилось. Подготовьте новый дополнительный запрос");
+            }
+            return;
+        }
         if (draft.letters().stream().noneMatch(Letter::sent)) {
             for (var line : draft.lines().stream().sorted(Comparator.comparingLong(Line::sourceItemId)).toList()) {
                 if (line.contractLineId() != null) {
@@ -730,9 +807,11 @@ public class RfqService {
         db.update("""
                 update supplier_request_letters set revision=revision+1,smtp_state='SENDING',smtp_started_at=current_timestamp,
                 smtp_error=null,copy_state='NONE',copy_error=null,copy_started_at=null,sender_id=?,sender_email=?,sender_name=?,
-                message_id=?,mime_snapshot=?,copy_uid_validity=null,copy_uid_next=null,copy_folder=null,copy_mailbox_token=null
+                message_id=?,mime_snapshot=?,copy_uid_validity=null,copy_uid_next=null,copy_folder=null,copy_mailbox_token=null,
+                rfq_claim_generation=(select rfq_generation from procurements where id=?)
                 where request_id=? and id=?
-                """, settings.userId(), settings.email(), settings.senderName(), prepared.messageId(), prepared.mime(), id, letterId);
+                """, settings.userId(), settings.email(), settings.senderName(), prepared.messageId(), prepared.mime(),
+                draft.head().procurementId(), id, letterId);
         return new Attempt(revision + 1, prepared);
     }
 
@@ -765,11 +844,15 @@ public class RfqService {
         lock(id);
         var actor = users.require();
         if ("SENT".equals(result.status().name())) {
-            return db.update("""
+            boolean confirmed = db.update("""
                     update supplier_request_letters set smtp_state='SENT',state='SENT',sent_at=current_timestamp,
                     registered_by=?,registered_name=?,smtp_error=null,copy_state=?
                     where request_id=? and id=? and revision=? and sender_id=? and smtp_state in ('SENDING','UNKNOWN')
                     """, actor.id(), actor.fullName(), saveSent ? "PENDING" : "DISABLED", id, letterId, revision, actor.id()) == 1;
+            if (confirmed) {
+                requestState.confirmed(id, letterId, true, actor);
+            }
+            return confirmed;
         }
         return db.update("""
                 update supplier_request_letters set smtp_state=?,state=case when state='SENT' then state else 'ERROR' end,smtp_error=?
@@ -844,7 +927,10 @@ public class RfqService {
                          (select count(distinct catalog_id) from supplier_request_lines t where t.request_id=r.id) products,
                          (select count(*) from supplier_request_letters m where m.request_id=r.id) recipients,
                          (select count(*) from supplier_request_letters m where m.request_id=r.id and state='SENT') sent,
-                         (select count(*) from supplier_request_letters m where m.request_id=r.id and smtp_state='ERROR') errors,
+                         (select count(*) from supplier_request_letters m where m.request_id=r.id
+                          and state='SENT' and smtp_state='SENT') smtp_sent,
+                         (select count(*) from supplier_request_letters m where m.request_id=r.id
+                          and state<>'SENT' and smtp_state='ERROR') errors,
                          (select count(*) from supplier_request_letters m where m.request_id=r.id and state<>'SENT'
                           and (smtp_state='UNKNOWN' or smtp_state='SENDING' and smtp_started_at<:stale)) unconfirmed,
                          (select count(*) from supplier_request_letters m where m.request_id=r.id

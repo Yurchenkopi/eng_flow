@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<th:block th:fragment="result(operational)">
+    <div class="alert alert-warning py-2" id="cost-notice" role="status" th:if="${costNotice != null}" th:text="${costNotice}"></div>
+    <section th:if="${costCalculation != null}" class="content-card cost-result configuration-cost" id="cost-result"
+             th:with="calc=${costCalculation}">
+        <div class="d-flex flex-wrap gap-2 justify-content-between align-items-start">
+            <div>
+                <h2 class="mb-1" th:text="${calc.perInstallation?'Оценка стоимости одной установки':'Расчёт стоимости комплектации'}"></h2>
+                <div class="cell-meta" th:text="${calc.context+' · '+calc.installations+' уст. · Изделий: '+calc.items.size()}"></div>
+            </div>
+            <div class="d-flex flex-wrap gap-2"><button type="button" class="btn btn-secondary btn-sm" data-copy-cost>Копировать таблицу</button>
+            <form method="get" th:action="${operational}?@{${configurationPath}}:@{${configurationPath+'/cost.xlsx'}}">
+                <th:block th:if="${operational}">
+                    <input type="hidden" name="contractLineIds" th:value="${scopeValue}">
+                    <input type="hidden" name="costExport" value="true">
+                    <input th:each="key:${costSelection}" type="hidden" name="costItems" th:value="${key}">
+                </th:block>
+                <th:block th:unless="${operational}">
+                    <input th:if="${costAll==true}" type="hidden" name="all" value="true">
+                    <input th:unless="${costAll==true}" th:each="id:${selectedCostItemIds}" type="hidden" name="itemIds" th:value="${id}">
+                </th:block>
+                <th:block th:replace="~{project-items/workspace :: preserveFilters(true)}"></th:block>
+                <button type="submit" class="btn btn-outline-primary btn-sm">Экспорт в Excel</button>
+            </form></div>
+        </div>
+        <div class="configuration-cost-totals">
+            <div th:unless="${calc.perInstallation}">
+                <span>Стоимость по счетам</span>
+                <strong th:replace="~{fragments/cost :: total(${calc.actual})}"></strong>
+            </div>
+            <div>
+                <span>Оценочная стоимость</span>
+                <strong th:replace="~{fragments/cost :: total(${calc.estimate})}"></strong>
+            </div>
+        </div>
+        <p class="small text-muted mb-2" th:if="${calc.perInstallation}">Оценка по последним известным ценам. Это не окончательная себестоимость.</p>
+        <p class="small text-muted mb-2" th:unless="${calc.perInstallation}">По счетам — стоимость фактически внесённых позиций, независимо от оплаты. Оценка — выбранное количество по последней известной цене.</p>
+        <div th:if="${calc.ambiguousAllocation()}" class="alert alert-warning py-2">Расчёт по счетам не распределён по выбранным подразделам: счёт связан с полной позицией договора. Для таких строк показана только оценка.</div>
+        <div class="table-responsive">
+            <table class="table data-table mb-0 configuration-cost-table">
+                <thead><tr>
+                    <th>Обозначение / наименование</th><th class="text-end">Кол-во</th>
+                    <th class="text-end" th:unless="${calc.perInstallation}">Покрыто ценой</th>
+                    <th class="text-end" th:unless="${calc.perInstallation}">По счетам</th>
+                    <th class="text-end" th:if="${calc.perInstallation}">Последняя цена</th>
+                    <th class="text-end" th:text="${calc.perInstallation?'Сумма оценки':'Оценка'}"></th>
+                </tr></thead>
+                <tbody>
+                    <tr th:each="item:${calc.items}">
+                        <td>
+                            <details>
+                                <summary><strong th:text="${item.designation?:'—'}"></strong><small class="cell-meta" th:text="${item.name}"></small></summary>
+                                <div class="cost-source-list">
+                                    <div class="small" th:each="context:${item.contexts}">
+                                        <b th:text="${context.projectDesignation}"></b>
+                                        <span th:if="${context.contractNumber!=null}" th:text="${' · Договор № '+context.contractNumber}"></span>
+                                        <span th:text="${' · '+@qty.format(context.quantity)+' '+item.unit}"></span>
+                                    </div>
+                                    <th:block th:unless="${calc.perInstallation}">
+                                        <div class="fw-semibold small mt-2">Источники по счетам</div>
+                                        <div class="small" th:if="${item.invoices.empty}">Нет относящихся строк счетов.</div>
+                                        <div th:each="line:${item.invoices}">
+                                            <div th:replace="~{project-items/configuration-cost :: source(${line})}"></div>
+                                            <div class="small" th:text="${@qty.format(line.quantity)+' '+line.unit+' · '+(line.hasPrice()?@money.format(line.unitPrice,line.currencyCode):'Без цены')+' · '+(line.lineCost!=null?@money.format(line.lineCost,line.currencyCode):'—')}"></div>
+                                        </div>
+                                    </th:block>
+                                    <div class="fw-semibold small mt-2">Источник оценки</div>
+                                    <div th:if="${item.latestPrice==null}" class="small">Историческая цена отсутствует.</div>
+                                    <th:block th:if="${item.latestPrice!=null}">
+                                        <div th:replace="~{project-items/configuration-cost :: source(${item.latestPrice})}"></div>
+                                        <div class="small" th:text="${@money.format(item.latestPrice.unitPrice,item.latestPrice.currencyCode)+' / '+item.unit}"></div>
+                                    </th:block>
+                                </div>
+                            </details>
+                        </td>
+                        <td class="text-end" th:text="${@qty.format(item.quantity)+' '+item.unit}"></td>
+                        <td class="text-end" th:unless="${calc.perInstallation}">
+                            <span th:text="${@qty.format(item.pricedQuantity)+' '+item.unit}"></span>
+                            <small class="cell-meta" th:if="${item.pricedQuantity < item.quantity}" th:text="${'По счетам: '+@qty.format(item.invoicedQuantity)}"></small>
+                        </td>
+                        <td class="text-end" th:unless="${calc.perInstallation}"><span th:replace="~{fragments/cost :: total(${item.actual})}"></span></td>
+                        <td class="text-end" th:if="${calc.perInstallation}" th:text="${item.latestPrice!=null?@money.format(item.latestPrice.unitPrice,item.latestPrice.currencyCode):'—'}"></td>
+                        <td class="text-end"><span th:replace="~{fragments/cost :: total(${item.estimate})}"></span></td>
+                    </tr>
+                </tbody>
+                <tfoot><tr class="fw-semibold">
+                    <td>Итого</td><td></td>
+                    <td th:unless="${calc.perInstallation}"></td>
+                    <td class="text-end" th:unless="${calc.perInstallation}"><span th:replace="~{fragments/cost :: total(${calc.actual})}"></span></td>
+                    <td th:if="${calc.perInstallation}"></td>
+                    <td class="text-end"><span th:replace="~{fragments/cost :: total(${calc.estimate})}"></span></td>
+                </tr></tfoot>
+            </table>
+        </div>
+    </section>
+</th:block>
+<div class="small" th:fragment="source(line)">
+    <span th:text="${line.supplier+' · '}"></span>
+    <a th:if="${line.invoiceId!=null}" th:href="@{/invoices/{id}(id=${line.invoiceId})}" th:text="${'Счёт № '+line.invoiceNumber}"></a>
+    <span th:unless="${line.invoiceId!=null}" th:text="${'Счёт № '+line.invoiceNumber}"></span>
+    <span th:text="${' от '+#temporals.format(line.invoiceDate,'dd.MM.yyyy')}"></span>
+    <span th:text="${' · '+line.projectDesignation}"></span>
+    <span th:if="${line.contractNumber!=null}" th:text="${' · Договор № '+line.contractNumber}"></span>
+    <span th:if="${line.exchangeRate!=null}" th:text="${' · курс '+@qty.format(line.exchangeRate)+' от '+#temporals.format(line.exchangeRateDate,'dd.MM.yyyy')}"></span>
+</div>
+</body></html>

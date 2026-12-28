@@ -4,6 +4,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Controller;
+import org.springframework.http.ResponseEntity;
+import ru.yurch.engflow.service.ProjectCostCalculation;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -79,6 +81,16 @@ public class ContractWorkspaceController {
                     .filter(a -> line.getId().equals(a.getContractLineId())).toList());
         }
         return "project-items/operational";
+    }
+
+    @GetMapping(value = "/configuration", params = "costExport")
+    public ResponseEntity<byte[]> exportSelected(
+            @PathVariable Long id,
+            @RequestParam(required = false) String contractLineIds,
+            @ModelAttribute("filters") CalculatedConfigurationService.Filter filter,
+            Model model) {
+        configuration(id, contractLineIds, false, filter, model);
+        return ConfigurationCostWorkbook.response((ProjectCostCalculation) model.getAttribute("costCalculation"));
     }
 
     @GetMapping("/{tab:procurements|material-transfers|laser-cutting|acts}")

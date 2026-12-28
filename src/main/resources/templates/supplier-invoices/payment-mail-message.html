@@ -51,7 +51,7 @@
           th:action="@{/invoices/payment-mail/{id}/send(id=${letter.id})}" method="post" class="mt-3" data-mail-submit>
         <div class="mb-3" th:if="${letter.repeat}">
             <p class="mb-1">В подборке есть счета, которые уже передавали на оплату или пытались отправить. Проверьте историю:</p>
-            <ul><li th:each="b:${letter.bills}" th:if="${b.repeat}"><a th:href="@{/invoices/payment-mail/invoice/{id}/history(id=${b.id})}" target="_blank" rel="noopener" th:text="${b.label}"></a></li></ul>
+            <ul><li th:each="b:${letter.bills}" th:if="${b.repeat}"><a class="text-break" th:href="@{/invoices/payment-mail/invoice/{id}/history(id=${b.id})}" target="_blank" rel="noopener" th:text="${b.label}"></a></li></ul>
             <label class="form-check-label"><input class="form-check-input" type="checkbox" name="confirmRepeat" value="true" required> Подтверждаю повторную отправку</label>
         </div>
         <button class="btn btn-primary">Отправить в бухгалтерию</button>

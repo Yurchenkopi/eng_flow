@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
+import ru.yurch.engflow.controller.CatalogItemController;
 import ru.yurch.engflow.controller.ProjectItemController;
 import ru.yurch.engflow.model.CatalogItem;
 import ru.yurch.engflow.model.ItemSupplier;
@@ -50,6 +51,8 @@ class CatalogAndConfigurationServiceTest {
     @Autowired
     ProjectItemController projectItemController;
     @Autowired
+    CatalogItemController catalogItemController;
+    @Autowired
     MeasurementUnitRepository units;
     @Autowired
     OrganizationRepository organizations;
@@ -71,6 +74,17 @@ class CatalogAndConfigurationServiceTest {
         assertThat(catalogService.autocomplete("vat-10")).extracting(CatalogItem::getId).contains(valve.getId());
         assertThat(catalogService.autocomplete("КЛАПАН")).extracting(CatalogItem::getId).contains(valve.getId());
         assertThat(catalogService.autocomplete("труба")).extracting(CatalogItem::getId).contains(tube.getId());
+    }
+
+    @Test
+    void firstCatalogChoiceCarriesThePersistedUnitAndInputStep() {
+        assertThat(catalogItemController.autocomplete("VAT-10")).singleElement().satisfies(
+                choice -> assertThat(choice).containsEntry("unit", "шт.").containsEntry("quantityStep", "1"));
+        CatalogItem cable = item("QTY-CABLE", "Кабель", "Example");
+        cable.setMeasurementUnit(unit("м"));
+        catalogService.create(cable);
+        assertThat(catalogItemController.autocomplete("QTY-CABLE")).singleElement().satisfies(
+                choice -> assertThat(choice).containsEntry("unit", "м").containsEntry("quantityStep", "0.1"));
     }
 
     @Test
@@ -389,7 +403,11 @@ class CatalogAndConfigurationServiceTest {
         Project mProject = project("ИТ710.00.00.000");
         ProjectItem m = projectItem(mProject, meters);
         m.getAllocations().getFirst().setQuantity(new BigDecimal("0.3"));
-        assertThat(projectItemService.create(mProject.getId(), m).getRequiredQuantity()).isEqualByComparingTo("0.3");
+        ProjectItem saved = projectItemService.create(mProject.getId(), m);
+        assertThat(saved.getRequiredQuantity()).isEqualByComparingTo("0.3");
+        ProjectItem edited = projectItem(mProject, meters);
+        edited.getAllocations().getFirst().setQuantity(new BigDecimal("0.32"));
+        assertThatThrownBy(() -> projectItemService.update(mProject.getId(), saved.getId(), edited)).hasMessageContaining("шагу");
     }
 
     @Test

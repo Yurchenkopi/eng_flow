@@ -49,7 +49,11 @@ public class CatalogItemService {
     }
 
     public CatalogItem findById(Long id) {
-        return repository.findById(id).orElseThrow(() -> new IllegalArgumentException("Изделие не найдено: " + id));
+        return findOptional(id).orElseThrow(() -> new IllegalArgumentException("Изделие не найдено: " + id));
+    }
+
+    public java.util.Optional<CatalogItem> findOptional(Long id) {
+        return repository.findById(id);
     }
 
     public void initializeSuppliers(java.util.Collection<Long> ids) {

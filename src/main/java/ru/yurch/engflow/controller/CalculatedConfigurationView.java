@@ -1,6 +1,9 @@
 package ru.yurch.engflow.controller;
 
 import java.util.List;
+import java.util.LinkedHashSet;
+import ru.yurch.engflow.service.ProjectCostCalculationService;
+import ru.yurch.engflow.service.ProjectCostCalculationService.Selection;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.springframework.ui.Model;
@@ -18,16 +21,19 @@ public class CalculatedConfigurationView {
     private final SupplierInvoiceService invoices;
     private final OrganizationService organizations;
     private final ru.yurch.engflow.security.AccessService access;
+    private final ProjectCostCalculationService costs;
 
     public CalculatedConfigurationView(
             CalculatedConfigurationService configuration,
             SupplierInvoiceService invoices,
             OrganizationService organizations,
-            ru.yurch.engflow.security.AccessService access) {
+            ru.yurch.engflow.security.AccessService access,
+            ProjectCostCalculationService costs) {
         this.configuration = configuration;
         this.invoices = invoices;
         this.organizations = organizations;
         this.access = access;
+        this.costs = costs;
     }
 
     void populate(
@@ -43,19 +49,39 @@ public class CalculatedConfigurationView {
         model.addAttribute("statuses", ProcurementStatus.values());
         model.addAttribute("suppliers", organizations.findSuppliers());
         var lineIds = selected.stream().map(ContractLine::getId).toList();
-        var costKeys = new java.util.HashSet<>(filter.costItems() == null ? List.of() : filter.costItems());
-        if (!costKeys.isEmpty()) {
-            var visible = view.rows().stream().flatMap(row -> row.parts().stream())
-                    .map(part -> part.source().lineId() + ":" + part.source().itemId()).collect(Collectors.toSet());
-            costKeys.retainAll(visible);
+        var requested = filter.costItems();
+        var costKeys = new LinkedHashSet<String>();
+        if (requested != null && status == ContractStatus.DRAFT) {
+            model.addAttribute("costNotice", "Расчёт по договорам доступен для действующих договоров.");
+        } else if (requested != null) {
+            var selection = selectedCosts(view, requested);
+            selection.forEach(part -> costKeys.add(part.contractLineId() + ":" + part.projectItemId()));
+            if (selection.isEmpty()) {
+                model.addAttribute("costNotice", "Выбранные позиции отсутствуют в текущем представлении. Выберите позиции заново.");
+            } else {
+                model.addAttribute("costCalculation", costs.forSelection(selection));
+                if (costKeys.size() != new LinkedHashSet<>(requested).size()) {
+                    model.addAttribute("costNotice", "Позиции, скрытые фильтрами или исключённые из контекста, не включены в расчёт.");
+                }
+            }
+        } else {
+            model.addAttribute("cost", invoices.contractCosts(lineIds));
         }
         model.addAttribute("costSelection", costKeys);
-        model.addAttribute("cost", invoices.contractCosts(lineIds, costKeys));
         model.addAttribute("configurationPath", base);
         model.addAttribute("selectionKey", base + ":" + selected.stream().map(l -> l.getId().toString()).sorted()
                 .collect(Collectors.joining(",")) + ":" + status);
         model.addAttribute("planning", status == ContractStatus.DRAFT);
         model.addAttribute("canBuy", status == ContractStatus.ACTIVE
                 && selected.stream().map(l -> l.getProject().getId()).distinct().anyMatch(access::project));
+    }
+
+    static List<Selection> selectedCosts(CalculatedConfigurationService.View view, List<String> requested) {
+        var keys = new LinkedHashSet<>(requested);
+        return view.rows().stream().flatMap(row -> row.parts().stream())
+                .filter(part -> keys.contains(part.source().lineId() + ":" + part.source().itemId()))
+                .map(part -> new Selection(part.source().projectId(), part.source().lineId(),
+                        part.source().itemId(), part.visible()))
+                .toList();
     }
 }

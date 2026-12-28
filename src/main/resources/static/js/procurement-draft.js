@@ -17,10 +17,11 @@ document.querySelectorAll('[data-procurement-options]').forEach(editor => {
         tr.append(td);
         return td;
     };
+    const displayQuantity = value => String(value).replace('.', ',');
     function render() {
         const available = options.filter(option => !draft.has(String(option.id)));
         choice.replaceChildren(new Option('Выберите позицию', ''));
-        available.forEach(option => choice.add(new Option(option.label + ' · остаток ' + option.remaining + ' ' + option.unit, option.id)));
+        available.forEach(option => choice.add(new Option(option.label + ' · остаток ' + displayQuantity(option.remaining) + ' ' + option.unit, option.id)));
         add.disabled = available.length === 0;
         all.disabled = available.length === 0 || (!fixed && contract?.value === '0');
         all.textContent = 'Добавить все позиции (' + available.length + ')';
@@ -41,8 +42,9 @@ document.querySelectorAll('[data-procurement-options]').forEach(editor => {
             input.className = 'form-control form-control-sm';
             input.value = entry.quantity;
             input.required = true;
-            input.min = option?.step || '0.0001';
-            input.step = option?.step || '0.0001';
+            input.disabled = !option;
+            input.min = option?.step ?? '';
+            input.step = option?.step ?? 'any';
             if (option) input.max = option.remaining;
             input.addEventListener('input', () => entry.quantity = input.value);
             const hidden = document.createElement('input');
@@ -51,7 +53,7 @@ document.querySelectorAll('[data-procurement-options]').forEach(editor => {
             hidden.value = id;
             cells(row).append(input, hidden);
             cells(row, option?.unit || '—');
-            cells(row, option?.remaining ?? '—');
+            cells(row, option ? displayQuantity(option.remaining) : '—');
             const remove = document.createElement('button');
             remove.type = 'button';
             remove.className = 'btn btn-outline-danger btn-sm';

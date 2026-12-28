@@ -37,6 +37,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.model;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -89,7 +90,10 @@ class InvoicePaymentMailMvcTest {
         mvc.perform(post(SETTINGS).with(user(ADMIN)).with(csrf()).param("address", ADDRESS).param("note", "Основной")
                 .param("selectedByDefault", "true")).andExpect(redirectedUrl(SETTINGS));
         long id = db.queryForObject("select id from accounting_recipients where address=?", Long.class, ADDRESS);
-        mvc.perform(get(SETTINGS).with(user(ADMIN))).andExpect(status().isOk());
+        var page = mvc.perform(get(SETTINGS).with(user(ADMIN))).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(page).containsPattern("(?s)Почтовый аккаунт.*Мои подписи.*Общие шаблоны писем.*Бухгалтерия")
+                .contains("aria-current=\"page\">Бухгалтерия", ADDRESS);
         mvc.perform(post(SETTINGS).with(user(ADMIN)).with(csrf()).param("id", Long.toString(id))
                 .param("address", "new@example.test")).andExpect(redirectedUrl(SETTINGS));
         assertThat(db.queryForObject("select address from accounting_recipients where id=?", String.class, id))
@@ -120,6 +124,43 @@ class InvoicePaymentMailMvcTest {
                 .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
         assertThat(page).contains(ADDRESS, "ИТ123 СЧЕТА", "supplier.pdf", "Без подписи", BASE + "/files/51", "engineer@example.test")
                 .doesNotContain("Отправить в бухгалтерию");
+        verifyNoInteractions(mail, transport);
+    }
+
+    @Test
+    void multipleDefaultsArePrefilledAndChangingRecipientsDoesNotChangeDirectory() throws Exception {
+        String second = "invoice-desk@example.test";
+        String optional = "optional@example.test";
+        String manual = "manual@example.test";
+        mvc.perform(post(SETTINGS).with(user(ADMIN)).with(csrf()).param("address", ADDRESS)
+                .param("selectedByDefault", "true")).andExpect(redirectedUrl(SETTINGS));
+        mvc.perform(post(SETTINGS).with(user(ADMIN)).with(csrf()).param("address", second)
+                .param("selectedByDefault", "true")).andExpect(redirectedUrl(SETTINGS));
+        mvc.perform(post(SETTINGS).with(user(ADMIN)).with(csrf()).param("address", optional)).andExpect(redirectedUrl(SETTINGS));
+        when(composer.compose(IDS)).thenReturn(new Composition("ИТ123 СЧЕТА", "",
+                List.of(new Bill(51, "Счёт № 51", "supplier.pdf", 1024, true, false)), List.of(7L)));
+        String defaults = ADDRESS + "\n" + second;
+        mvc.perform(get(BASE + "/prepare").param("invoiceIds", "51").with(user(LEAD))).andExpect(status().isOk())
+                .andExpect(model().attribute("recipientText", defaults));
+        mvc.perform(post(BASE + "/revise").param("invoiceIds", "51").param("recipientText", manual)
+                .with(user(LEAD)).with(csrf())).andExpect(status().isOk()).andExpect(model().attribute("recipientText", manual));
+        mvc.perform(get(BASE + "/prepare").param("invoiceIds", "51").with(user(LEAD))).andExpect(status().isOk())
+                .andExpect(model().attribute("recipientText", defaults));
+        assertThat(db.queryForList("select address from accounting_recipients order by id", String.class))
+                .containsExactly(ADDRESS, second, optional);
+        verifyNoInteractions(mail, transport);
+    }
+
+    @Test
+    void emptyDefaultsOfferAnAdminSettingsLinkOnlyToAdmin() throws Exception {
+        when(composer.compose(IDS)).thenReturn(new Composition("ИТ123 СЧЕТА", "",
+                List.of(new Bill(51, "Счёт № 51", "supplier.pdf", 1024, true, false)), List.of(7L)));
+        var adminPage = mvc.perform(get(BASE + "/prepare").param("invoiceIds", "51").with(user(ADMIN))).andExpect(status().isOk())
+                .andExpect(model().attribute("recipientText", "")).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(adminPage).contains(SETTINGS, "Адреса бухгалтерии по умолчанию не настроены");
+        var engineerPage = mvc.perform(get(BASE + "/prepare").param("invoiceIds", "51").with(user(LEAD))).andExpect(status().isOk())
+                .andExpect(model().attribute("recipientText", "")).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(engineerPage).contains("обратитесь к администратору").doesNotContain(SETTINGS);
         verifyNoInteractions(mail, transport);
     }
 

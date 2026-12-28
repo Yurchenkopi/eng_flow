@@ -2,6 +2,13 @@ package ru.yurch.engflow.controller;
 
 import java.math.BigDecimal;
 import java.util.stream.Collectors;
+import java.util.List;
+import java.util.Map;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.bind.annotation.RequestBody;
+import ru.yurch.engflow.service.ProcurementLineBatch;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -80,7 +87,8 @@ public class ProcurementController {
                 procurements.stream().collect(Collectors.toMap(Procurement::getId, p -> service.lineCount(p.getId()))));
         model.addAttribute("invoiceCounts",
                 procurements.stream().collect(Collectors.toMap(Procurement::getId, p -> service.invoiceCount(p.getId()))));
-        model.addAttribute("statuses", procurements.stream().collect(Collectors.toMap(Procurement::getId, service::status)));
+        model.addAttribute("statuses", service.statusesFor(procurements));
+        model.addAttribute("requestStates", service.requestStatesFor(procurements));
         return "procurements/list";
     }
 
@@ -143,6 +151,21 @@ public class ProcurementController {
             return new AvailableOption(a.item().getId(), java.util.Objects.toString(item.getDesignation(), "") + " — " + item.getName(),
                     a.remaining(), item.getQuantityStep(), item.getUnit());
         }).toList();
+    }
+
+    @ResponseBody
+    @PostMapping(value = "/{id}/lines/batch", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<?> saveLines(@PathVariable Long projectId, @PathVariable Long id, @RequestBody ProcurementLineBatch.Form form) {
+        try {
+            service.saveLines(projectId, id, form);
+            return ResponseEntity.ok(Map.of("saved", true));
+        } catch (ProcurementLineBatch.Invalid ex) {
+            return ResponseEntity.status(422).body(Map.of("message", ex.getMessage(), "errors", List.of(ex.problem())));
+        } catch (IllegalStateException ex) {
+            return ResponseEntity.status(409).body(Map.of("message", ex.getMessage()));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(422).body(Map.of("message", ex.getMessage()));
+        }
     }
 
     @PostMapping("/{id}/lines/bulk")
@@ -276,13 +299,17 @@ public class ProcurementController {
         model.addAttribute("financialSummary", invoices.financialSummary(id));
         model.addAttribute("deliveries", deliveries.findByProcurement(projectId, id));
         model.addAttribute("status", service.status(procurement));
-        model.addAttribute("rfqCovered", service.requestedFor(id));
-        model.addAttribute("newLine", new ProcurementLine());
+        model.addAttribute("rfqState", service.requestState(id));
+        model.addAttribute("lineRevision", ProcurementLineBatch.revision(procurement, procurementLines));
         model.addAttribute("projectItems", availableItems);
         model.addAttribute("remainingToPlan", remainingToPlan);
         model.addAttribute("lineMax", procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, service::maxAllowed)));
-        model.addAttribute("lineEditable",
-                procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, service::isLineQuantityEditable)));
+        var minimums = service.minimumQuantities(id);
+        model.addAttribute("lineMinimums", minimums);
+        model.addAttribute("inputMinimums", procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, line -> {
+            var step = line.getProjectItem().getCatalogItem().getQuantityStep();
+            return minimums.getOrDefault(line.getId(), step).divide(step, 0, java.math.RoundingMode.CEILING).multiply(step).max(step);
+        })));
         model.addAttribute("lineProgress",
                 procurementLines.stream().collect(Collectors.toMap(ProcurementLine::getId, deliveries::progress)));
         return "procurements/details";
@@ -319,16 +346,40 @@ public class ProcurementController {
     }
 
     @PostMapping("/{id}/rfq-sent")
-    public String markRfq(@PathVariable Long projectId, @PathVariable Long id, RedirectAttributes redirect) {
-        service.markRfqSent(projectId, id);
-        redirect.addFlashAttribute("successMessage", "Запрос отмечен как отправленный");
+    public String markRfq(
+            @PathVariable Long projectId,
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean confirmed,
+            RedirectAttributes redirect) {
+        if (!confirmed) {
+            redirect.addFlashAttribute("errorMessage", "Подтвердите, что запрос уже отправлен вне EngFlow");
+            return redirect(projectId, id);
+        }
+        try {
+            service.markRfqSent(projectId, id);
+            redirect.addFlashAttribute("successMessage", "Запрос отмечен вручную. Электронное письмо не отправлялось");
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            redirect.addFlashAttribute("errorMessage", ex.getMessage());
+        }
         return redirect(projectId, id);
     }
 
     @PostMapping("/{id}/rfq-sent/cancel")
-    public String cancelRfq(@PathVariable Long projectId, @PathVariable Long id, RedirectAttributes redirect) {
-        service.cancelRfqSent(projectId, id);
-        redirect.addFlashAttribute("successMessage", "Отметка об отправке запроса отменена");
+    public String cancelRfq(
+            @PathVariable Long projectId,
+            @PathVariable Long id,
+            @RequestParam(defaultValue = "false") boolean confirmed,
+            RedirectAttributes redirect) {
+        if (!confirmed) {
+            redirect.addFlashAttribute("errorMessage", "Подтвердите отмену отметки о запросе");
+            return redirect(projectId, id);
+        }
+        try {
+            service.cancelRfqSent(projectId, id);
+            redirect.addFlashAttribute("successMessage", "Отметка о запросе отменена. История отправки сохранена");
+        } catch (IllegalStateException | IllegalArgumentException ex) {
+            redirect.addFlashAttribute("errorMessage", ex.getMessage());
+        }
         return redirect(projectId, id);
     }
 

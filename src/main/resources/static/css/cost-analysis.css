@@ -1,0 +1,23 @@
+.cost-value { text-align: right; }
+.cost-amount { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cost-warning, .cost-native { display: block; font-size: .76rem; font-weight: normal; color: var(--text-muted); overflow-wrap: anywhere; }
+.cost-warning { color: var(--bs-warning-text-emphasis, var(--text-muted)); }
+.cost-summary { display: inline-flex; flex-direction: column; align-items: flex-start; margin-bottom: .35rem; }
+.cost-summary .cost-value { text-align: left; }
+.cost-summary .cost-amount { font-size: 1.4rem; font-weight: 650; }
+.cost-source-list { max-width: 24rem; font-size: .85rem; }
+.cost-source-list summary { cursor: pointer; color: var(--accent); }
+.cost-source-list ul { padding-left: 1.15rem; overflow-wrap: anywhere; }
+.cost-source-list li + li { margin-top: .55rem; }
+.project-cost-toggle { border: 0; background: transparent; padding: .18rem .35rem; color: var(--accent); }
+.project-cost-toggle::before { content: ''; display: inline-block; vertical-align: .1em; border: .3em solid transparent; border-right: 0; border-left-color: currentColor; }
+.project-cost-toggle[aria-expanded=true]::before { transform: rotate(90deg); }
+.project-cost-detail[hidden] { display: none; }
+.project-cost-detail > td { background: var(--app-bg, var(--surface)); padding: .6rem 1rem .7rem 2rem; }
+.project-cost-table { max-width: 100%; }
+.project-cost-table td, .project-cost-table th { font-size: .83rem; }
+.contract-cost-line + .contract-cost-line { border-top: 1px solid var(--component-border); margin-top: .3rem; padding-top: .3rem; }
+.contract-cost-line > .cell-meta { text-align: right; }
+.cost-price-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 2rem; }
+.cost-latest { font-size: 1.2rem; }
+.price-history-latest { font-weight: 650; }

@@ -19,17 +19,15 @@
         const entries = new Map();
         for (const row of compose.querySelectorAll('[data-catalog]')) {
             const input = row.querySelector('[name=quantity]');
-            if (!/^\d+(\.\d{1,4})?$/.test(input.value)) continue;
-            const [whole, frac = ''] = input.value.split('.');
-            const scaled = BigInt(whole) * 10000n + BigInt(frac.padEnd(4, '0'));
+            const scaled = EngFlowQuantity.parse(input.value);
+            if (scaled === null) continue;
             const {catalog, designation, name: item, unit} = row.dataset;
             const entry = entries.get(catalog) || {designation: designation || '', item, unit, amount: 0n};
             entry.amount += scaled;
             entries.set(catalog, entry);
         }
         const rendered = [...entries.values()].map(({designation, item, unit, amount}, index) => {
-            const frac = String(amount % 10000n).padStart(4, '0').replace(/0+$/, '');
-            return [String(index + 1), designation, item, (amount / 10000n) + (frac ? ',' + frac : '') + ' ' + unit];
+            return [String(index + 1), designation, item, EngFlowQuantity.display(amount) + ' ' + unit];
         });
         const rows = compose.querySelector('[data-external-rows]');
         rows.replaceChildren(...rendered.map(values => {
@@ -83,7 +81,9 @@
             if (e.target.matches('[name=additional]')) {
                 const q = e.target.closest('tr').querySelector('[name=quantity]');
                 q.max = e.target.checked ? e.target.dataset.remaining : e.target.dataset.repeat;
-                q.value = Math.min(Number(q.max), Number(e.target.dataset.suggested));
+                const max = EngFlowQuantity.parse(q.max);
+                const suggested = EngFlowQuantity.parse(e.target.dataset.suggested);
+                if (max !== null && suggested !== null) q.value = EngFlowQuantity.text(max < suggested ? max : suggested);
                 refreshHints();
             } else {
                 count();

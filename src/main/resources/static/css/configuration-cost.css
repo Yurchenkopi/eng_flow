@@ -1,0 +1,41 @@
+ .configuration-cost {
+    margin: .75rem 0;
+    padding: 1rem;
+    min-width: 0;
+}
+.configuration-cost h2 {
+    font-size: 1.15rem;
+}
+.configuration-cost-totals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 2rem;
+    margin: .85rem 0;
+}
+.configuration-cost-totals > div {
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+}
+.configuration-cost-totals .cost-value {
+    font-size: 1.2rem;
+}
+.configuration-cost-table summary {
+    cursor: pointer;
+}
+.configuration-cost-table .cost-source-list {
+    max-width: 34rem;
+    padding: .5rem .3rem;
+    overflow-wrap: anywhere;
+}
+.configuration-cost-table td.text-end {
+    white-space: normal;
+    min-width: 6rem;
+}
+.configuration-cost-table td:first-child {
+    min-width: 13rem;
+}
+
+.configuration-workspace .configuration-cost .table-responsive {
+    overflow-x: auto;
+}

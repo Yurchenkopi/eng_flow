@@ -103,6 +103,20 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
             + "line.procurementLine.id=:procurementLineId")
     BigDecimal allocatedByProcurementLine(@Param("procurementLineId") Long procurementLineId);
 
+    @Query(value = """
+            select i.id from supplier_invoices i where exists
+            (select 1 from supplier_invoice_lines l where l.supplier_invoice_id=i.id and l.id in (:ids))
+            order by i.id for update
+            """, nativeQuery = true)
+    List<Long> lockInvoicesForLines(@Param("ids") Collection<Long> ids);
+
+    @Query("select l.id,l.quantity from SupplierInvoiceLine l where l.id in (:ids)")
+    List<Object[]> currentLineQuantities(@Param("ids") Collection<Long> ids);
+
+    @Query("select l.procurementLine.id,sum(l.quantity) from SupplierInvoiceLine l "
+            + "where l.procurementLine.procurement.id=:procurementId group by l.procurementLine.id")
+    List<Object[]> allocatedForProcurement(@Param("procurementId") Long procurementId);
+
     @Query("select coalesce(sum(line.quantity),0) from SupplierInvoiceLine line where "
             + "line.procurementLine.projectItem.id=:projectItemId and line.supplierInvoice.paymentSubmittedDate is "
             + "not null")
@@ -140,6 +154,53 @@ public interface SupplierInvoiceLineRepository extends JpaRepository<SupplierInv
     List<SupplierInvoiceLine> findForProjectItems(
             @Param("projectId") Long projectId,
             @Param("projectItemIds") Collection<Long> projectItemIds);
+
+    @EntityGraph(
+            attributePaths = {
+                    "supplierInvoice.supplier",
+                    "procurementLine.procurement.project",
+                    "procurementLine.procurement.contractLine.contract",
+                    "procurementLine.projectItem.catalogItem.measurementUnit"})
+    @Query("""
+            select l from SupplierInvoiceLine l where l.procurementLine.procurement.project.id in :projectIds
+                and l.procurementLine.procurement.deletedAt is null
+            order by l.supplierInvoice.invoiceDate desc,l.supplierInvoice.id desc,l.id desc
+            """)
+    List<SupplierInvoiceLine> findCostLinesForProjects(@Param("projectIds") Set<Long> projectIds);
+
+    @EntityGraph(
+            attributePaths = {
+                    "supplierInvoice.supplier",
+                    "procurementLine.procurement.project",
+                    "procurementLine.procurement.contractLine.contract",
+                    "procurementLine.projectItem.catalogItem.measurementUnit"})
+    @Query("""
+            select l from SupplierInvoiceLine l where l.procurementLine.projectItem.catalogItem.id in :catalogIds
+                and l.procurementLine.procurement.deletedAt is null and l.unitPrice is not null
+                and l.supplierInvoice.invoiceDate is not null
+            order by l.supplierInvoice.invoiceDate desc,l.supplierInvoice.id desc,l.id desc
+            """)
+    List<SupplierInvoiceLine> findPriceHistory(@Param("catalogIds") Set<Long> catalogIds);
+
+    @EntityGraph(
+            attributePaths = {
+                    "supplierInvoice.supplier",
+                    "procurementLine.procurement.project",
+                    "procurementLine.procurement.contractLine.contract",
+                    "procurementLine.projectItem.catalogItem.measurementUnit"})
+    @Query("""
+            select l from SupplierInvoiceLine l where l.procurementLine.projectItem.catalogItem.id in :catalogIds
+                and l.procurementLine.procurement.deletedAt is null and l.unitPrice is not null
+                and l.supplierInvoice.invoiceDate is not null
+                and not exists (select newer.id from SupplierInvoiceLine newer
+                    where newer.procurementLine.projectItem.catalogItem.id=l.procurementLine.projectItem.catalogItem.id
+                      and newer.procurementLine.procurement.deletedAt is null and newer.unitPrice is not null
+                      and (newer.supplierInvoice.invoiceDate > l.supplierInvoice.invoiceDate
+                        or (newer.supplierInvoice.invoiceDate = l.supplierInvoice.invoiceDate and
+                            (newer.supplierInvoice.id > l.supplierInvoice.id
+                              or (newer.supplierInvoice.id=l.supplierInvoice.id and newer.id>l.id)))))
+            """)
+    List<SupplierInvoiceLine> findLatestCostPrices(@Param("catalogIds") Set<Long> catalogIds);
 
     @Query("""
             select l.procurementLine.projectItem.id, l.plannedDeliveryDate, l.supplierInvoice.paidDate, l.deliveryTermType

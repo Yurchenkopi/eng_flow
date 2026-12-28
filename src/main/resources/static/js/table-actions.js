@@ -77,7 +77,7 @@ function bindTableActions(root = document) {
             updateTableActions();
         });
     });
-    root.querySelectorAll('form[data-confirm],form[data-copy-selection]').forEach(form => {
+    root.querySelectorAll('form[data-confirm]:not([data-status-on]):not([data-status-off]),form[data-copy-selection]').forEach(form => {
         form.addEventListener('submit', event => {
             const selector = form.dataset.copySelection;
             const formBoxes = [...form.elements].filter(element => element.type === 'checkbox');

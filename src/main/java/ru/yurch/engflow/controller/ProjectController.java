@@ -1,6 +1,7 @@
 package ru.yurch.engflow.controller;
 
 import jakarta.validation.Valid;
+import java.util.Map;
 import ru.yurch.engflow.service.ContractService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Controller;
@@ -39,6 +40,7 @@ public class ProjectController {
     private final OrganizationService organizationService;
     private final ProjectItemService projectItemService;
     private final ru.yurch.engflow.service.DashboardService dashboard;
+    private final ru.yurch.engflow.service.ProjectCostCalculationService costs;
 
     public ProjectController(
             ContractService contracts,
@@ -47,7 +49,8 @@ public class ProjectController {
             ProjectService projectService,
             OrganizationService organizationService,
             ProjectItemService projectItemService,
-            ru.yurch.engflow.service.DashboardService dashboard) {
+            ru.yurch.engflow.service.DashboardService dashboard,
+            ru.yurch.engflow.service.ProjectCostCalculationService costs) {
         this.contracts = contracts;
         this.access = access;
         this.users = users;
@@ -55,6 +58,7 @@ public class ProjectController {
         this.organizationService = organizationService;
         this.projectItemService = projectItemService;
         this.dashboard = dashboard;
+        this.costs = costs;
     }
 
     @ModelAttribute
@@ -90,6 +94,13 @@ public class ProjectController {
         model.addAttribute("projects", projects);
         boolean contractView = "contracts".equals(view);
         model.addAttribute("contractView", contractView);
+        var projectCosts = costs.forProjects(projects.stream().map(Project::getId).toList());
+        model.addAttribute("projectCosts", projectCosts);
+        Map<Long, ru.yurch.engflow.service.ProjectCostCalculation.ContractCost> contractCosts = new java.util.LinkedHashMap<>();
+        projectCosts.values().forEach(summary -> summary.contracts().forEach(cost -> {
+            contractCosts.put(cost.contractLineId(), cost);
+        }));
+        model.addAttribute("contractCosts", contractCosts);
         if (contractView) {
             var ids = projects.stream().map(Project::getId).collect(java.util.stream.Collectors.toSet());
             var rows = contractRows.stream().filter(line -> ids.contains(line.getProject().getId())).toList();

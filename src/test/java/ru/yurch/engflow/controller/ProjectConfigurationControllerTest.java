@@ -49,7 +49,7 @@ class ProjectConfigurationControllerTest {
                 null, null, null, null, null, null, null, null, "name", "asc");
         when(configuration.engineering(List.of(), List.of(item), filter, "COST", Map.of()))
                 .thenReturn(new ru.yurch.engflow.service.CalculatedConfigurationService.EngineeringView(
-                        List.of(item), Map.of(), Map.of(), List.of(), java.util.Set.of(), Map.of(), Map.of()));
+                        List.of(item), Map.of(2L, BigDecimal.ONE), Map.of(), List.of(), java.util.Set.of(), Map.of(), Map.of()));
         when(items.search(1L, null, null, null, "name", "asc")).thenReturn(List.of(item));
         when(assemblies.findByProject(1L)).thenReturn(List.of());
         when(transferActs.transferredByProject(1L)).thenReturn(Map.of());
@@ -59,12 +59,13 @@ class ProjectConfigurationControllerTest {
         when(costs.plannedDeliveries(org.mockito.ArgumentMatchers.eq(1L), org.mockito.ArgumentMatchers.anyCollection(),
                 org.mockito.ArgumentMatchers.anyMap())).thenReturn(Map.of());
         ProjectCostCalculation calculation = new ProjectCostCalculation(List.of(), Map.of("RUB", new BigDecimal("125.50")), 0, 0);
-        when(costs.forLines(1L, List.of(), List.of(2L))).thenReturn(calculation);
+        var selection = new ProjectCostCalculationService.Selection(1L, null, 2L, BigDecimal.ONE);
+        when(costs.forSelection(List.of(selection))).thenReturn(calculation);
 
         ExtendedModelMap model = new ExtendedModelMap();
-        assertThat(controller.calculateCost(1L, List.of(2L), model)).isEqualTo("project-items/configuration");
+        assertThat(controller.calculateCost(1L, List.of(2L), false, null, filter, model)).isEqualTo("project-items/configuration");
 
-        verify(costs).forLines(1L, List.of(), List.of(2L));
+        verify(costs).forSelection(List.of(selection));
         assertThat(model.get("costCalculation")).isSameAs(calculation);
         assertThat(model.get("selectedCostItemIds")).isEqualTo(List.of(2L));
         assertThat(model.get("errorMessage")).isNull();

@@ -181,14 +181,14 @@ public class SupplierInvoiceService {
     public SupplierInvoice update(Long id, SupplierInvoice value, MultipartFile file) {
         lockInvoice(id);
         SupplierInvoice current = find(id);
-        ensureOrderedQuantityIsNotReducedBelowReceived(current, value.getPaymentSubmittedDate());
         current.setInvoiceNumber(value.getInvoiceNumber());
         current.setInvoiceDate(value.getInvoiceDate());
-        current.setCurrencyCode(value.getCurrencyCode());
-        if (current.getPaymentSubmittedDate() == null && value.getPaymentSubmittedDate() != null) {
-            submissionAuthor(current);
+        String currency = CurrencySupport.normalize(value.getCurrencyCode());
+        if (!currency.equals(current.getCurrencyCode()) || value.exchangeRateSpecified()) {
+            current.setExchangeRate(value.getExchangeRate());
+            current.setExchangeRateDate(value.getExchangeRateDate());
         }
-        current.setPaymentSubmittedDate(value.getPaymentSubmittedDate());
+        current.setCurrencyCode(currency);
         current.setNotes(trim(value.getNotes()));
         normalize(current);
         String previousStorageKey = current.getFileStorageName();
@@ -221,8 +221,62 @@ public class SupplierInvoiceService {
     public void submitForPayment(Long id) {
         lockInvoice(id);
         SupplierInvoice invoice = find(id);
-        submissionAuthor(invoice);
-        invoice.setPaymentSubmittedDate(LocalDate.now());
+        submitIfNeeded(invoice);
+    }
+
+    private void submitIfNeeded(SupplierInvoice invoice) {
+        if (invoice.getPaymentSubmittedDate() == null) {
+            submissionAuthor(invoice);
+            invoice.setPaymentSubmittedDate(LocalDate.now());
+            recalculateDeliveryDates(invoice);
+        }
+    }
+
+    public record PaymentControl(long revision, java.time.OffsetDateTime cancelledAt, String cancelledBy, String lockedReason) {
+    }
+
+    public PaymentControl paymentControl(Long id) {
+        String reason = InvoiceMailStore.isSending(jdbc, id)
+                ? "Отправка счёта выполняется"
+                : !deliveryLines.totals(Set.of(id)).isEmpty() ? "По счёту зарегистрирован приход" : null;
+        return jdbc.query("""
+                select id,cancelled_at,cancelled_by_name from invoice_payment_cancellations
+                where invoice_id=? order by id desc limit 1
+                """, (rs, row) -> new PaymentControl(rs.getLong(1), rs.getObject(2, java.time.OffsetDateTime.class),
+                rs.getString(3), reason), id).stream().findFirst().orElse(new PaymentControl(0, null, null, reason));
+    }
+
+    @Transactional
+    public void setPaymentSubmission(Long id, boolean submitted, long expectedRevision) {
+        lockInvoice(id);
+        var invoice = find(id);
+        long revision = jdbc.queryForObject("select coalesce(max(id),0) from invoice_payment_cancellations where invoice_id=?",
+                Long.class, id);
+        if (revision != expectedRevision) {
+            throw new IllegalStateException("Статус счёта изменился. Обновите карточку.");
+        }
+        if (submitted) {
+            submitIfNeeded(invoice);
+            return;
+        }
+        if (invoice.getPaymentSubmittedDate() == null) {
+            return;
+        }
+        ensureOrderedQuantityIsNotReducedBelowReceived(invoice, null);
+        var actor = currentUser.require();
+        var submittedAt = invoice.getPaymentSubmittedAt() == null
+                ? null
+                : invoice.getPaymentSubmittedAt().atOffset(java.time.ZoneOffset.UTC);
+        jdbc.update("""
+                insert into invoice_payment_cancellations(invoice_id,submitted_date,submitted_at,submitted_by_id,
+                submitted_by_name,cancelled_at,cancelled_by_id,cancelled_by_name)
+                values(?,?,?,?,?,current_timestamp,?,?)
+                """, id, invoice.getPaymentSubmittedDate(), submittedAt, invoice.getPaymentSubmittedById(),
+                invoice.getPaymentSubmittedByName(), actor.id(), actor.fullName());
+        invoice.setPaymentSubmittedDate(null);
+        invoice.setPaymentSubmittedAt(null);
+        invoice.setPaymentSubmittedById(null);
+        invoice.setPaymentSubmittedByName(null);
         recalculateDeliveryDates(invoice);
     }
 
@@ -249,6 +303,167 @@ public class SupplierInvoiceService {
         lines.deleteBySupplierInvoiceId(id);
         invoices.delete(invoice);
         deleteAfterCommit(storageKey);
+    }
+
+    private Map<Long, BigDecimal> allocatedForProcurement(Long procurementId) {
+        Map<Long, BigDecimal> amounts = new LinkedHashMap<>();
+        lines.allocatedForProcurement(procurementId).forEach(row -> amounts.put((Long) row[0], (BigDecimal) row[1]));
+        return amounts;
+    }
+
+    private static BigDecimal allowance(ProcurementLine source, BigDecimal current, Map<Long, BigDecimal> allocated) {
+        return source.getRequestedQuantity().subtract(allocated.getOrDefault(source.getId(), BigDecimal.ZERO)).add(current);
+    }
+
+    public Map<Long, BigDecimal> maxInvoiceQuantities(Long procurementId, List<SupplierInvoiceLine> visible) {
+        var allocated = allocatedForProcurement(procurementId);
+        Map<Long, BigDecimal> result = new LinkedHashMap<>();
+        visible.forEach(line -> result.put(line.getId(), allowance(line.getProcurementLine(), line.getQuantity(), allocated)));
+        return result;
+    }
+
+    /**
+     * The header serializes edits to this invoice; the order lock also serializes
+     * allocation across different invoices.
+     */
+    @Transactional
+    public void saveLines(Long projectId, Long procurementId, Long invoiceId, InvoiceLineBatch.Form form) {
+        lockHeader(invoiceId);
+        lockProcurement(procurementId);
+        if (!access.project(projectId)) {
+            throw new org.springframework.security.access.AccessDeniedException("Нет права изменять позиции этой закупки");
+        }
+        var invoice = find(projectId, procurementId, invoiceId);
+        var visible = lines(invoiceId, procurementId);
+        if (form == null || form.rows() == null) {
+            throw new IllegalArgumentException("Отсутствуют строки счёта");
+        }
+        if (!InvoiceLineBatch.revision(invoice, procurementId, visible).equals(form.revision())) {
+            throw new IllegalStateException("Данные счёта изменились. Сверьте введённые значения и обновите страницу.");
+        }
+        Map<Long, SupplierInvoiceLine> existing = new LinkedHashMap<>();
+        visible.forEach(line -> existing.put(line.getId(), line));
+        Map<Long, ProcurementLine> sources = new LinkedHashMap<>();
+        procurementLines.findByProcurementIdOrderByIdAsc(procurementId).forEach(line -> sources.put(line.getId(), line));
+        var allocated = allocatedForProcurement(procurementId);
+        var errors = new ArrayList<InvoiceLineBatch.Problem>();
+        var changes = new ArrayList<LineChange>();
+        Set<Long> usedSources = new LinkedHashSet<>();
+        Set<Long> usedIds = new LinkedHashSet<>();
+        for (int i = 0; i < form.rows().size(); i++) {
+            var row = form.rows().get(i);
+            if (row == null || !sources.containsKey(row.procurementLineId())) {
+                errors.add(new InvoiceLineBatch.Problem(i, "procurementLineId", "Выберите позицию текущей закупки"));
+                continue;
+            }
+            if (!usedSources.add(row.procurementLineId())) {
+                errors.add(new InvoiceLineBatch.Problem(i, "procurementLineId", "Позиция уже выбрана в этом счёте"));
+                continue;
+            }
+            var old = existing.get(row.id());
+            if (row.id() != null && (old == null || !old.getProcurementLine().getId().equals(row.procurementLineId())
+                    || !usedIds.add(row.id()))) {
+                errors.add(new InvoiceLineBatch.Problem(i, "id", "Строка не относится к этой позиции счёта и закупки"));
+                continue;
+            }
+            if (Boolean.TRUE.equals(row.deleted())) {
+                if (old == null) {
+                    errors.add(new InvoiceLineBatch.Problem(i, "deleted", "Можно удалить только сохранённую строку"));
+                } else {
+                    try {
+                        ensureLineQuantityNotBelowReceived(old, invoice, BigDecimal.ZERO);
+                        ensureLineIsNotUsedInMaterialTransfer(old);
+                        changes.add(new LineChange(old, null));
+                    } catch (IllegalStateException ex) {
+                        errors.add(new InvoiceLineBatch.Problem(i, "deleted", ex.getMessage()));
+                    }
+                }
+            } else {
+                var value = InvoiceLineBatch.values(row, i, errors);
+                var source = sources.get(row.procurementLineId());
+                value.setProcurementLine(source);
+                value.setSupplierInvoice(invoice);
+                validateBatchQuantity(i, source, value, old, allocated, errors);
+                if (old == null && invoice.getPaymentSubmittedDate() != null && !active(source.getProcurement())) {
+                    errors.add(new InvoiceLineBatch.Problem(i, "procurementLineId",
+                            "В переданный на оплату счёт нельзя добавить предварительную закупку"));
+                }
+                normalizeBatchTerm(i, value, invoice, errors);
+                changes.add(new LineChange(old, value));
+            }
+        }
+        if (!usedIds.equals(existing.keySet())) {
+            errors.add(new InvoiceLineBatch.Problem(-1, "rows",
+                    "Не все существующие строки учтены. Для удаления используйте действие в строке."));
+        }
+        if (!errors.isEmpty()) {
+            throw new InvoiceLineBatch.Invalid(errors);
+        }
+        for (var change : changes) {
+            if (change.value() == null) {
+                lines.delete(change.old());
+            } else {
+                if (change.old() == null) {
+                    lines.save(change.value());
+                } else {
+                    copyLineValues(change.old(), change.value());
+                }
+            }
+        }
+    }
+
+    private record LineChange(SupplierInvoiceLine old, SupplierInvoiceLine value) {
+    }
+
+    private void validateBatchQuantity(
+            int index,
+            ProcurementLine source,
+            SupplierInvoiceLine value,
+            SupplierInvoiceLine old,
+            Map<Long, BigDecimal> allocated,
+            List<InvoiceLineBatch.Problem> errors) {
+        if (value.getQuantity() == null) {
+            return;
+        }
+        try {
+            validateQuantity(value.getQuantity(), source);
+            var max = allowance(source, old == null ? BigDecimal.ZERO : old.getQuantity(), allocated);
+            if (value.getQuantity().compareTo(max) > 0) {
+                throw new IllegalArgumentException("Доступно по закупке: " + max.max(BigDecimal.ZERO).stripTrailingZeros().toPlainString());
+            }
+            if (old != null) {
+                ensureLineQuantityNotBelowReceived(old, value.getSupplierInvoice(), value.getQuantity());
+                ensureLineQuantityNotBelowMaterialTransfer(old, value.getQuantity());
+            }
+        } catch (IllegalArgumentException | IllegalStateException ex) {
+            errors.add(new InvoiceLineBatch.Problem(index, "quantity", ex.getMessage()));
+        }
+    }
+
+    private void normalizeBatchTerm(int index, SupplierInvoiceLine value, SupplierInvoice invoice, List<InvoiceLineBatch.Problem> errors) {
+        var type = value.getDeliveryTermType();
+        if (type == null || type == DeliveryTermType.FIXED_DATE && value.getPlannedDeliveryDate() == null
+                || type != DeliveryTermType.FIXED_DATE && value.getDeliveryTermDays() == null) {
+            return;
+        }
+        LocalDate base = invoice.deliveryBaseDate();
+        // Validate relative terms even before the invoice is submitted. The date itself
+        // must stay unset until submission.
+        LocalDate checkBase = base == null ? invoice.getInvoiceDate() : base;
+        if (type != DeliveryTermType.FIXED_DATE && calculateDate(checkBase, type, value.getDeliveryTermDays()).getYear() > 9999) {
+            errors.add(new InvoiceLineBatch.Problem(index, "deliveryTermDays", "Расчётная дата выходит за пределы допустимого года"));
+            return;
+        }
+        normalizeLine(value, base);
+    }
+
+    private void copyLineValues(SupplierInvoiceLine target, SupplierInvoiceLine source) {
+        target.setQuantity(source.getQuantity());
+        target.setUnitPrice(source.getUnitPrice());
+        target.setNotes(trim(source.getNotes()));
+        target.setDeliveryTermType(source.getDeliveryTermType());
+        target.setDeliveryTermDays(source.getDeliveryTermDays());
+        target.setPlannedDeliveryDate(source.getPlannedDeliveryDate());
     }
 
     @Transactional
@@ -321,12 +536,7 @@ public class SupplierInvoiceService {
         }
         ensureLineQuantityNotBelowReceived(line, invoice, value.getQuantity());
         ensureLineQuantityNotBelowMaterialTransfer(line, value.getQuantity());
-        line.setQuantity(value.getQuantity());
-        line.setUnitPrice(value.getUnitPrice());
-        line.setNotes(trim(value.getNotes()));
-        line.setDeliveryTermType(value.getDeliveryTermType());
-        line.setDeliveryTermDays(value.getDeliveryTermDays());
-        line.setPlannedDeliveryDate(value.getPlannedDeliveryDate());
+        copyLineValues(line, value);
         normalizeLine(line, invoice.deliveryBaseDate());
         return lines.save(line);
     }
@@ -509,16 +719,8 @@ public class SupplierInvoiceService {
     }
 
     private ProcurementFinancialSummary summarizeCosts(List<SupplierInvoiceLine> billed) {
-        Map<String, BigDecimal> totals = new LinkedHashMap<>();
-        int missing = 0;
-        for (SupplierInvoiceLine line : billed) {
-            if (line.getUnitPrice() == null) {
-                missing++;
-            } else {
-                totals.merge(line.getSupplierInvoice().getCurrencyCode(), line.getLineTotal(), BigDecimal::add);
-            }
-        }
-        return new ProcurementFinancialSummary(totals, missing);
+        var money = ProjectCostCalculationService.moneyForLines(billed);
+        return new ProcurementFinancialSummary(money.totals(), money.missingPrices());
     }
 
     public Map<Long, List<Project>> projectsForInvoices(List<SupplierInvoice> invoiceList) {
@@ -611,26 +813,25 @@ public class SupplierInvoiceService {
             throw new IllegalArgumentException("Укажите поставщика счета");
         }
         invoice.setCurrencyCode(CurrencySupport.normalize(invoice.getCurrencyCode()));
+        if (CurrencySupport.DEFAULT_CODE.equals(invoice.getCurrencyCode())) {
+            invoice.setExchangeRate(null);
+            invoice.setExchangeRateDate(null);
+        } else {
+            invoice.setExchangeRate(CurrencySupport.validateRate(invoice.getExchangeRate(), invoice.getExchangeRateDate()));
+        }
         invoice.setNotes(trim(invoice.getNotes()));
     }
 
     private InvoiceAmountSummary invoiceSummary(String currencyCode, List<SupplierInvoiceLine> invoiceLines) {
-        BigDecimal total = BigDecimal.ZERO;
-        int missing = 0;
-        for (SupplierInvoiceLine line : invoiceLines) {
-            if (line.getUnitPrice() == null) {
-                missing++;
-            } else {
-                total = total.add(line.getLineTotal());
-            }
-        }
+        var money = ProjectCostCalculationService.moneyForLines(invoiceLines);
+        BigDecimal total = money.totals().getOrDefault(currencyCode, BigDecimal.ZERO);
         var dates = invoiceLines.stream().map(SupplierInvoiceLine::getPlannedDeliveryDate).filter(java.util.Objects::nonNull).sorted()
                 .toList();
         String range = dates.isEmpty()
                 ? "Срок не задан"
                 : AccountingService.deliveryDates(dates.getFirst(), dates.getLast(),
                         invoiceLines.stream().anyMatch(SupplierInvoiceLine::isPreliminary), dates.size() < invoiceLines.size());
-        return new InvoiceAmountSummary(currencyCode, total, missing, range);
+        return new InvoiceAmountSummary(currencyCode, total, money.missingPrices(), range, money.rubles());
     }
 
     private Map<Long, List<SupplierInvoiceLine>> groupByInvoice(List<SupplierInvoiceLine> invoiceLines) {
@@ -676,6 +877,16 @@ public class SupplierInvoiceService {
         }
         LocalDate result = baseDate;
         int remaining = days;
+        // Step to a working day before skipping whole weeks, including for a weekend
+        // start.
+        while (remaining > 0 && result.getDayOfWeek().getValue() > 5) {
+            result = result.plusDays(1);
+            if (result.getDayOfWeek().getValue() <= 5) {
+                remaining--;
+            }
+        }
+        result = result.plusWeeks(remaining / 5);
+        remaining %= 5;
         while (remaining > 0) {
             result = result.plusDays(1);
             if (result.getDayOfWeek() != java.time.DayOfWeek.SATURDAY

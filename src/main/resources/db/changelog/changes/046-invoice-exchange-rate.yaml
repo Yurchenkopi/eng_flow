@@ -1,0 +1,12 @@
+databaseChangeLog:
+  - changeSet:
+      id: 046-invoice-exchange-rate
+      author: engflow
+      changes:
+        - sql: |
+            ALTER TABLE supplier_invoices ADD COLUMN exchange_rate DECIMAL(20,8);
+            ALTER TABLE supplier_invoices ADD COLUMN exchange_rate_date DATE;
+            ALTER TABLE supplier_invoices ADD CONSTRAINT ck_invoice_exchange_rate
+              CHECK ((exchange_rate IS NULL AND exchange_rate_date IS NULL)
+                 OR (currency_code <> 'RUB' AND exchange_rate IS NOT NULL AND exchange_rate > 0
+                     AND exchange_rate_date IS NOT NULL));

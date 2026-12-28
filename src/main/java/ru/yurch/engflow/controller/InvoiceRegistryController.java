@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,6 +44,34 @@ public class InvoiceRegistryController {
         this.invoices = invoices;
         this.organizations = organizations;
         this.projects = projects;
+    }
+
+    @PostMapping("/{id}/payment-status")
+    public String paymentStatus(
+            @PathVariable Long id,
+            @RequestParam boolean submitted,
+            @RequestParam long revision,
+            @RequestParam(defaultValue = "false") boolean confirmed,
+            @RequestParam(required = false) Long projectId,
+            @RequestParam(required = false) Long procurementId,
+            RedirectAttributes redirect) {
+        if (projectId != null && procurementId != null) {
+            invoices.find(projectId, procurementId, id);
+        }
+        try {
+            if (!confirmed) {
+                throw new IllegalArgumentException("Подтвердите изменение статуса счёта");
+            }
+            invoices.setPaymentSubmission(id, submitted, revision);
+            redirect.addFlashAttribute("successMessage", submitted
+                    ? "Счёт передан на оплату"
+                    : "Передача на оплату отменена. Ранее отправленное письмо не отозвано.");
+        } catch (IllegalStateException | IllegalArgumentException exception) {
+            redirect.addFlashAttribute("errorMessage", exception.getMessage());
+        }
+        return projectId != null && procurementId != null
+                ? "redirect:/projects/" + projectId + "/procurements/" + procurementId + "/invoices/" + id
+                : redirect(id);
     }
 
     @PostMapping("/{id}/confirm-payment")
@@ -109,6 +138,7 @@ public class InvoiceRegistryController {
     public String details(@PathVariable Long id, Model model) {
         SupplierInvoice invoice = invoices.find(id);
         model.addAttribute("invoice", invoice);
+        model.addAttribute("paymentControl", invoices.paymentControl(id));
         model.addAttribute("positions", receipts.positions(id, null, null));
         model.addAttribute("deliveries", receipts.history(id));
         model.addAttribute("scope", null);
@@ -120,19 +150,25 @@ public class InvoiceRegistryController {
 
     @GetMapping("/{id}/edit")
     public String editForm(@PathVariable Long id, Model model) {
-        model.addAttribute("invoice", invoices.find(id));
+        var invoice = invoices.find(id);
+        model.addAttribute("invoice", invoice);
         model.addAttribute("currencies", CurrencySupport.uiOptions());
+        model.addAttribute("invoiceHasPrices", invoices.lines(id).stream().anyMatch(line -> line.getUnitPrice() != null));
         return "supplier-invoices/global-form";
     }
 
     @PostMapping("/{id}")
     public String update(
             @PathVariable Long id,
-            @ModelAttribute SupplierInvoice invoice,
+            @ModelAttribute("invoice") SupplierInvoice invoice,
+            BindingResult binding,
             @RequestParam(required = false) MultipartFile file,
             Model model,
             RedirectAttributes redirect) {
         try {
+            if (binding.hasErrors()) {
+                throw new IllegalArgumentException("Проверьте реквизиты счёта: дату и формат курса");
+            }
             invoices.update(id, invoice, file);
             redirect.addFlashAttribute("successMessage", "Счет обновлен");
             return redirect(id);
@@ -144,6 +180,7 @@ public class InvoiceRegistryController {
             invoice.setSupplier(invoices.find(id).getSupplier());
             model.addAttribute("invoice", invoice);
             model.addAttribute("currencies", CurrencySupport.uiOptions());
+            model.addAttribute("invoiceHasPrices", invoices.lines(id).stream().anyMatch(line -> line.getUnitPrice() != null));
             model.addAttribute("errorMessage", exception.getMessage());
             return "supplier-invoices/global-form";
         }

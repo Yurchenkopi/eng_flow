@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org"><body>
+<div th:fragment="status" class="working-status-row" th:with="interactive=${invoice.paidDate==null and permissions.invoice(invoice.id)},active=${invoice.paymentSubmittedDate!=null}">
+    <details th:if="${interactive}" class="status-popover" data-status-menu data-invoice-payment-status>
+        <summary class="status-badge" th:classappend="${active?'procurement-order':'procurement-planned'}" th:text="${invoice.paymentStatus}"></summary>
+        <div class="status-popover-body">
+            <label><input type="checkbox" data-status-toggle data-invoice-payment-toggle th:checked="${active}"
+                          th:disabled="${paymentControl.lockedReason!=null}"> Передан на оплату</label>
+            <small th:if="${paymentControl.lockedReason!=null}" class="cell-meta" th:text="${paymentControl.lockedReason}"></small>
+            <form method="post" th:if="${paymentControl.lockedReason==null}" th:action="@{/invoices/{id}/payment-status(id=${invoice.id})}"
+                  th:attr="data-status-on=${!active?'on':null},data-status-off=${active?'off':null},
+                    data-confirm=${active?'Отменить передачу счёта на оплату? Ранее отправленное письмо в бухгалтерию не отзывается.':'Отметить счёт как переданный на оплату? Письмо отправлено не будет.'}">
+                <input type="hidden" name="submitted" th:value="${!active}">
+                <input type="hidden" name="confirmed" value="true">
+                <input type="hidden" name="revision" th:value="${paymentControl.revision}">
+                <input th:if="${procurement!=null}" type="hidden" name="projectId" th:value="${procurement.project.id}">
+                <input th:if="${procurement!=null}" type="hidden" name="procurementId" th:value="${procurement.id}">
+            </form>
+        </div>
+    </details>
+    <th:block th:unless="${interactive}"><div th:replace="~{fragments/layout :: payment(${invoice})}"></div></th:block>
+    <small th:if="${interactive and active}" class="cell-meta"
+           th:text="${'Передан '+#temporals.format(invoice.paymentSubmittedDate,'dd.MM.yyyy')+' · '+(invoice.paymentSubmittedByName?:'Не указан')}"></small>
+    <small th:if="${!active and paymentControl.cancelledAt!=null}" class="cell-meta"
+           th:text="${'Передача отменена '+#temporals.format(paymentControl.cancelledAt,'dd.MM.yyyy HH:mm')+' · '+paymentControl.cancelledBy}"></small>
+</div></body></html>

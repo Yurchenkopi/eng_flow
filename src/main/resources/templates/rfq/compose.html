@@ -4,7 +4,7 @@
 <body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide editor-page">
 <header class="page-header"><div><h1 class="page-title">Сформировать запрос</h1>
-<p th:if="${!supplier.isEmpty()}" class="page-subtitle" th:text="${'Поставщик закупки: '+supplier}"></p><p class="page-subtitle">Для каждого получателя будет подготовлено отдельное письмо. EngFlow не отправляет почту.</p></div></header>
+<p th:if="${!supplier.isEmpty()}" class="page-subtitle" th:text="${'Поставщик закупки: '+supplier}"></p><p class="page-subtitle">Для каждого получателя будет подготовлено отдельное письмо. Предпросмотр не отправляет письмо.</p></div></header>
 <form method="post" th:action="@{/supplier-requests/prepare}" id="rfq-compose" class="content-card form-card document-editor" th:attr="data-supplier=${supplier}">
 <input th:if="${scope.projectId!=null}" type="hidden" name="projectId" th:value="${scope.projectId}">
 <input th:if="${scope.contractId!=null}" type="hidden" name="contractId" th:value="${scope.contractId}">
@@ -15,15 +15,17 @@
 <tbody data-external-rows aria-live="polite">
 <tr th:each="r,idx:${externalRows}">
 <td th:text="${idx.count}"></td><td th:text="${r.designation}"></td><td th:text="${r.name}"></td>
-<td th:text="${r.quantity.stripTrailingZeros().toPlainString().replace('.', ',')+' '+r.unit}"></td>
+<td th:text="${@qty.format(r.quantity)+' '+r.unit}"></td>
 </tr></tbody></table></div>
 <details open><summary class="mb-2">Распределение и количество по источникам</summary>
+<p class="cell-meta" th:if="${hiddenCovered!=null and hiddenCovered>0}">Полностью запрошенные позиции не включены.
+<a th:href="@{/supplier-requests/compose(projectId=${scope.projectId},procurementId=${scope.procurementId},includeCovered=true)}">Показать весь состав</a></p>
 <p class="cell-meta">Для повторного запроса укажите часть уже запрошенного количества. «Дополнительно» добавляет количество к ранее запрошенному, не резервируя его за поставщиком.</p>
 <div class="table-responsive"><table class="table"><thead><tr><th>Проект и договор</th><th>Изделие</th><th>Источник</th><th>Запрошено</th><th>Количество</th><th>Учёт</th><th></th></tr></thead><tbody>
 <tr th:each="r:${rows}" th:attr="data-catalog=${r.catalogId},data-name=${r.name},data-designation=${r.designation},data-unit=${r.unit},data-project=${r.projectDesignation},data-contract=${r.contractNumber}"><td th:text="${r.projectDesignation+' · '+(r.contractNumber?:'На установку')}"></td><td th:text="${(r.designation?:'')+' '+r.name}"></td>
-<td th:text="${r.maximum.stripTrailingZeros().toPlainString().replace('.', ',')+' '+r.unit}"></td><td th:text="${r.covered.stripTrailingZeros().toPlainString().replace('.', ',')}"></td>
-<td><input type="hidden" name="key" th:value="${r.key()}"><input class="form-control form-control-sm" name="quantity" type="number" th:step="${r.step()}" th:min="${r.step()}" th:max="${r.maximum}" th:value="${(scope.procurementId==null and r.covered.signum()>0?r.covered.min(r.selectedQuantity):r.selectedQuantity).stripTrailingZeros().toPlainString()}" required></td>
-<td><label th:if="${r.contractLineId!=null and scope.procurementId==null}"><input type="checkbox" class="form-check-input" name="additional" th:value="${r.key()}" th:attr="data-remaining=${r.remaining()},data-repeat=${r.covered.signum()>0?r.covered.min(r.maximum):r.maximum},data-suggested=${r.selectedQuantity}"> Дополнительно</label><span th:unless="${r.contractLineId!=null and scope.procurementId==null}" class="cell-meta" th:text="${scope.procurementId!=null?'По строке закупки':'Без учёта по договорам'}"></span></td><td><button type="button" class="btn btn-ghost btn-sm" data-remove-item
+<td th:text="${@qty.format(r.maximum)+' '+r.unit}"></td><td th:text="${@qty.format(r.covered)}"></td>
+<td><input type="hidden" name="key" th:value="${r.key()}"><input class="form-control form-control-sm" name="quantity" type="number" th:step="${r.step()}" th:min="${r.step()}" th:max="${r.additionalByDefault(scope.procurementId!=null)?r.remaining():r.maximum}" th:value="${r.suggested(scope.procurementId!=null).stripTrailingZeros().toPlainString()}" required></td>
+<td><label th:if="${r.contractLineId!=null or scope.procurementId!=null}"><input type="checkbox" class="form-check-input" name="additional" th:checked="${r.additionalByDefault(scope.procurementId!=null)}" th:disabled="${r.remaining().signum()==0}" th:value="${r.key()}" th:attr="data-remaining=${r.remaining()},data-repeat=${r.covered.signum()>0?r.covered.min(r.maximum):r.maximum},data-suggested=${r.selectedQuantity}"> Дополнительно</label><span th:unless="${r.contractLineId!=null or scope.procurementId!=null}" class="cell-meta" th:text="${scope.procurementId!=null?'По строке закупки':'Без учёта по договорам'}"></span></td><td><button type="button" class="btn btn-ghost btn-sm" data-remove-item
 th:disabled="${rows.size()==1}" aria-label="Убрать позицию из запроса">Убрать</button></td></tr></tbody></table></div>
 </details></section>
 <section class="form-section"><h2>Получатели <small class="cell-meta" data-count aria-live="polite"></small></h2>
@@ -52,4 +54,4 @@ th:disabled="${rows.size()==1}" aria-label="Убрать позицию из з�
 <div class="form-actions"><button class="btn btn-primary" type="submit">Подготовить и просмотреть письма</button>
 <a class="btn btn-secondary" th:href="@{/supplier-requests/history(projectId=${scope.projectId},contractId=${scope.contractId},procurementId=${scope.procurementId})}">Отмена</a></div>
 </form>
-</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/rfq.js}"></script></body></html>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/quantity-input.js}"></script><script defer th:src="@{/js/rfq.js}"></script></body></html>

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments/layout :: head('Стоимость выбранных счетов')}"></th:block>
+    <link rel="stylesheet" th:href="@{/css/cost-analysis.css}">
+</head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
+<main class="app-container-wide record-page">
+    <a class="back-link" th:href="@{/invoices}">← К счетам</a>
+    <header class="page-header align-items-center gap-2 flex-wrap">
+        <div><h1 class="page-title">Стоимость выбранных счетов</h1>
+            <p class="page-subtitle" th:text="${'Выбрано счетов: '+cost.invoiceCount()}"></p></div>
+        <form method="get" th:action="@{/invoices/cost.xlsx}" class="header-actions">
+            <input th:each="id:${selectedInvoiceIds}" type="hidden" name="invoiceIds" th:value="${id}">
+            <button type="submit" class="btn btn-secondary btn-sm">Экспорт в Excel</button>
+        </form>
+    </header>
+    <section class="content-card details-card mb-3">
+        <div class="cost-summary" data-cost-total>
+            <small class="cell-meta">Стоимость по счетам</small>
+            <div th:replace="~{fragments/cost :: total(${cost.total()})}"></div>
+        </div>
+        <p class="cell-meta mb-0">По фактическим ценам позиций, независимо от оплаты. Суммы в валюте приведены справочно; рублевый итог рассчитан по сохраненным курсам счетов.</p>
+        <p class="cost-warning mb-0" th:if="${cost.withoutLines()>0}"
+            th:text="${'Счетов без позиций: '+cost.withoutLines()+'. Их стоимость невозможно определить по имеющимся данным.'}"></p>
+    </section>
+    <section class="content-card">
+        <div class="content-card-header"><h2>Распределение по проектам и договорам</h2></div>
+        <div class="table-responsive">
+            <table class="table data-table mb-0">
+                <thead><tr><th>Проект</th><th>Договор</th><th class="text-end">Стоимость по счетам</th><th>Источники</th></tr></thead>
+                <tbody>
+                <tr th:each="group:${cost.groups()}" data-cost-group>
+                    <td th:text="${group.projectDesignation()?:'Нераспределено'}"></td>
+                    <td th:text="${group.contractNumber()!=null?'№ '+group.contractNumber():'Без договора'}"></td>
+                    <td><div th:replace="~{fragments/cost :: total(${group.total()})}"></div></td>
+                    <td>
+                        <span th:if="${group.sources().isEmpty()}">Нет позиций</span>
+                        <details class="cost-source-list" th:unless="${group.sources().isEmpty()}">
+                            <summary>Позиции счетов</summary>
+                            <ul class="mb-0">
+                                <li th:each="source:${group.sources()}">
+                                    <strong th:text="${(source.designation()?:'')+' '+source.name()}"></strong>
+                                    <small class="cell-meta">
+                                        <a th:if="${source.invoiceId()!=null}" th:href="@{/invoices/{i}(i=${source.invoiceId()})}"
+                                           th:text="${'Счет № '+source.invoiceNumber()}"></a>
+                                        <span th:unless="${source.invoiceId()!=null}" th:text="${'Счет № '+source.invoiceNumber()}"></span>
+                                        <span th:text="${#temporals.format(source.invoiceDate(),'dd.MM.yyyy')+' · '+source.supplier()}"></span>
+                                    </small>
+                                    <small class="cell-meta" th:text="${@qty.format(source.quantity())+' '+source.unit()+' × '+(source.unitPrice()!=null ? @money.format(source.unitPrice(),source.currencyCode()) : 'цена не указана')}"></small>
+                                    <small class="cell-meta" th:if="${source.currencyCode()!='RUB'}"
+                                           th:text="${source.exchangeRate()==null?'Курс не указан':('Курс '+source.exchangeRate().stripTrailingZeros().toPlainString()+' от '+#temporals.format(source.exchangeRateDate(),'dd.MM.yyyy'))}"></small>
+                                </li>
+                            </ul>
+                        </details>
+                    </td>
+                </tr>
+                <tr th:if="${cost.groups().isEmpty()}"><td colspan="4" class="empty-state">Нет позиций счетов для расчета</td></tr>
+                </tbody>
+                <tfoot><tr><th colspan="2">Итого</th><td><div th:replace="~{fragments/cost :: total(${cost.total()})}"></div></td><td></td></tr></tfoot>
+            </table>
+        </div>
+    </section>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+</body>
+</html>

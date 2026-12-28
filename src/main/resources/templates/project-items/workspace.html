@@ -28,7 +28,12 @@
     </div>
 </div>
 
-<div class="table-actions workspace-actions" th:fragment="engineeringActions(project)"><a class="btn btn-secondary btn-sm" th:href="@{/projects/{id}/assemblies(id=${project.id})}">Разделы</a><th:block th:with="createUrl=@{/projects/{id}/items/new(id=${project.id})}"><th:block th:if="${permissions.canCreateAt(createUrl)}"><a class="btn btn-primary btn-sm" th:href="@{/projects/{id}/items/new(id=${project.id})}">+ Добавить позицию</a></th:block></th:block></div>
+<div class="table-actions workspace-actions" th:fragment="engineeringActions(project)"><a class="btn btn-secondary btn-sm" th:href="@{/projects/{id}/assemblies(id=${project.id})}">Разделы</a><th:block th:with="createUrl=@{/projects/{id}/items/new(id=${project.id})}"><th:block th:if="${permissions.canCreateAt(createUrl)}"><a class="btn btn-primary btn-sm" th:href="@{/projects/{id}/items/new(id=${project.id})}"> + Добавить позицию</a></th:block></th:block>
+    <form th:if="${engineering!=null}" method="post" th:action="@{/projects/{id}/configuration/cost(id=${project.id})}">
+        <input type="hidden" name="all" value="true">
+        <button class="btn btn-secondary btn-sm" type="submit">Оценить всю комплектацию</button>
+    </form>
+</div>
 
 <div th:fragment="tree(operational, contractMode)" class="configuration-tree-toolbar">
     <strong>Раскрытие дерева</strong>
@@ -48,11 +53,11 @@
     <summary th:text="${progress.status.name()=='NOT_PLANNED' or progress.status.name()=='PLANNED'?'Не запрошено':progress.display}"></summary>
     <div class="status-detail content-card">
         <dl>
-            <dt>Не покрыто запросами</dt><dd th:text="${flow.unrequested.stripTrailingZeros().toPlainString()}"></dd>
-            <dt>Ожидается счёт</dt><dd th:text="${flow.awaitingInvoice.stripTrailingZeros().toPlainString()}"></dd>
-            <dt>Ожидается оплата</dt><dd th:text="${flow.awaitingPayment.stripTrailingZeros().toPlainString()}"></dd>
-            <dt>Ожидается поставка</dt><dd th:text="${flow.awaitingDelivery.stripTrailingZeros().toPlainString()}"></dd>
-            <dt>Получено</dt><dd th:text="${flow.received.stripTrailingZeros().toPlainString()}"></dd>
+            <dt>Не покрыто запросами</dt><dd th:text="${@qty.format(flow.unrequested)}"></dd>
+            <dt>Ожидается счёт</dt><dd th:text="${@qty.format(flow.awaitingInvoice)}"></dd>
+            <dt>Ожидается оплата</dt><dd th:text="${@qty.format(flow.awaitingPayment)}"></dd>
+            <dt>Ожидается поставка</dt><dd th:text="${@qty.format(flow.awaitingDelivery)}"></dd>
+            <dt>Получено</dt><dd th:text="${@qty.format(flow.received)}"></dd>
         </dl>
     </div>
 </details>
@@ -60,7 +65,7 @@
 <small th:fragment="workshop(sent, required)" class="d-block"
        th:if="${required!=null?required.signum()>0:sent.signum()>0}"
        th:classappend="${required!=null and sent.compareTo(required)<0?'workshop-incomplete':''}"
-       th:text="${'В цехе '+sent.stripTrailingZeros().toPlainString()+(required!=null?' / '+required.stripTrailingZeros().toPlainString():'')}"></small>
+       th:text="${'В цехе '+@qty.format(sent)+(required!=null?' / '+@qty.format(required):'')}"></small>
 <div class="filter-footer" th:fragment="applyFilter">
     <button type="button" class="btn btn-primary btn-sm" data-apply-filter>Применить</button>
 </div>

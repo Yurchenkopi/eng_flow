@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments/layout :: head('Комплектация')}"></head>
+<head><th:block th:replace="~{fragments/layout :: head('Комплектация')}"></th:block><link rel="stylesheet" th:href="@{/css/cost-analysis.css}"><link rel="stylesheet" th:href="@{/css/configuration-cost.css}"></head>
 <body><nav th:replace="~{fragments/layout :: navigation('projects')}"></nav>
 <main class="app-container-wide configuration-workspace" th:attr="data-selection-key=${selectionKey},
       data-filtered=${configuration.filtered or filters.supplierId!=null or !filters.summary().isEmpty() or configuration.quick.name()!='ALL'}">
@@ -98,7 +98,7 @@
         <form id="selection-cost" method="get" th:action="@{${configurationPath}}">
             <input type="hidden" name="contractLineIds" th:value="${scopeValue}">
             <th:block th:replace="~{project-items/workspace :: preserveFilters(true)}"></th:block>
-            <button type="submit" class="btn btn-secondary btn-sm">Стоимость</button>
+            <button type="submit" class="btn btn-secondary btn-sm">Рассчитать стоимость</button>
         </form>
         <button type="button" class="btn btn-secondary btn-sm" data-clear-selection>Снять выделение</button>
     </div>
@@ -120,11 +120,12 @@
     </div>
     <div class="configuration-table-tools">
         <label th:unless="${planning}" class="form-check small mb-0"><input type="checkbox" class="form-check-input" data-selected-only> Только выбранные</label>
-        <span class="ms-auto small"><span th:text="${costSelection.empty?'По строкам счетов':'Стоимость выбранных по счетам'}"></span>
+        <span class="ms-auto small" th:if="${cost!=null}"><span>По строкам счетов</span>
             <strong th:if="${cost.totals.empty and cost.missingPriceLines==0}">—</strong>
             <strong th:each="v:${cost.totals}" th:text="${@money.format(v.value,v.key)+' '}"></strong>
             <small th:if="${cost.missingPriceLines>0}" th:text="${'Без цены: '+cost.missingPriceLines}"></small></span>
     </div>
+    <div th:replace="~{project-items/configuration-cost :: result(true)}"></div>
     <div th:replace="~{project-items/workspace :: tree(true, ${contractMode})}"></div>
         <div class="table-responsive"><table class="table data-table configuration-table mb-0" id="calculated-table">
             <thead><tr><th class="selection-cell"><input th:unless="${planning}" class="form-check-input" type="checkbox" data-select-visible aria-label="Выбрать все изделия"></th><th>№</th><th>Обозначение</th><th>Наименование</th><th>Производитель</th><th>Поставщик</th><th>Количество</th><th>Ед.</th><th>Раздел</th><th>Закупка</th><th>Примечание</th></tr></thead>
@@ -133,11 +134,11 @@
                     <td class="selection-cell"><input th:unless="${planning}" class="form-check-input" type="checkbox" data-parent-select th:attr="data-product=${p.catalogId}" aria-label="Выбрать изделие"></td>
                     <td th:text="${stat.count}"></td><td><button class="btn btn-ghost btn-sm expand-row" aria-label="Показать или скрыть состав" type="button" th:attr="data-expand=${root}" aria-expanded="false">▸</button><span class="configuration-designation" th:attr="data-designation=${p.designation?:'—'}"><span th:text="${p.designation?:'—'}"></span></span></td>
                     <td><span th:text="${p.name}"></span><small th:if="${!planning and row.restricted()}" class="cell-meta">Часть позиций только для просмотра</small></td><td th:text="${row.manufacturer?:'—'}"></td><td th:text="${row.suppliers}"></td>
-                    <td th:text="${row.visible.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td th:text="${row.sectionNames}"></td>
+                    <td th:text="${@qty.format(row.visible)}"></td><td th:text="${p.unit}"></td><td th:text="${row.sectionNames}"></td>
                     <td><th:block th:unless="${planning}"><details th:replace="~{project-items/workspace :: status(${p.progress()}, ${p.flow()})}"></details></th:block></td>
                     <td th:with="workshop=${row.workshop()}">
                         <small th:replace="~{project-items/workspace :: workshop(${workshop.transferred}, ${workshop.required})}"></small>
-                        <small th:if="${p.balance().excess.signum()>0}" th:text="${'Излишек: '+p.balance().excess.stripTrailingZeros().toPlainString()}"></small>
+                        <small th:if="${p.balance().excess.signum()>0}" th:text="${'Излишек: '+@qty.format(p.balance().excess)}"></small>
                     </td>
                 </tr>
                 <th:block th:each="part:${row.parts}" th:with="c=${part.source},node=${root+'l'+c.lineId}">
@@ -149,17 +150,17 @@
                             <small class="cell-meta d-inline ms-1" th:text="${'('+c.units+' уст.)'}"></small>
                             <small class="cell-meta" th:if="${!planning and !part.permitted}">Только просмотр</small>
                         </td>
-                        <td th:text="${part.visible.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td></td>
+                        <td th:text="${@qty.format(part.visible)}"></td><td th:text="${p.unit}"></td><td></td>
                         <td><th:block th:unless="${planning}"><details th:replace="~{project-items/workspace :: status(${c.progress()}, ${c.flow()})}"></details></th:block></td>
                         <td th:with="workshop=${part.workshop()}">
                         <small th:replace="~{project-items/workspace :: workshop(${workshop.transferred}, ${workshop.required})}"></small>
-                        <small th:if="${c.balance.excess.signum()>0}" th:text="${'Излишек '+c.balance.excess.stripTrailingZeros().toPlainString()}"></small>
+                        <small th:if="${c.balance.excess.signum()>0}" th:text="${'Излишек '+@qty.format(c.balance.excess)}"></small>
                     </td>
                     </tr>
                     <th:block th:each="section,ss:${part.sections}" th:with="sectionNode=${node+'s'+(section.subsections[0].allocations[0].assemblyId?:0)}">
                         <tr class="allocation-child d-none" th:attr="data-node=${sectionNode},data-parent=${node}">
                             <td></td><td></td><td colspan="4" class="ps-5"><button th:if="${section.hasChildren()}" class="btn btn-ghost btn-sm expand-row" aria-label="Показать или скрыть состав" type="button" th:attr="data-expand=${sectionNode}" aria-expanded="false">▸</button><span th:text="${section.label}"></span></td>
-                            <td th:text="${section.quantity.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:replace="~{project-items/workspace :: workshop(${section.workshop.transferred}, ${section.workshop.required})}"></small></td>
+                            <td th:text="${@qty.format(section.quantity)}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:replace="~{project-items/workspace :: workshop(${section.workshop.transferred}, ${section.workshop.required})}"></small></td>
                         </tr>
                         <th:block th:if="${section.hasChildren()}"><th:block th:each="sub,si:${section.subsections}" th:with="subNode=${sectionNode+'u'+(sub.allocations[0].subsectionId?:0)}">
                             <tr class="allocation-child d-none" th:attr="data-node=${subNode},data-parent=${sectionNode}">
@@ -167,7 +168,7 @@
                                     th:attr="data-product=${p.catalogId},data-line=${c.lineId},data-project=${c.projectId},
                                     data-label=${'Договор № '+c.number+' · '+c.designation},
                                     data-available=${c.flow.forWorkshop.signum()>0}" th:value="${sub.allocations[0].id}"></td><td></td><td colspan="4" class="subsection"><button th:if="${sub.hasDetails()}" class="btn btn-ghost btn-sm expand-row" aria-label="Показать или скрыть состав" type="button" th:attr="data-expand=${subNode}" aria-expanded="false">▸</button><span th:text="${sub.label}"></span></td>
-                                <td th:text="${sub.quantity.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:replace="~{project-items/workspace :: workshop(${sub.transferred}, ${sub.hasSubsection()?sub.quantity:null})}"></small></td>
+                                <td th:text="${@qty.format(sub.quantity)}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:replace="~{project-items/workspace :: workshop(${sub.transferred}, ${sub.hasSubsection()?sub.quantity:null})}"></small></td>
                             </tr>
                             <tr th:each="a:${sub.allocations}" th:if="${sub.hasDetails()}" class="allocation-child d-none" th:attr="data-node=${subNode+'a'+a.id},data-parent=${subNode}">
                                 <td class="selection-cell"><input aria-label="Выбрать для акта" th:if="${part.permitted and a.subsectionId!=null and a.transferred<a.required}" class="form-check-input scope-allocation" type="checkbox" name="allocationIds"
@@ -175,7 +176,7 @@
                                     data-label=${'Договор № '+c.number+' · '+c.designation},
                                     data-available=${c.flow.forWorkshop.signum()>0}" th:value="${a.id}"></td><td></td>
                                 <td colspan="4" class="application" th:text="${a.appliesFor?:'Без применяемости'}"></td>
-                                <td th:text="${a.required.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:replace="~{project-items/workspace :: workshop(${a.transferred}, ${a.subsectionId!=null?a.required:null})}"></small></td>
+                                <td th:text="${@qty.format(a.required)}"></td><td th:text="${p.unit}"></td><td></td><td></td><td><small th:replace="~{project-items/workspace :: workshop(${a.transferred}, ${a.subsectionId!=null?a.required:null})}"></small></td>
                             </tr>
                         </th:block></th:block>
                     </th:block>

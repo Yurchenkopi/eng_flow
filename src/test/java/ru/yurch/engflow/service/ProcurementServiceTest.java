@@ -323,8 +323,7 @@ class ProcurementServiceTest {
         ProcurementLine line = addLine(procurement, item, "5");
         SupplierInvoice invoice = invoice(project, procurement, "500");
         SupplierInvoiceLine invoiceLine = addInvoiceLine(project, procurement, invoice, line, "5");
-        invoices.submitForPayment(project.getId(), procurement.getId(), invoice.getId());
-        assertThat(procurements.progress(item).orderedQuantity()).isEqualByComparingTo("5");
+        assertThat(procurements.progress(item).orderedQuantity()).isZero();
         procurements.delete(project.getId(), procurement.getId());
         assertThat(procurements.lines(procurement.getId())).isEmpty();
         assertThat(invoiceRepository.existsById(invoice.getId())).isTrue();
@@ -405,36 +404,68 @@ class ProcurementServiceTest {
     }
 
     @Test
-    void lineQuantityIsLockedAfterRfqOrInvoiceLine() {
+    void activeRequestFollowsExistingLineButNotSubsequentIncreasesOrNewLines() {
         Project project = project("ИТ915");
         ProjectItem item = item(project, "Датчик", "5");
-        Procurement rfq = procurement(project, supplier("A"));
-        ProcurementLine rfqLine = addLine(rfq, item, "2");
-        procurements.markRfqSent(project.getId(), rfq.getId());
-        assertThatThrownBy(() -> procurements.updateLineQuantity(project.getId(), rfq.getId(), rfqLine.getId(), BigDecimal.ONE))
-                .hasMessageContaining("нельзя изменить");
-        procurements.cancelRfqSent(project.getId(), rfq.getId());
-        assertThat(procurements.updateLineQuantity(project.getId(), rfq.getId(), rfqLine.getId(), BigDecimal.ONE)
-                .getRequestedQuantity()).isEqualByComparingTo("1");
-        Procurement invoiced = procurement(project, supplier("B"));
-        ProcurementLine invoicedLine = addLine(invoiced, item, "3");
-        SupplierInvoice invoice = invoice(project, invoiced, "600");
-        addInvoiceLine(project, invoiced, invoice, invoicedLine, "1");
-        assertThatThrownBy(
-                () -> procurements.updateLineQuantity(project.getId(), invoiced.getId(), invoicedLine.getId(), new BigDecimal("2")))
-                .hasMessageContaining("нельзя изменить");
+        Procurement order = procurement(project, supplier("A"));
+        ProcurementLine line = addLine(order, item, "3");
+        procurements.markRfqSent(project.getId(), order.getId());
+        procurements.updateLineQuantity(project.getId(), order.getId(), line.getId(), BigDecimal.ONE);
+        procurements.updateLineQuantity(project.getId(), order.getId(), line.getId(), new BigDecimal("4"));
+        var extra = addLine(order, item(project, "Дополнительная позиция", "3"), "3");
+        assertThat(procurements.requestedFor(order.getId())).isEqualByComparingTo("1");
+        assertThat(procurements.status(order)).isEqualTo(ProcurementStatus.PARTIALLY_REQUESTED);
+        procurements.deleteLine(project.getId(), order.getId(), extra.getId());
+        procurements.cancelRfqSent(project.getId(), order.getId());
+        assertThat(procurements.status(order)).isEqualTo(ProcurementStatus.PLANNED);
     }
 
     @Test
-    void procurementLineCanBeDeletedOnlyWhenItHasNoInvoiceAndRfqIsNotSent() {
+    void billedFloorIncludesEveryInvoiceButDoesNotDoubleCountReceivedOrLockOtherLines() {
+        var project = project("BILLED-FLOOR");
+        var order = procurement(project, supplier("Floor supplier"));
+        var line = addLine(order, item(project, "Датчик", "12"), "10");
+        var first = invoice(project, order, "FLOOR-1");
+        var second = invoice(project, order, "FLOOR-2");
+        addInvoiceLine(project, order, first, line, "2");
+        addInvoiceLine(project, order, second, line, "3");
+        invoices.submitForPayment(project.getId(), order.getId(), first.getId());
+        invoices.confirmPayment(first.getId(), LocalDate.now());
+        var delivery = deliveries.prepare(first.getId(), order.getId());
+        delivery.getLines().getFirst().setQuantity(new BigDecimal("2"));
+        deliveries.create(first.getId(), order.getId(), delivery);
+        entityManager.flush();
+        assertThat(procurements.minimumQuantities(order.getId()).get(line.getId())).isEqualByComparingTo("5");
+        assertThatThrownBy(() -> procurements.updateLineQuantity(project.getId(), order.getId(), line.getId(), new BigDecimal("4")))
+                .hasMessageContaining("Минимальное количество: 5");
+        assertThatThrownBy(() -> procurements.delete(project.getId(), order.getId())).isInstanceOf(IllegalStateException.class);
+        procurements.updateLineQuantity(project.getId(), order.getId(), line.getId(), new BigDecimal("5"));
+        var free = addLine(order, item(project, "Позиция после оплаты", "10"), "7");
+        procurements.updateLineQuantity(project.getId(), order.getId(), free.getId(), new BigDecimal("6"));
+        assertThat(procurements.status(order)).isEqualTo(ProcurementStatus.PARTIALLY_RECEIVED);
+        assertThat(procurements.statusesFor(List.of(order))).containsEntry(order.getId(), ProcurementStatus.PARTIALLY_RECEIVED);
+        assertThat(invoices.lines(second.getId()).getFirst().getQuantity()).isEqualByComparingTo("3");
+    }
+
+    @Test
+    void cannotDeleteProcurementContainingSubmittedUnpaidInvoice() {
+        var project = project("SUBMITTED-PROCUREMENT");
+        var order = procurement(project, supplier("Submitted supplier"));
+        var line = addLine(order, item(project, "Позиция", "4"), "4");
+        var invoice = invoice(project, order, "SUBMITTED");
+        addInvoiceLine(project, order, invoice, line, "2");
+        invoices.submitForPayment(project.getId(), order.getId(), invoice.getId());
+        assertThatThrownBy(() -> procurements.delete(project.getId(), order.getId())).hasMessageContaining("передан на оплату");
+        assertThat(invoices.lines(invoice.getId())).hasSize(1);
+    }
+
+    @Test
+    void deleteAfterRequestPreservesLinkedLines() {
         Project project = project("ИТ915-DELETE-LINE");
         ProjectItem firstItem = item(project, "Свободная позиция", "2");
         Procurement procurement = procurement(project, supplier("Delete line supplier"));
         ProcurementLine first = addLine(procurement, firstItem, "2");
         procurements.markRfqSent(project.getId(), procurement.getId());
-        assertThatThrownBy(() -> procurements.deleteLine(project.getId(), procurement.getId(), first.getId()))
-                .hasMessageContaining("отмените отметку");
-        procurements.cancelRfqSent(project.getId(), procurement.getId());
         procurements.deleteLine(project.getId(), procurement.getId(), first.getId());
         assertThat(procurements.lines(procurement.getId())).isEmpty();
 
@@ -491,7 +522,7 @@ class ProcurementServiceTest {
         assertThat(procurements.maxAllowed(detachedLine)).isEqualByComparingTo("5");
         assertThat(procurements.isLineQuantityEditable(detachedLine)).isTrue();
         procurements.markRfqSent(project.getId(), procurement.getId());
-        assertThat(procurements.isLineQuantityEditable(detachedLine)).isFalse();
+        assertThat(procurements.isLineQuantityEditable(detachedLine)).isTrue();
     }
 
     @Test

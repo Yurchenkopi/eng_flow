@@ -188,9 +188,15 @@ public class ProjectItemController {
         model.addAttribute("assemblies", assemblyService.findByProject(projectId));
         model.addAttribute("pageTitle", title);
         ProjectItem item = (ProjectItem) model.getAttribute("projectItem");
+        // A rejected POST carries only the catalog ID, not its trusted measurement
+        // unit.
+        if (item != null && item.getCatalogItem() != null && item.getCatalogItem().getId() != null
+                && model.containsAttribute(BindingResult.MODEL_KEY_PREFIX + "projectItem")) {
+            item.setCatalogItem(catalogService.findOptional(item.getCatalogItem().getId()).orElseGet(CatalogItem::new));
+        }
         model.addAttribute("editing", item != null && item.getId() != null);
         model.addAttribute("hasAnalogs", item != null && item.getId() != null && item.getCatalogItem() != null
-                && !analogs.analogs(item.getCatalogItem().getId()).isEmpty());
+                && item.getCatalogItem().getId() != null && !analogs.analogs(item.getCatalogItem().getId()).isEmpty());
     }
 
     @PostMapping("/delete-selected")

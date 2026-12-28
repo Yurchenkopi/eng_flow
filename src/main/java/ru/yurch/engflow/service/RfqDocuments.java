@@ -46,7 +46,7 @@ public final class RfqDocuments {
     }
 
     public static String quantityText(BigDecimal quantity) {
-        return quantity.stripTrailingZeros().toPlainString().replace('.', ',');
+        return QuantityFormatter.text(quantity);
     }
 
     public record Recipient(String email, String name, Long contactId, Long organizationId, String supplier) {

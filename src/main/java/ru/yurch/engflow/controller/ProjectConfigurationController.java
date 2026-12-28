@@ -1,6 +1,12 @@
 package ru.yurch.engflow.controller;
 
+import java.util.List;
+import java.util.LinkedHashSet;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
+import ru.yurch.engflow.service.CalculatedConfigurationService;
+import ru.yurch.engflow.service.ProjectCostCalculation;
+import ru.yurch.engflow.service.ProjectCostCalculationService.Selection;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -152,23 +158,67 @@ public class ProjectConfigurationController {
     @PostMapping("/cost")
     public String calculateCost(
             @PathVariable Long projectId,
-            @RequestParam(required = false) java.util.List<Long> itemIds,
+            @RequestParam(required = false) List<Long> itemIds,
+            @RequestParam(defaultValue = "false") boolean all,
+            @RequestParam(required = false) Long assemblyId,
+            @ModelAttribute("filters") CalculatedConfigurationService.Filter filter,
             Model model) {
-        if (model.getAttribute("engineeringFilters") == null) {
-            var filter = new ru.yurch.engflow.service.CalculatedConfigurationService.Filter(
-                    null, null, null, null, null, null, null, null, "name", "asc");
-            model.addAttribute("engineeringFilters", filter);
-            model.addAttribute("filters", filter);
+        return estimate(projectId, itemIds, all, assemblyId, filter, model);
+    }
+
+    private String estimate(
+            Long projectId,
+            List<Long> itemIds,
+            boolean all,
+            Long assemblyId,
+            CalculatedConfigurationService.Filter filter,
+            Model model) {
+        if (all) {
+            filter = new CalculatedConfigurationService.Filter(null, null, null, null, null, null, null, null, "name", "asc");
+            assemblyId = null;
         }
-        model.addAttribute("selectedCostItemIds", itemIds == null ? java.util.List.of() : itemIds);
-        try {
-            model.addAttribute("costCalculation", costs.forLines(projectId, java.util.List.of(), itemIds));
-        } catch (RuntimeException exception) {
-            if (exception instanceof org.springframework.security.access.AccessDeniedException denied) {
-                throw denied;
+        String sort = filter.sort() == null ? "name" : filter.sort();
+        String direction = filter.direction() == null ? "asc" : filter.direction();
+        model.addAttribute("engineeringFilters", filter);
+        model.addAttribute("filters", filter);
+        String template = configuration(projectId, filter.search(), assemblyId, filter.supplierId(), null, sort, direction, model);
+        var view = (CalculatedConfigurationService.EngineeringView) model.getAttribute("engineering");
+        var requested = new LinkedHashSet<>(itemIds == null ? List.of() : itemIds);
+        var selection = view.items().stream().filter(item -> all || requested.contains(item.getId()))
+                .map(item -> new Selection(projectId, null, item.getId(),
+                        view.quantities().getOrDefault(item.getId(), item.getRequiredQuantity())))
+                .toList();
+        model.addAttribute("costAll", all);
+        model.addAttribute("selectedCostItemIds", selection.stream().map(Selection::projectItemId).toList());
+        if (selection.isEmpty()) {
+            model.addAttribute("errorMessage", "Нет позиций для расчёта. Выберите изделия в текущем представлении.");
+        } else {
+            model.addAttribute("costCalculation", costs.forSelection(selection));
+            if (!all && selection.size() != requested.size()) {
+                model.addAttribute("costNotice", "Скрытые фильтрами позиции не включены в расчёт.");
             }
-            model.addAttribute("errorMessage", exception.getMessage());
         }
-        return configuration(projectId, null, null, null, null, "name", "asc", model);
+        return template;
+    }
+
+    @GetMapping("/cost.xlsx")
+    public ResponseEntity<byte[]> exportEstimate(
+            @PathVariable Long projectId,
+            @RequestParam(required = false) List<Long> itemIds,
+            @RequestParam(defaultValue = "false") boolean all,
+            @RequestParam(required = false) Long assemblyId,
+            @ModelAttribute("filters") CalculatedConfigurationService.Filter filter,
+            Model model) {
+        estimate(projectId, itemIds, all, assemblyId, filter, model);
+        return ConfigurationCostWorkbook.response((ProjectCostCalculation) model.getAttribute("costCalculation"));
+    }
+
+    @GetMapping(params = {"contractLineIds", "costExport"})
+    public ResponseEntity<byte[]> exportSelected(
+            @PathVariable Long projectId,
+            @ModelAttribute("filters") CalculatedConfigurationService.Filter filter,
+            Model model) {
+        calculatedSelected(projectId, filter, model);
+        return ConfigurationCostWorkbook.response((ProjectCostCalculation) model.getAttribute("costCalculation"));
     }
 }

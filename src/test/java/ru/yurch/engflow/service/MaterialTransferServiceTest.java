@@ -127,6 +127,17 @@ class MaterialTransferServiceTest {
     }
 
     @Test
+    void rechecksCurrentInvoiceCapacityEvenIfAnOlderLineWasAlreadyLoaded() {
+        Fixture fixture = fixture("MT-BATCH", "10");
+        var line = invoiceLine(fixture, "101", LocalDate.of(2026, 9, 1), "6");
+        var draft = transfers.prepare(fixture.project().getId(), List.of(fixture.item().getId()));
+        draft.setRecipientOrganization(fixture.recipient());
+        entityManager.createQuery("update SupplierInvoiceLine l set l.quantity=2 where l.id=:id")
+                .setParameter("id", line.getId()).executeUpdate();
+        assertThatThrownBy(() -> transfers.create(draft)).hasMessageContaining("доступный остаток");
+    }
+
+    @Test
     void validationRejectsLineCapacityAndCrossProjectReferences() {
         Fixture first = fixture("MT-A", "10");
         SupplierInvoiceLine line = invoiceLine(first, "100", LocalDate.of(2026, 9, 1), "6");

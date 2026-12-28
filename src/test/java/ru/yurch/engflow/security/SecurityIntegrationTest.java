@@ -472,6 +472,22 @@ class SecurityIntegrationTest {
     }
 
     @Test
+    void invoiceStatusRejectsPartialProjectAccessNonWritersAndUnconfirmedRequests() throws Exception {
+        var fixture = fixture();
+        String url = "/invoices/" + fixture.invoice.getId() + "/payment-status";
+        for (var actor : java.util.List.of(fixture.lead, account("status-user-" + fixture.invoice.getId(), UserRole.USER),
+                account("status-accountant-" + fixture.invoice.getId(), UserRole.ACCOUNTANT))) {
+            mvc.perform(post(url).with(csrf()).with(user(AppPrincipal.from(actor))).param("submitted", "false")
+                    .param("revision", "0").param("confirmed", "true")).andExpect(status().isForbidden());
+        }
+        mvc.perform(post(url).param("submitted", "false").param("revision", "0").param("confirmed", "true"))
+                .andExpect(status().isForbidden());
+        admin();
+        assertThat(invoices.find(fixture.invoice.getId()).getPaymentSubmittedDate()).isNotNull();
+        assertThat(invoices.paymentControl(fixture.invoice.getId()).revision()).isZero();
+    }
+
+    @Test
     void engineerResponsibleForAllInvoiceProjectsCanChangeHeaderAndSubmitWithServerAuthorship() throws Exception {
         Fixture fixture = fixture();
         fixture.second.getResponsibleEngineerIds().add(fixture.lead.getId());
@@ -479,12 +495,31 @@ class SecurityIntegrationTest {
                 .map(AppUser::getId).toList());
         projects.update(fixture.second.getId(), fixture.second);
         entities.flush();
+        String statusUrl = "/invoices/" + fixture.invoice.getId() + "/payment-status";
+        for (String page : List.of("/invoices/" + fixture.invoice.getId(), "/projects/" + fixture.first.getId()
+                + "/procurements/" + fixture.firstOrder.getId() + "/invoices/" + fixture.invoice.getId())) {
+            String html = mvc.perform(get(page).with(user(AppPrincipal.from(fixture.lead)))).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(html).contains("data-invoice-payment-status", "data-status-off", "не отзывается")
+                    .doesNotContain("Зарегистрировать передачу вручную");
+        }
+        mvc.perform(post(statusUrl).with(csrf()).with(user(AppPrincipal.from(fixture.lead)))
+                .param("submitted", "false").param("revision", "0").param("confirmed", "false")).andExpect(status().is3xxRedirection());
+        assertThat(invoices.find(fixture.invoice.getId()).getPaymentSubmittedDate()).isNotNull();
+        mvc.perform(post(statusUrl).with(csrf()).with(user(AppPrincipal.from(fixture.lead)))
+                .param("submitted", "false").param("revision", "0").param("confirmed", "true")).andExpect(status().is3xxRedirection());
         mvc.perform(post("/invoices/" + fixture.invoice.getId()).with(csrf()).with(user(AppPrincipal.from(fixture.lead)))
                 .param("invoiceNumber", "PERMITTED").param("invoiceDate", LocalDate.now().toString()).param("currencyCode", "RUB")
                 .param("paymentSubmittedDate", LocalDate.now().toString())).andExpect(status().is3xxRedirection());
-        mvc.perform(post("/projects/" + fixture.first.getId() + "/procurements/" + fixture.firstOrder.getId()
-                + "/invoices/" + fixture.invoice.getId() + "/submit-payment").with(csrf()).with(user(AppPrincipal.from(fixture.lead)))
+        assertThat(invoices.find(fixture.invoice.getId()).getPaymentSubmittedDate()).isNull();
+        String revision = Long.toString(invoices.paymentControl(fixture.invoice.getId()).revision());
+        mvc.perform(post(statusUrl).with(csrf()).with(user(AppPrincipal.from(fixture.lead)))
+                .param("submitted", "true").param("revision", revision).param("confirmed", "true")
                 .param("paymentSubmittedById", "0").param("paymentSubmittedByName", "Forged")).andExpect(status().is3xxRedirection());
+        admin();
+        mvc.perform(post(statusUrl).with(csrf()).with(user(AppPrincipal.from(fixture.lead)))
+                .param("submitted", "false").param("revision", "0").param("confirmed", "true"))
+                .andExpect(status().is3xxRedirection());
         admin();
         assertThat(invoices.find(fixture.invoice.getId()).getInvoiceNumber()).isEqualTo("PERMITTED");
         assertThat(invoices.find(fixture.invoice.getId()).getPaymentSubmittedById()).isEqualTo(fixture.lead.getId());

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
-<head th:replace="~{fragments/layout :: head('Счет поставщика')}"></head>
+<head><th:block th:replace="~{fragments/layout :: head('Счет поставщика')}"></th:block><link rel="stylesheet" th:href="@{/css/status-menu.css}"></head>
 <body>
 <nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
 <main class="app-container-wide record-page">
@@ -15,9 +15,10 @@
             <dt class="col-sm-3">Дата</dt><dd class="col-sm-9" th:text="${#temporals.format(invoice.invoiceDate,'dd.MM.yyyy')}"></dd>
             <dt class="col-sm-3">Поставщик</dt><dd class="col-sm-9" th:text="${invoice.supplier.name}"></dd>
             <dt class="col-sm-3">Валюта</dt><dd class="col-sm-9" th:text="${invoice.currencyCode}"></dd>
+            <th:block th:replace="~{supplier-invoices/exchange-rate :: details}"></th:block>
             <dt class="col-sm-3">Сумма</dt><dd class="col-sm-9"><span th:text="${@money.format(invoiceSummary.knownTotal,invoice.currencyCode)}"></span><span class="text-warning ms-2" th:if="${invoiceSummary.missingPriceLines>0}" th:text="${'Без цены: '+invoiceSummary.missingPriceLines+' поз.'}"></span></dd>
 
-            <dt class="col-sm-3">Оплата</dt><dd class="col-sm-9"><div th:replace="~{fragments/layout :: payment(${invoice})}"></div></dd>
+            <dt class="col-sm-3">Оплата</dt><dd class="col-sm-9"><div th:replace="~{supplier-invoices/payment-status :: status}"></div></dd>
             <dt class="col-sm-3">Файл</dt><dd class="col-sm-9">
                 <span th:if="${!invoice.hasFile()}">Не прикреплен</span>
                 <span class="text-danger" th:if="${invoice.hasFile() and !fileAvailable}">Файл не найден в хранилище</span>
@@ -34,7 +35,7 @@
             <tbody><tr th:each="line:${group.lines}">
                 <td th:text="${line.procurementLine.projectItem.catalogItem.designation?:'—'}"></td>
                 <td th:text="${line.procurementLine.projectItem.catalogItem.name+' · '+line.procurementLine.procurement.contractLabel}"></td>
-                <td th:text="${line.quantity.stripTrailingZeros().toPlainString()+' '+line.procurementLine.projectItem.catalogItem.unit}"></td>
+                <td th:text="${@qty.format(line.quantity)+' '+line.procurementLine.projectItem.catalogItem.unit}"></td>
                 <td th:text="${line.deliveryTermDisplay}"></td><td th:text="${line.unitPrice!=null?@money.format(line.unitPrice,invoice.currencyCode):'Цена не указана'}"></td>
                 <td class="text-end money-value" th:text="${line.lineTotal!=null?@money.format(line.lineTotal,invoice.currencyCode):'—'}"></td>
             </tr></tbody>
@@ -45,5 +46,5 @@
     <section th:replace="~{supplier-deliveries/history :: history}"></section>
 </main>
 <th:block th:replace="~{fragments/layout :: scripts}"></th:block>
-</body>
+<script defer th:src="@{/js/status-menu.js}"></script></body>
 </html>

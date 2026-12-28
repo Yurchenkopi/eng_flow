@@ -7,13 +7,13 @@
 <div class="page-toolbar"><a th:href="@{/supplier-requests/history(projectId=${draft.lines[0].projectId},procurementId=${draft.head.procurementId})}">История запросов</a>
 <a class="btn btn-secondary btn-sm" th:if="${draft.head.fileName!=null}" th:href="@{/supplier-requests/{id}/attachment(id=${draft.head.id})}" th:text="${'Скачать Excel: '+draft.head.fileName}"></a></div>
 <details class="content-card p-3"><summary>Распределение по проектам и договорам</summary><div class="table-responsive"><table class="table">
-<thead><tr><th>Проект</th><th>Договор</th><th>Изделие</th><th>Количество</th></tr></thead><tbody><tr th:each="l:${draft.lines}"><td th:text="${l.projectDesignation}"></td><td th:text="${l.contractNumber?:'На установку'}"></td><td th:text="${(l.designation?:'')+' '+l.name}"></td><td th:text="${l.quantity.stripTrailingZeros().toPlainString().replace('.', ',')+' '+l.unit}"></td></tr></tbody></table></div></details>
+<thead><tr><th>Проект</th><th>Договор</th><th>Изделие</th><th>Количество</th></tr></thead><tbody><tr th:each="l:${draft.lines}"><td th:text="${l.projectDesignation}"></td><td th:text="${l.contractNumber?:'На установку'}"></td><td th:text="${(l.designation?:'')+' '+l.name}"></td><td th:text="${@qty.format(l.quantity)+' '+l.unit}"></td></tr></tbody></table></div></details>
 <section class="content-card p-3 mt-3">
     <h2 class="section-title">Индивидуальные письма</h2>
     <p class="cell-meta">Проверьте адреса, тему, содержание и вложения. Каждому получателю отправляется отдельное письмо. Выберите нужные письма.</p>
     <p th:if="${mailAccount!=null}" class="mb-2"><strong>Отправитель: </strong><span th:text="${mailAccount.senderName+' &lt;'+mailAccount.email+'&gt;'}"></span>
         <a class="small ms-2" th:href="@{/account/mail}">Настройки</a></p>
-    <p th:if="${ownRequest and mailAccount==null}" class="cell-meta">Для отправки из EngFlow <a th:href="@{/account/mail}">подключите почтовый аккаунт</a>. Можно отправить письма вручную.</p>
+    <p th:if="${ownRequest and mailAccount==null}" class="cell-meta">Для отправки из EngFlow <a th:href="@{/account/mail}">подключите почтовый аккаунт</a>. Для ручной отметки он не нужен.</p>
     <p th:unless="${ownRequest}" class="cell-meta">Чтобы отправить от своего имени и со своей подписью, сформируйте собственный запрос.</p>
     <div th:with="all=${draft.letters},sent=${draft.letters.?[sent()].size()},errors=${draft.letters.?[smtpState=='ERROR' and !sent()].size()},unknown=${draft.letters.?[unknown() and !sent()].size()},copyErrors=${draft.letters.?[copyState=='ERROR'].size()},pending=${draft.letters.?[sending()].size()}" class="d-flex flex-wrap gap-3 mb-2 cell-meta" role="status">
         <span th:text="${'Всего: '+all.size()}"></span><span th:text="${'Отправлено: '+sent}"></span>
@@ -21,6 +21,7 @@
         <span th:text="${'Ошибки копий: '+copyErrors}"></span><span th:if="${pending>0}" th:text="${'Отправляется: '+pending}"></span>
     </div>
     <p th:if="${param.mailResult!=null}" class="cell-meta">Результаты обновлены. Принятие письма SMTP-сервером не гарантирует доставку получателю.</p>
+    <p th:if="${param.registered!=null}" role="status" class="cell-meta">Ручная регистрация завершена. Электронное письмо не отправлялось.</p>
     <form id="rfq-register" method="post" th:action="@{/supplier-requests/{id}/register(id=${draft.head.id})}">
         <input type="hidden" name="senderToken" th:value="${senderToken}">
     </form>
@@ -30,7 +31,7 @@
             <thead><tr><th scope="col">Выбрать</th><th scope="col">Получатель</th><th scope="col">Результат</th><th scope="col">Копия</th></tr></thead>
             <tbody><tr th:each="m:${draft.letters}">
                 <td><input th:if="${m.manualSelectable()}" type="checkbox" form="rfq-register" name="letters" th:value="${m.id}" class="form-check-input"
-                           th:attr="aria-label=${'Выбрать '+m.email},data-mail-eligible=${m.editable()}">
+                           th:checked="${draft.letters.size()==1 and m.editable()}" th:attr="aria-label=${'Выбрать '+m.email},data-mail-eligible=${m.editable()}">
                     <input form="rfq-register" type="hidden" th:name="${'revision-'+m.id}" th:value="${m.revision}"></td>
                 <td th:text="${m.email + (#strings.isEmpty(m.contactName) ? '' : ' · '+m.contactName)}"></td>
                 <td th:text="${m.sendingLabel()}"></td><td th:text="${m.copyLabel()}"></td>
@@ -46,7 +47,8 @@
             <p th:if="${m.senderEmail!=null}" class="cell-meta"><span th:text="${'Отправитель: '+m.senderName+' &lt;'+m.senderEmail+'&gt;'}"></span><br>
                 <span th:text="${'Message-ID: '+m.messageId}"></span><br>
                 <span th:if="${m.smtpStartedAt!=null}" th:text="${'Попытка SMTP: '+#temporals.format(m.smtpStartedAt,'dd.MM.yyyy HH:mm')}"></span></p>
-            <p class="text-danger small" th:if="${m.smtpError!=null}" th:text="${m.smtpError}"></p>
+            <p class="small" th:if="${m.smtpError!=null}" th:classappend="${m.sent() ? 'cell-meta' : 'text-danger'}"
+               th:text="${m.sent() ? 'Предыдущая попытка SMTP: '+m.smtpError : m.smtpError}"></p>
             <p th:if="${!m.copyLabel().isEmpty()}" class="cell-meta" th:text="${m.copyLabel()}"></p>
             <p class="text-danger small" th:if="${m.copyError!=null}" th:text="${m.copyError}"></p>
             <form th:if="${m.copyRetry() and ownRequest and mailAccount!=null}" method="post" th:action="@{/supplier-requests/{id}/letters/{m}/copy(id=${draft.head.id},m=${m.id})}">
@@ -66,12 +68,15 @@
             </details>
         </details>
     </article>
-    <div class="table-actions mt-3" th:if="${draft.hasUnsent()}">
-        <button th:if="${ownRequest and mailAccount!=null and !draft.letters.?[editable()].isEmpty()}" type="submit" form="rfq-register"
-                class="btn btn-primary" th:formaction="@{/supplier-requests/{id}/send(id=${draft.head.id})}"
-                th:text="${draft.letters.size()==1?'Отправить письмо':'Отправить письма'}"></button>
-        <button type="submit" form="rfq-register" class="btn btn-secondary">Отметить выбранные отправленными</button>
-        <small class="cell-meta">Регистрируйте вручную только письма, действительно отправленные из почтового клиента.</small>
+    <div class="mt-3" th:if="${draft.hasUnsent()}">
+        <div th:if="${ownRequest and mailAccount!=null and !draft.letters.?[editable()].isEmpty()}" class="mb-3">
+            <button type="submit" form="rfq-register" class="btn btn-primary" th:formaction="@{/supplier-requests/{id}/send(id=${draft.head.id})}">Отправить запрос</button>
+            <small class="d-block cell-meta mt-1">Отправка выбранным получателям через SMTP с вашего почтового аккаунта.</small>
+        </div>
+        <div class="border-top pt-3">
+            <button type="submit" form="rfq-register" class="btn btn-secondary">Отметить как отправленный</button>
+            <small class="d-block cell-meta mt-1">Только регистрация уже отправленного запроса, например из другого почтового клиента. Новые письма не отправляются.</small>
+        </div>
     </div>
 </section>
 </main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/rfq.js}"></script></body></html>

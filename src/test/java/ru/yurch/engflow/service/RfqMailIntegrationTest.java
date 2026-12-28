@@ -45,6 +45,10 @@ import ru.yurch.engflow.mail.MailTransport.SmtpResult;
 import ru.yurch.engflow.mail.MailTransport.SmtpStatus;
 import ru.yurch.engflow.model.CatalogItem;
 import ru.yurch.engflow.model.MeasurementUnit;
+import ru.yurch.engflow.model.Organization;
+import ru.yurch.engflow.model.OrganizationRole;
+import ru.yurch.engflow.model.Procurement;
+import ru.yurch.engflow.model.ProcurementLine;
 import ru.yurch.engflow.model.Project;
 import ru.yurch.engflow.model.ProjectItem;
 import ru.yurch.engflow.model.ProjectItemAllocation;
@@ -85,6 +89,10 @@ class RfqMailIntegrationTest {
     RfqService rfq;
     @Autowired
     RfqMailService delivery;
+    @Autowired
+    ProcurementRequestState state;
+    @Autowired
+    ProcurementService orders;
     @Autowired
     CurrentUserService current;
     @Autowired
@@ -171,6 +179,44 @@ class RfqMailIntegrationTest {
 
     private BigDecimal requested() {
         return demand.calculate(Set.of(line)).products().getFirst().balance().requested();
+    }
+
+    @Test
+    void smtpUpdatesWorkingPurchaseOnceAndLateResultCannotUndoReset() {
+        long purchase = tx.execute(st -> {
+            var supplier = new Organization();
+            supplier.setName("SMTP-" + project);
+            supplier.getRoles().add(OrganizationRole.SUPPLIER);
+            em.persist(supplier);
+            em.flush();
+            var po = new Procurement();
+            po.setSupplier(supplier);
+            po.setContractLineId(line);
+            po = orders.create(project, po);
+            var row = new ProcurementLine();
+            row.setProjectItem(em.find(ProjectItem.class, item));
+            row.setRequestedQuantity(BigDecimal.TEN);
+            orders.addLine(project, po.getId(), row, true);
+            return po.getId();
+        });
+        var template = rfq.templates().stream().filter(t -> t.preferredFormat().equals("HTML")).findFirst().orElseThrow();
+        var command = new RfqService.Command(new RfqService.Scope(project, null, purchase),
+                List.of(new RfqService.Selection(line + ":" + item, BigDecimal.TEN, false)), List.of(), "test@example.test",
+                template.id(), "HTML", template.subject(), template.body());
+        long first = rfq.prepare(command).id();
+        long other = rfq.prepare(command).id();
+        send(first, versions(first));
+        assertThat(state.summary(purchase).full()).isTrue();
+        assertThat(state.summary(purchase).info()).contains("по email", current.require().fullName());
+        var letter = rfq.draft(other).letters().getFirst();
+        var pending = rfq.claimMail(other, letter.id(), letter.revision(), settings);
+        orders.cancelRfqSent(project, purchase);
+        assertThat(rfq.finishMail(other, letter.id(), pending.revision(), new SmtpResult(SmtpStatus.SENT, null), true)).isTrue();
+        assertThat(requested()).isZero();
+        assertThat(state.summary(purchase).info()).contains("Отметка отменена", current.require().fullName());
+        assertThat(rfq.draft(other).letters().getFirst().sent()).isTrue();
+        assertThat(rfq.draft(first).letters().getFirst().sent()).isTrue();
+        verify(transport).send(any(), any());
     }
 
     @Test
@@ -276,7 +322,8 @@ class RfqMailIntegrationTest {
         var admin = user("test-admin").roles("ADMIN");
         String path = "/supplier-requests/" + id;
         String html = mvc.perform(get(path).with(admin)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(html).contains("sender@example.test", "Отправить письмо", "revision-" + letter).doesNotContain("fixture-secret");
+        assertThat(html).contains("sender@example.test", "Отправить запрос", "Отметить как отправленный", "revision-" + letter)
+                .doesNotContain("fixture-secret");
         assertThat(sends.get()).isZero();
         mvc.perform(post(path + "/send").with(admin).param("letters", Long.toString(letter))).andExpect(status().isForbidden());
         mvc.perform(post(path + "/send").with(admin).with(csrf()).param("letters", Long.toString(letter))
@@ -285,6 +332,73 @@ class RfqMailIntegrationTest {
                 .param("revision-" + letter, "0").param("senderToken", RfqMailService.senderToken(settings)))
                 .andExpect(status().is3xxRedirection());
         assertThat(sends.get()).isEqualTo(1);
+    }
+
+    @Test
+    void manualRegistrationIsConfirmedWithoutMailAccountAndHistoryShowsBothMethods() throws Exception {
+        long id = prepare("HTML", "manual@example.test,smtp@example.test");
+        var first = rfq.draft(id).letters().getFirst();
+        var second = rfq.draft(id).letters().getLast();
+        when(accounts.currentSettings()).thenReturn(java.util.Optional.empty());
+        var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        var admin = user("test-admin").roles("ADMIN");
+        String path = "/supplier-requests/" + id;
+        String detail = mvc.perform(get(path).with(admin)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(detail).contains("Отметить как отправленный").doesNotContain(">Отправить запрос<");
+        String receiver = Long.toString(first.id());
+        String revision = "revision-" + receiver;
+        String initial = Long.toString(first.revision());
+        String confirm = mvc.perform(post(path + "/register").with(admin).with(csrf()).param("letters", receiver).param(revision, initial))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(confirm).contains("Электронное письмо отправлено не будет.", "manual@example.test", "Подтвердить отметку")
+                .doesNotContain("smtp@example.test");
+        assertThat(requested()).isZero();
+        mvc.perform(post(path + "/letters/" + receiver + "/revise").with(admin).with(csrf())
+                .param("subject", "Уточнение").param("body", "Новый текст {{items}}")).andExpect(status().is3xxRedirection());
+        mvc.perform(post(path + "/register").with(admin).with(csrf()).param("letters", receiver).param(revision, initial)
+                .param("confirmed", "true")).andExpect(status().isBadRequest());
+        assertThat(requested()).isZero();
+        String currentRevision = Long.toString(first.revision() + 1);
+        for (int repeat = 0; repeat < 2; repeat++) {
+            mvc.perform(post(path + "/register").with(admin).with(csrf()).param("letters", receiver).param(revision, currentRevision)
+                    .param("confirmed", "true")).andExpect(status().is3xxRedirection());
+        }
+        detail = mvc.perform(get(path).with(admin)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(detail).contains("Отмечено вручную").doesNotContain("Отправлено через SMTP");
+        assertThat(requested()).isEqualByComparingTo("10");
+        org.mockito.Mockito.verifyNoInteractions(transport);
+        verify(accounts, never()).currentCredentials();
+        when(accounts.currentSettings()).thenReturn(java.util.Optional.of(settings));
+        mvc.perform(post(path + "/send").with(admin).with(csrf()).param("letters", Long.toString(second.id()))
+                .param("revision-" + second.id(), Long.toString(second.revision()))
+                .param("senderToken", RfqMailService.senderToken(settings)))
+                .andExpect(status().is3xxRedirection());
+        mvc.perform(post(path + "/register").with(admin).with(csrf()).param("letters", Long.toString(second.id()))
+                .param("revision-" + second.id(), Long.toString(second.revision())).param("confirmed", "true"))
+                .andExpect(status().isBadRequest());
+        String history = mvc.perform(get("/supplier-requests/history").param("projectId", Long.toString(project)).with(admin))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(history).contains("SMTP: 1 · Вручную: 1");
+        assertThat(requested()).isEqualByComparingTo("10");
+        assertThat(sends.get()).isEqualTo(1);
+    }
+
+    @Test
+    void unknownSmtpNeedsExplicitVerificationAndLateCompletionDoesNotReplaceManualRegistration() {
+        long id = prepare("HTML", "ready@example.test,ambiguous@example.test");
+        var first = rfq.draft(id).letters().getLast();
+        var attempt = rfq.claimMail(id, first.id(), first.revision(), settings);
+        var revisions = versions(id);
+        var selection = revisions.keySet();
+        assertThatThrownBy(() -> rfq.register(id, selection, revisions, true)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(rfq.draft(id).letters()).noneMatch(RfqService.Letter::sent);
+        rfq.finishMail(id, first.id(), attempt.revision(), new SmtpResult(SmtpStatus.UNKNOWN, "Нет подтверждения"), false);
+        assertThatThrownBy(() -> rfq.register(id, selection, revisions, false)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(requested()).isZero();
+        rfq.register(id, selection, revisions, true);
+        assertThat(rfq.finishMail(id, first.id(), attempt.revision(), new SmtpResult(SmtpStatus.SENT, null), true)).isFalse();
+        assertThat(rfq.draft(id).letters()).allMatch(m -> m.sendingLabel().equals("Отмечено вручную"));
+        assertThat(requested()).isEqualByComparingTo("10");
     }
 
     @Test

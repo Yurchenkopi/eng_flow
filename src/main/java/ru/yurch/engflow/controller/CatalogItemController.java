@@ -35,6 +35,7 @@ public class CatalogItemController {
     private final OrganizationService organizations;
     private final MeasurementUnitService units;
     private final ru.yurch.engflow.service.CatalogItemAnalogService analogs;
+    private final ru.yurch.engflow.service.ProjectCostCalculationService costs;
 
     public CatalogItemController(
             ru.yurch.engflow.security.AccessService access,
@@ -44,7 +45,8 @@ public class CatalogItemController {
             ItemSupplierService itemSuppliers,
             OrganizationService organizations,
             MeasurementUnitService units,
-            ru.yurch.engflow.service.CatalogItemAnalogService analogs) {
+            ru.yurch.engflow.service.CatalogItemAnalogService analogs,
+            ru.yurch.engflow.service.ProjectCostCalculationService costs) {
         this.access = access;
         this.service = service;
         this.forms = forms;
@@ -53,6 +55,7 @@ public class CatalogItemController {
         this.organizations = organizations;
         this.units = units;
         this.analogs = analogs;
+        this.costs = costs;
     }
 
     @GetMapping
@@ -82,7 +85,8 @@ public class CatalogItemController {
         return service.autocomplete(query).stream()
                 .map(item -> Map.<String, Object>of("id", item.getId(), "designation",
                         item.getDesignation() == null ? "" : item.getDesignation(), "name", item.getName(), "manufacturer",
-                        item.getManufacturer() == null ? "" : item.getManufacturer()))
+                        item.getManufacturer() == null ? "" : item.getManufacturer(), "unit", item.getUnit(),
+                        "quantityStep", item.getQuantityStep().toPlainString()))
                 .toList();
     }
 
@@ -138,6 +142,9 @@ public class CatalogItemController {
     public String details(@PathVariable Long id, Model model) {
         var item = service.findById(id);
         model.addAttribute("item", item);
+        var history = costs.priceHistory(id);
+        model.addAttribute("priceHistory", history);
+        model.addAttribute("priceChange", costs.priceChangePercent(history));
         model.addAttribute("suppliers", itemSuppliers.findByCatalogItem(id));
         model.addAttribute("analogs", forms.prepare(item).getAnalogIds().stream().map(service::findById).toList());
         return "catalog-items/details";

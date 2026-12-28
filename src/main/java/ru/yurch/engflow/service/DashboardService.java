@@ -33,7 +33,7 @@ public class DashboardService {
     }
 
     private static final String LINES = """
-            select p.contract_line_id,l.project_item_id, p.id, p.project_id, p.sequence_number, p.rfq_sent_at, o.name supplier,
+            select p.contract_line_id,l.project_item_id, p.id, p.project_id, p.sequence_number, o.name supplier,
                    concat(pr.designation,' · № ',ct.number) project,
                 coalesce(c.designation,c.name) product, u.name unit, l.requested_quantity,
                    coalesce(i.ordered,0) ordered, coalesce(i.dated,0) dated,
@@ -62,12 +62,13 @@ public class DashboardService {
             """;
     private static final String ITEMS = """
             select cl.id contract_line_id,ct.number contract_number,p.id,p.designation,p.name,p.status,i.id item_id,
-                coalesce(c.designation,c.name) product,
+                coalesce(c.designation,c.name) product,coalesce(max(v.covered),0) requested,
                    u.name unit,i.created_at, coalesce(sum(a.quantity),0)*cl.quantity required_qty,
                    coalesce(sum(case when a.project_subsection_id is not null then a.quantity else 0 end),0)*cl.quantity detailed,
                    coalesce(sum(t.transferred),0) transferred
             from projects p left join contract_lines cl on cl.project_id=p.id and cl.status='ACTIVE'
             left join contracts ct on ct.id=cl.contract_id left join project_items i on i.project_id=cl.project_id
+            left join rfq_demand_coverage v on v.contract_line_id=cl.id and v.project_item_id=i.id
             left join catalog_items c on c.id=i.catalog_item_id
             left join measurement_units u on u.id=c.measurement_unit_id
             left join project_item_allocations a on a.project_item_id=i.id
@@ -213,9 +214,6 @@ public class DashboardService {
         String supplier = row.getString("supplier");
         long id = row.getLong("id");
         String path = "/projects/" + row.getLong("project_id") + "/procurements/" + id;
-        if (row.getDate("rfq_sent_at") != null) {
-            q.sent = q.sent.add(planned);
-        }
 
         BigDecimal overdue = row.getBigDecimal("dated");
         if (overdue.signum() > 0) {
@@ -234,7 +232,6 @@ public class DashboardService {
     private static class Quantities {
 
         private BigDecimal planned = BigDecimal.ZERO;
-        private BigDecimal sent = BigDecimal.ZERO;
         private BigDecimal ordered = BigDecimal.ZERO;
         private BigDecimal received = BigDecimal.ZERO;
         private LocalDate lastReceipt;
@@ -261,7 +258,8 @@ public class DashboardService {
         void add(ResultSet row, Quantities q, List<Issue> issues) throws SQLException {
             items++;
             BigDecimal required = row.getBigDecimal("required_qty");
-            ProcurementProgress progress = ProcurementService.progress(required, q.planned, q.sent, q.ordered, q.received);
+            ProcurementProgress progress = ProcurementService.progress(required, q.planned, row.getBigDecimal("requested"),
+                    q.ordered, q.received);
             states.merge(progress.status(), 1, Integer::sum);
             if (required.signum() > 0) {
                 coverage = coverage.add(q.received.min(required).divide(required, MathContext.DECIMAL128));

@@ -16,6 +16,10 @@ public enum ProcurementStatus {
         return displayName;
     }
 
+    public boolean hasOrderOrReceipt() {
+        return this == PARTIALLY_ORDERED || this == ORDERED || this == PARTIALLY_RECEIVED || this == RECEIVED;
+    }
+
     public String getCssClass() {
         return switch (this) {
             case NOT_PLANNED, PLANNED -> "procurement-planned";

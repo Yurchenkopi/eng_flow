@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="total(total)" class="cost-value">
+    <span class="cost-amount money-value" th:text="${total!=null and total.rubles()!=null ? @money.format(total.rubles(),'RUB') : '—'}"></span>
+    <small th:if="${total!=null and total.incomplete()}" class="cost-warning">
+        Неполный итог<span th:if="${total.missingPrices()>0}" th:text="${' · без цены: '+total.missingPrices()}"></span><span
+            th:if="${total.missingRates()>0}" th:text="${' · без курса: '+total.missingRates()}"></span><span
+            th:if="${total.missingCoverage()>0}" th:text="${' · неполное покрытие: '+total.missingCoverage()}"></span>
+    </small>
+    <th:block th:if="${total!=null}">
+        <small th:each="entry:${total.totals()}" th:if="${entry.key!='RUB'}" class="cost-native"
+               th:text="${@money.format(entry.value,entry.key)+' ('+entry.key+')'}"></small>
+    </th:block>
+</div>
+<div th:fragment="perInstallation(amount,total)" class="cost-value">
+    <span class="cost-amount money-value" th:text="${amount!=null ? @money.format(amount,'RUB') : '—'}"></span>
+    <small th:if="${amount!=null and total!=null and total.incomplete()}" class="cost-warning">Неполный итог</small>
+</div>
+</body>
+</html>

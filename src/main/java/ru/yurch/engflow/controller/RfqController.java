@@ -71,10 +71,17 @@ public class RfqController {
             @RequestParam(required = false) Long contractId,
             @RequestParam(required = false) Long procurementId,
             @RequestParam(required = false) List<String> key,
+            @RequestParam(defaultValue = "false") boolean includeCovered,
             Model model) {
         var scope = new Scope(projectId, contractId, procurementId);
         model.addAttribute("scope", scope);
         var rows = service.sources(scope, key);
+        boolean defaults = procurementId != null && (key == null || key.isEmpty()) && !includeCovered;
+        if (defaults && rows.stream().anyMatch(r -> r.remaining().signum() > 0)) {
+            var needed = rows.stream().filter(r -> r.remaining().signum() > 0).toList();
+            model.addAttribute("hiddenCovered", rows.size() - needed.size());
+            rows = needed;
+        }
         var supplier = service.purchaseSupplier(scope);
         model.addAttribute("rows", rows);
         model.addAttribute("supplier", supplier);
@@ -84,7 +91,7 @@ public class RfqController {
                         rows.stream().map(RfqService.Source::contractNumber).filter(java.util.Objects::nonNull).distinct().toList()),
                 users.require().fullName(), service.signature(), LocalDate.now());
         var external = RfqDocuments.aggregate(rows.stream().map(r -> new RfqDocuments.Row(r.catalogId(), r.designation(), r.name(),
-                r.unit(), procurementId == null && r.covered().signum() > 0 ? r.covered().min(r.selectedQuantity()) : r.selectedQuantity()))
+                r.unit(), r.suggested(procurementId != null)))
                 .toList());
         model.addAttribute("externalRows", external);
         var signatures = service.signatures();
@@ -163,9 +170,28 @@ public class RfqController {
     }
 
     @PostMapping("/supplier-requests/{id}/register")
-    public String register(@PathVariable long id, @RequestParam(required = false) Set<Long> letters) {
-        service.register(id, letters);
-        return "redirect:/supplier-requests/" + id;
+    public String register(
+            @PathVariable long id,
+            @RequestParam(required = false) Set<Long> letters,
+            @RequestParam(defaultValue = "false") boolean confirmed,
+            @RequestParam(defaultValue = "false") boolean verifiedUnknown,
+            @RequestParam MultiValueMap<String, String> fields,
+            Model model) {
+        var draft = service.draft(id);
+        var revisions = selectedRevisions(letters, fields);
+        if (confirmed) {
+            service.register(id, letters, revisions, verifiedUnknown);
+            return "redirect:/supplier-requests/" + id + "?registered";
+        }
+        var selected = draft.letters().stream().filter(m -> revisions.containsKey(m.id())).toList();
+        if (selected.isEmpty() || selected.size() != revisions.size() || selected.stream().anyMatch(m -> !m.manualSelectable()
+                || revisions.get(m.id()) != m.revision())) {
+            throw new IllegalArgumentException("Выберите доступные письма в актуальном предпросмотре запроса");
+        }
+        model.addAttribute("requestId", id);
+        model.addAttribute("letters", selected);
+        model.addAttribute("hasUnknown", selected.stream().anyMatch(RfqService.Letter::unknown));
+        return "rfq/register-confirm";
     }
 
     @PostMapping("/supplier-requests/{id}/send")
@@ -174,6 +200,11 @@ public class RfqController {
             @RequestParam(required = false) Set<Long> letters,
             @RequestParam String senderToken,
             @RequestParam MultiValueMap<String, String> fields) {
+        delivery.send(id, letters, selectedRevisions(letters, fields), senderToken);
+        return "redirect:/supplier-requests/" + id + "?mailResult";
+    }
+
+    private static Map<Long, Long> selectedRevisions(Set<Long> letters, MultiValueMap<String, String> fields) {
         var versions = new java.util.HashMap<Long, Long>();
         if (letters != null) {
             for (long letter : letters) {
@@ -184,8 +215,7 @@ public class RfqController {
                 }
             }
         }
-        delivery.send(id, letters, versions, senderToken);
-        return "redirect:/supplier-requests/" + id + "?mailResult";
+        return versions;
     }
 
     @PostMapping("/supplier-requests/{id}/letters/{letter}/copy")

@@ -277,6 +277,16 @@ public class MaterialTransferService {
         if (transfer.getTransferDate() == null || transfer.getItems() == null || transfer.getItems().isEmpty()) {
             throw new IllegalArgumentException("Укажите дату и хотя бы одну позицию");
         }
+        var selected = transfer.getItems().stream().flatMap(item -> item.getInvoiceAllocations().stream())
+                .filter(row -> row.getQuantity() != null && row.getQuantity().signum() > 0 && row.getSupplierInvoiceLine() != null)
+                .map(row -> row.getSupplierInvoiceLine().getId()).filter(java.util.Objects::nonNull).distinct().toList();
+        var currentQuantities = new java.util.HashMap<Long, BigDecimal>();
+        if (!selected.isEmpty()) {
+            // Share the invoice editor's header lock, in stable order for a transfer
+            // spanning multiple invoices.
+            invoiceLines.lockInvoicesForLines(selected);
+            invoiceLines.currentLineQuantities(selected).forEach(row -> currentQuantities.put((Long) row[0], (BigDecimal) row[1]));
+        }
         var usedLines = new java.util.HashSet<Long>();
         for (MaterialTransferItem item : transfer.getItems()) {
             if (item.getProjectItem() == null || item.getProjectItem().getId() == null) {
@@ -308,7 +318,11 @@ public class MaterialTransferService {
                                 .equals(transfer.getProject().getId())) {
                     throw new IllegalArgumentException("Строка счета не относится к выбранной позиции проекта");
                 }
-                BigDecimal available = line.getQuantity().subtract(allocated(line.getId(), currentId));
+                var currentQuantity = currentQuantities.get(line.getId());
+                if (currentQuantity == null) {
+                    throw new IllegalArgumentException("Строка счета не найдена");
+                }
+                BigDecimal available = currentQuantity.subtract(allocated(line.getId(), currentId));
                 if (allocation.getQuantity().compareTo(available) > 0) {
                     throw new IllegalArgumentException("Количество по счету превышает доступный остаток");
                 }

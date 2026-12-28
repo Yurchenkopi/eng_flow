@@ -8,8 +8,8 @@
             <td><strong th:text="${order.project.designation+' · '+order.contractLabel}"></strong><small class="cell-meta" th:text="${order.displayNumber}"></small>
                 <small class="cell-meta" th:if="${entry and current!=null}" th:text="${'№ '+bill.invoiceNumber+' от '+#temporals.format(bill.invoiceDate,'dd.MM.yyyy')+' · '+(bill.paidDate==null?'Нет оплаты':'Оплачен '+#temporals.format(bill.paidDate,'dd.MM.yyyy'))}"></small></td>
             <td th:text="${item.designation?:'—'}"></td><td th:text="${item.name}"></td>
-            <td th:text="${line.quantity.stripTrailingZeros().toPlainString()}"></td><td th:text="${item.unit}"></td>
-            <td th:text="${p.received.stripTrailingZeros().toPlainString()}"></td><td th:text="${p.remaining.stripTrailingZeros().toPlainString()}"></td>
+            <td th:text="${@qty.format(line.quantity)}"></td><td th:text="${item.unit}"></td>
+            <td th:text="${@qty.format(p.received)}"></td><td th:text="${@qty.format(p.remaining)}"></td>
             <td th:if="${entry}">
                 <input type="hidden" th:name="|lines[${s.index}].supplierInvoiceLine.id|" th:value="${line.id}">
                 <input th:if="${p.maximum.signum()>0}" class="form-control form-control-sm quantity-field" data-receipt type="number" min="0"
@@ -40,7 +40,7 @@
                 <td><span th:text="${order.project.designation+' · '+order.contractLabel}"></span><a class="d-block" th:href="${url}" th:text="${order.displayNumber}"></a></td>
                 <td><div th:each="row:${d.lines}" th:with="item=${row.procurementLine.projectItem.catalogItem},bill=${row.supplierInvoiceLine.supplierInvoice}">
                     <a th:href="@{/invoices/{i}(i=${bill.id})}" th:text="${'№ '+bill.invoiceNumber}"></a>
-                    <span th:text="${(item.designation?:'')+' '+item.name+' — '+row.quantity.stripTrailingZeros().toPlainString()+' '+item.unit}"></span>
+                    <span th:text="${(item.designation?:'')+' '+item.name+' — '+@qty.format(row.quantity)+' '+item.unit}"></span>
                 </div></td>
                 <td><span th:text="${d.notes?:'—'}"></span>
                     <form th:if="${permissions.editReceipt(d.createdById)}" class="d-flex gap-2 mt-1" method="post" th:action="${url+'/deliveries/'+d.id+'/delete'}" onsubmit="return confirm('Удалить этот приход и пересчитать остатки?')">

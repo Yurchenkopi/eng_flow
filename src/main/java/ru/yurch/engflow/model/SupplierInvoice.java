@@ -14,6 +14,7 @@ import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -120,6 +121,13 @@ public class SupplierInvoice {
     @Size(min = 3, max = 3)
     @Column(name = "currency_code", nullable = false, length = 3)
     private String currencyCode = "RUB";
+    @Column(name = "exchange_rate", precision = 20, scale = 8)
+    private BigDecimal exchangeRate;
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    @Column(name = "exchange_rate_date")
+    private LocalDate exchangeRateDate;
+    @jakarta.persistence.Transient
+    private boolean exchangeRateSpecified;
     @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
     @Column(name = "payment_submitted_date")
     private LocalDate paymentSubmittedDate;
@@ -186,6 +194,32 @@ public class SupplierInvoice {
 
     public void setCurrencyCode(String value) {
         currencyCode = value;
+    }
+
+    public BigDecimal getExchangeRate() {
+        return exchangeRate;
+    }
+
+    public void setExchangeRate(BigDecimal value) {
+        exchangeRate = value;
+        exchangeRateSpecified = true;
+    }
+
+    public LocalDate getExchangeRateDate() {
+        return exchangeRateDate;
+    }
+
+    public void setExchangeRateDate(LocalDate value) {
+        exchangeRateDate = value;
+        exchangeRateSpecified = true;
+    }
+
+    /**
+     * Header updates from older clients without rate fields must not erase a
+     * historical rate.
+     */
+    public boolean exchangeRateSpecified() {
+        return exchangeRateSpecified;
     }
 
     public LocalDate getPaymentSubmittedDate() {

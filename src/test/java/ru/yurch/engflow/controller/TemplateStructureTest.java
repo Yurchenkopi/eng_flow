@@ -100,10 +100,12 @@ class TemplateStructureTest {
 
         assertThat(template)
                 .contains("Редактировать счет", "invoice-notes-col", "invoice-term-col", "invoice-actions-col",
-                        "data-remaining=${remainingToInvoice[line.id]}", "data-unit=${line.projectItem.catalogItem.unit}",
-                        "class=\"inline-unit-input\"", "id=\"invoice-line-unit\"", "unit.textContent=", "· остаток ",
-                        "quantity.value=remaining")
-                .doesNotContain("Редактировать реквизиты", "<td colspan=\"4\">");
+                        "/lines/batch", "invoice-line-template", "data-add-all", "data-save", "Сохранить изменения")
+                .doesNotContain("invoice-line-add", "/lines/{lineId}/delete", "<td colspan=\"4\">");
+        assertThat(resource("templates/supplier-invoices/line-editor.html"))
+                .contains("data-remaining=", "data-unit=", "· остаток ", "name=\"unitPrice\"", "data-error=\"quantity\"");
+        assertThat(resource("static/js/invoice-editor.js"))
+                .contains("quantity.value = remaining", "beforeunload", "revision:form.dataset.revision");
         assertThat(resource("templates/material-transfers/details.html"))
                 .contains(">Скачать XLSX</a>")
                 .doesNotContain("XLSX-снимок");
@@ -121,7 +123,7 @@ class TemplateStructureTest {
         assertThat(resource("static/js/calculated-configuration.js")).contains("fields(material, 'itemIds'",
                 "dataset.procurementAvailable");
         assertThat(resource("static/js/table-actions.js"))
-                .contains("form[data-confirm],form[data-copy-selection]")
+                .contains("form[data-confirm]:not([data-status-on]):not([data-status-off]),form[data-copy-selection]")
                 .contains("const requiresSelection = Boolean(selector) || formBoxes.length > 0")
                 .contains("requiresSelection && !boxes.length")
                 .contains("form.dataset.confirm && !window.confirm(form.dataset.confirm)");
@@ -130,7 +132,7 @@ class TemplateStructureTest {
     @Test
     void editFormsKeepDatesAndChildRowIdentity() throws IOException {
         assertThat(resource("templates/supplier-invoices/form.html"))
-                .contains("th:field=\"*{invoiceDate}\"", "th:field=\"*{paymentSubmittedDate}\"");
+                .contains("th:field=\"*{invoiceDate}\"").doesNotContain("th:field=\"*{paymentSubmittedDate}\"");
         assertThat(resource("templates/supplier-deliveries/form.html"))
                 .contains("th:field=\"*{receivedDate}\"", "*{revision}");
         assertThat(resource("templates/supplier-deliveries/history.html")).contains("lines[${s.index}].supplierInvoiceLine.id");
@@ -141,7 +143,8 @@ class TemplateStructureTest {
     @Test
     void procurementDetailsSupportsRfqCancellationAndLineActions() throws IOException {
         assertThat(resource("templates/procurements/details.html"))
-                .contains("/rfq-sent/cancel", "/lines/{lineId}/quantity", "/lines/{lineId}/delete", ">Сохранить</button>");
+                .contains("/rfq-sent/cancel", "/lines/batch", "procurement-line-template", "data-add-all", ">Сохранить изменения</button>")
+                .doesNotContain("/lines/{lineId}/quantity", "/lines/{lineId}/delete", "procurement-add-items", ">Сохранить</button>");
     }
 
     @Test
