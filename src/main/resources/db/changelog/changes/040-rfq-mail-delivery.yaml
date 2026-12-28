@@ -1,0 +1,20 @@
+databaseChangeLog:
+  - changeSet:
+      id: 040-rfq-mail-delivery
+      author: engflow
+      changes:
+        - sql: |
+            ALTER TABLE supplier_request_letters ADD COLUMN revision BIGINT DEFAULT 0 NOT NULL;
+            ALTER TABLE supplier_request_letters ADD COLUMN smtp_state VARCHAR(12) DEFAULT 'NONE' NOT NULL
+              CHECK (smtp_state IN ('NONE','SENDING','SENT','ERROR','UNKNOWN'));
+            ALTER TABLE supplier_request_letters ADD COLUMN copy_state VARCHAR(12) DEFAULT 'NONE' NOT NULL
+              CHECK (copy_state IN ('NONE','DISABLED','PENDING','SAVING','SAVED','ERROR'));
+            ALTER TABLE supplier_request_letters ADD COLUMN smtp_started_at TIMESTAMP WITH TIME ZONE;
+            ALTER TABLE supplier_request_letters ADD COLUMN copy_started_at TIMESTAMP WITH TIME ZONE;
+            ALTER TABLE supplier_request_letters ADD COLUMN sender_id BIGINT REFERENCES app_users(id);
+            ALTER TABLE supplier_request_letters ADD COLUMN sender_email VARCHAR(254);
+            ALTER TABLE supplier_request_letters ADD COLUMN sender_name VARCHAR(255);
+            ALTER TABLE supplier_request_letters ADD COLUMN message_id VARCHAR(512);
+            ALTER TABLE supplier_request_letters ADD COLUMN mime_snapshot BYTEA;
+            ALTER TABLE supplier_request_letters ADD COLUMN smtp_error VARCHAR(512);
+            ALTER TABLE supplier_request_letters ADD COLUMN copy_error VARCHAR(512);

@@ -796,7 +796,7 @@ tr[data-href]:focus-visible { outline:2px solid var(--accent); outline-offset:-2
 .editor-page .form-card { max-width:min(100%,74rem); }
 .editor-page .form-card:has(.contract-fields),.editor-page .document-editor { max-width:none; }
 .editor-page .editor-compact { max-width:min(50rem,100%); }
-.password-panel .form-control { max-width:30rem; }
+.password-panel :is(.form-control,.form-select) { max-width:30rem; }
 .editor-page .editor-related { max-width:74rem; }
 .editor-page fieldset { min-width:0; }
 .editor-page .form-section h2,.record-page .content-card-header h2 {

@@ -24,7 +24,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PathVariable;
 import ru.yurch.engflow.security.AccessService;
 import ru.yurch.engflow.security.CurrentUserService;
+import ru.yurch.engflow.mail.MailAccountService;
 import ru.yurch.engflow.service.RfqDocuments;
+import ru.yurch.engflow.service.RfqMailService;
 import ru.yurch.engflow.service.RfqService;
 import ru.yurch.engflow.service.RfqService.Scope;
 
@@ -35,10 +37,20 @@ public class RfqController {
     private final AccessService access;
     private final CurrentUserService users;
 
-    public RfqController(RfqService service, AccessService access, CurrentUserService users) {
+    private final RfqMailService delivery;
+    private final MailAccountService accounts;
+
+    public RfqController(
+            RfqService service,
+            AccessService access,
+            CurrentUserService users,
+            RfqMailService delivery,
+            MailAccountService accounts) {
         this.service = service;
         this.access = access;
         this.users = users;
+        this.delivery = delivery;
+        this.accounts = accounts;
     }
 
     @ModelAttribute("descriptions")
@@ -133,7 +145,13 @@ public class RfqController {
 
     @GetMapping("/supplier-requests/{id:\\d+}")
     public String detail(@PathVariable long id, Model model) {
-        model.addAttribute("draft", service.draft(id));
+        var draft = service.draft(id);
+        model.addAttribute("draft", draft);
+        boolean own = draft.head().authorId() == users.require().id();
+        model.addAttribute("ownRequest", own);
+        var account = own ? accounts.currentSettings().orElse(null) : null;
+        model.addAttribute("mailAccount", account);
+        model.addAttribute("senderToken", account == null ? "" : RfqMailService.senderToken(account));
         model.addAttribute("variables", RfqDocuments.VARIABLES);
         return "rfq/details";
     }
@@ -148,6 +166,45 @@ public class RfqController {
     public String register(@PathVariable long id, @RequestParam(required = false) Set<Long> letters) {
         service.register(id, letters);
         return "redirect:/supplier-requests/" + id;
+    }
+
+    @PostMapping("/supplier-requests/{id}/send")
+    public String send(
+            @PathVariable long id,
+            @RequestParam(required = false) Set<Long> letters,
+            @RequestParam String senderToken,
+            @RequestParam MultiValueMap<String, String> fields) {
+        var versions = new java.util.HashMap<Long, Long>();
+        if (letters != null) {
+            for (long letter : letters) {
+                try {
+                    versions.put(letter, Long.parseLong(fields.getFirst("revision-" + letter)));
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException("Обновите предпросмотр письма");
+                }
+            }
+        }
+        delivery.send(id, letters, versions, senderToken);
+        return "redirect:/supplier-requests/" + id + "?mailResult";
+    }
+
+    @PostMapping("/supplier-requests/{id}/letters/{letter}/copy")
+    public String copy(@PathVariable long id, @PathVariable long letter, @RequestParam long revision) {
+        delivery.retryCopy(id, letter, revision);
+        return "redirect:/supplier-requests/" + id + "#letter-" + letter;
+    }
+
+    @PostMapping("/supplier-requests/{id}/letters/{letter}/release")
+    public String release(
+            @PathVariable long id,
+            @PathVariable long letter,
+            @RequestParam long revision,
+            @RequestParam(defaultValue = "false") boolean checked) {
+        if (!checked) {
+            throw new IllegalArgumentException("Подтвердите проверку результата отправки");
+        }
+        service.releaseUnknown(id, letter, revision);
+        return "redirect:/supplier-requests/" + id + "#letter-" + letter;
     }
 
     @GetMapping("/supplier-requests/{id}/attachment")

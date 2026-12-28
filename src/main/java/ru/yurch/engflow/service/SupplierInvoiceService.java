@@ -352,6 +352,12 @@ public class SupplierInvoiceService {
     }
 
     private void submissionAuthor(SupplierInvoice invoice) {
+        validateSubmission(invoice);
+        var actor = currentUser.require();
+        recordSubmission(invoice, actor.id(), actor.fullName(), java.time.Instant.now());
+    }
+
+    void validateSubmission(SupplierInvoice invoice) {
         if (invoice.getId() == null) {
             throw new IllegalArgumentException("Сначала добавьте позиции счёта");
         }
@@ -372,10 +378,23 @@ public class SupplierInvoiceService {
         if (!errors.isEmpty()) {
             throw new IllegalArgumentException(String.join(", ", errors));
         }
-        var actor = currentUser.require();
-        invoice.setPaymentSubmittedById(actor.id());
-        invoice.setPaymentSubmittedByName(actor.fullName());
-        invoice.setPaymentSubmittedAt(java.time.Instant.now());
+    }
+
+    private void recordSubmission(SupplierInvoice invoice, long authorId, String authorName, java.time.Instant submittedAt) {
+        invoice.setPaymentSubmittedById(authorId);
+        invoice.setPaymentSubmittedByName(authorName);
+        invoice.setPaymentSubmittedAt(submittedAt);
+    }
+
+    // Called after the committed SMTP claim has been accepted. The batch
+    // transaction holds the invoice lock.
+    void submittedByMail(long id, long authorId, String authorName, java.time.OffsetDateTime acceptedAt) {
+        var invoice = find(id);
+        if (invoice.getPaymentSubmittedDate() == null && invoice.getPaidDate() == null) {
+            recordSubmission(invoice, authorId, authorName, acceptedAt.toInstant());
+            invoice.setPaymentSubmittedDate(acceptedAt.toLocalDate());
+            recalculateDeliveryDates(invoice);
+        }
     }
 
     private boolean active(ru.yurch.engflow.model.Procurement order) {
@@ -390,6 +409,7 @@ public class SupplierInvoiceService {
         if (jdbc.queryForList("select id from supplier_invoices where id=? and paid_date is null for update", id).isEmpty()) {
             throw new IllegalStateException("Счёт уже оплачен или недоступен. Изменения запрещены");
         }
+        InvoiceMailStore.requireNotSending(jdbc, id);
     }
 
     private void lockInvoice(Long id) {

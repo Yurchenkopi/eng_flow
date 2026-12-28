@@ -19,6 +19,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import ru.yurch.engflow.mail.MailAccountService.Settings;
+import ru.yurch.engflow.mail.MailTransport;
+import ru.yurch.engflow.mail.MailTransport.Prepared;
+import ru.yurch.engflow.mail.MailTransport.SmtpResult;
+import ru.yurch.engflow.mail.MailTransport.CopyResult;
+import ru.yurch.engflow.mail.MailTransport.CopyMarker;
 import ru.yurch.engflow.model.MeasurementUnit;
 import ru.yurch.engflow.security.AccessService;
 import ru.yurch.engflow.security.CurrentUserService;
@@ -87,15 +93,62 @@ public class RfqService {
 
     public record Letter(long id, String email, String contactName, String organizationName, String subjectSource, String bodySource,
             String subject,
-            String plainBody, String htmlBody, String state, OffsetDateTime sentAt, String registeredName) {
+            String plainBody, String htmlBody, String state, OffsetDateTime sentAt, String registeredName, long revision,
+            String smtpState, String copyState, OffsetDateTime smtpStartedAt, OffsetDateTime copyStartedAt,
+            Long senderId, String senderEmail, String senderName, String messageId, String smtpError, String copyError) {
 
         public boolean sent() {
             return "SENT".equals(state);
         }
+
+        public boolean unknown() {
+            return "UNKNOWN".equals(smtpState) || ("SENDING".equals(smtpState) && stale(smtpStartedAt));
+        }
+
+        public boolean sending() {
+            return "SENDING".equals(smtpState) && !unknown();
+        }
+
+        public boolean editable() {
+            return !sent() && ("NONE".equals(smtpState) || "ERROR".equals(smtpState));
+        }
+
+        public boolean manualSelectable() {
+            return !sent() && !sending();
+        }
+
+        public boolean copyRetry() {
+            return "SENT".equals(smtpState) && ("PENDING".equals(copyState) || "ERROR".equals(copyState)
+                    || "SAVING".equals(copyState) && stale(copyStartedAt));
+        }
+
+        public String sendingLabel() {
+            if (sent()) {
+                return "SENT".equals(smtpState) ? "Отправлено" : "Отправлено вручную";
+            }
+            if (unknown()) {
+                return "Результат отправки не подтверждён";
+            }
+            if (sending()) {
+                return "Отправляется";
+            }
+            return "ERROR".equals(smtpState) || "ERROR".equals(state) ? "Ошибка отправки" : "Подготовлено";
+        }
+
+        public String copyLabel() {
+            return switch (copyState) {
+                case "DISABLED" -> "Сохранение копии отключено";
+                case "PENDING" -> "Копия ещё не сохранена";
+                case "SAVING" -> stale(copyStartedAt) ? "Не удалось подтвердить сохранение копии" : "Сохранение копии";
+                case "SAVED" -> "Копия в папке «Отправленные»";
+                case "ERROR" -> "Отправлено. Не удалось сохранить копию";
+                default -> "";
+            };
+        }
     }
 
     public record Head(long id, Long procurementId, String format, OffsetDateTime createdAt, String authorName, String signature,
-            String fileKey, String fileName, boolean numbered) {
+            String fileKey, String fileName, boolean numbered, long authorId) {
     }
 
     public record Draft(Head head, List<Line> lines, List<Letter> letters) {
@@ -106,7 +159,7 @@ public class RfqService {
         }
 
         public boolean hasUnsent() {
-            return letters.stream().anyMatch(letter -> !letter.sent());
+            return letters.stream().anyMatch(Letter::manualSelectable);
         }
 
         public List<Row> external() {
@@ -139,7 +192,8 @@ public class RfqService {
         }
     }
 
-    public record Entry(long id, OffsetDateTime createdAt, String authorName, String subject, long products, long recipients, long sent) {
+    public record Entry(long id, OffsetDateTime createdAt, String authorName, String subject, long products, long recipients, long sent,
+            long errors, long unconfirmed, long copyErrors) {
     }
 
     public record Download(String name, Resource resource) {
@@ -169,13 +223,15 @@ public class RfqService {
     private final AccessService access;
     private final CurrentUserService users;
     private final FileStorageService storage;
+    private final MailTransport mail;
 
-    public RfqService(JdbcTemplate db, AccessService access, CurrentUserService users, FileStorageService storage) {
+    public RfqService(JdbcTemplate db, AccessService access, CurrentUserService users, FileStorageService storage, MailTransport mail) {
         this.db = db;
         this.sql = JdbcClient.create(db);
         this.access = access;
         this.users = users;
         this.storage = storage;
+        this.mail = mail;
     }
 
     private void engineer() {
@@ -554,19 +610,40 @@ public class RfqService {
         access(id);
         db.queryForObject("select id from supplier_requests where id=? for update", Long.class, id);
         access(id);
+        expirePending(id);
+    }
+
+    private static boolean stale(OffsetDateTime started) {
+        return started != null && started.isBefore(OffsetDateTime.now().minusMinutes(15));
+    }
+
+    private void expirePending(long id) {
+        var before = OffsetDateTime.now().minusMinutes(15);
+        db.update("""
+                update supplier_request_letters set smtp_state='UNKNOWN',smtp_error='Отправка прервана; проверьте почтовый ящик'
+                where request_id=? and smtp_state='SENDING' and smtp_started_at<?
+                """, id, before);
+        db.update("""
+                update supplier_request_letters set copy_state='ERROR',copy_error='Сохранение копии не подтверждено'
+                where request_id=? and copy_state='SAVING' and copy_started_at<?
+                """, id, before);
     }
 
     @Transactional
     public void revise(long id, long letter, String subject, String body) {
         lock(id);
         var draft = draft(id);
-        var m = draft.letters().stream().filter(l -> l.id() == letter && !l.sent()).findFirst()
+        var m = draft.letters().stream().filter(l -> l.id() == letter && l.editable()).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Отправленное письмо изменять нельзя"));
         var h = draft.head();
         var doc = RfqDocuments.render(subject, body, h.format(),
                 new Recipient(m.email(), m.contactName(), null, null, m.organizationName()),
                 context(draft.lines(), h.authorName(), h.signature(), h.createdAt().toLocalDate()), draft.external(), h.numbered());
-        db.update("update supplier_request_letters set subject_source=?,body_source=?,subject=?,plain_body=?,html_body=? where id=?",
+        db.update(
+                """
+                        update supplier_request_letters set subject_source=?,body_source=?,subject=?,plain_body=?,html_body=?,
+                        revision=revision+1 where id=?
+                        """,
                 subject, body, doc.subject(), doc.plain(), doc.html(), letter);
     }
 
@@ -577,6 +654,20 @@ public class RfqService {
         if (letters == null || letters.isEmpty() || !draft.letters().stream().map(Letter::id).toList().containsAll(letters)) {
             throw new IllegalArgumentException("Выберите письма этого запроса");
         }
+        validateCoverage(draft);
+        if (draft.letters().stream().anyMatch(m -> letters.contains(m.id()) && m.sending())) {
+            throw new IllegalArgumentException("Письмо отправляется. Дождитесь окончания операции");
+        }
+        var actor = users.require();
+        for (long letter : letters) {
+            db.update("""
+                    update supplier_request_letters set state='SENT',sent_at=current_timestamp,registered_by=?,registered_name=?
+                    where request_id=? and id=? and state<>'SENT' and smtp_state<>'SENDING'
+                    """, actor.id(), actor.fullName(), id, letter);
+        }
+    }
+
+    private void validateCoverage(Draft draft) {
         if (draft.letters().stream().noneMatch(Letter::sent)) {
             for (var line : draft.lines().stream().sorted(Comparator.comparingLong(Line::sourceItemId)).toList()) {
                 if (line.contractLineId() != null) {
@@ -596,13 +687,152 @@ public class RfqService {
                 }
             }
         }
-        var actor = users.require();
-        for (long letter : letters) {
-            db.update("""
-                    update supplier_request_letters set state='SENT',sent_at=current_timestamp,registered_by=?,registered_name=?
-                    where request_id=? and id=? and state<>'SENT'
-                    """, actor.id(), actor.fullName(), id, letter);
+    }
+
+    public record Attempt(long revision, Prepared prepared, CopyMarker marker) {
+
+        public Attempt(long revision, Prepared prepared) {
+            this(revision, prepared, null);
         }
+    }
+
+    private Letter ownLetter(Draft draft, long letterId, Settings settings) {
+        long userId = users.require().id();
+        if (settings.userId() != userId || draft.head().authorId() != userId) {
+            throw new AccessDeniedException("Отправлять можно только собственный подготовленный запрос");
+        }
+        return draft.letters().stream().filter(m -> m.id() == letterId).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Письмо не принадлежит запросу"));
+    }
+
+    @Transactional
+    public Attempt claimMail(long id, long letterId, long revision, Settings settings) {
+        lock(id);
+        var draft = draft(id);
+        var letter = ownLetter(draft, letterId, settings);
+        if (!letter.editable() || letter.revision() != revision) {
+            return null;
+        }
+        validateCoverage(draft);
+        Prepared prepared;
+        try {
+            prepared = prepareMail(draft, letter, settings);
+        } catch (IllegalArgumentException ex) {
+            db.update("""
+                    update supplier_request_letters set revision=revision+1,smtp_state='ERROR',state='ERROR',
+                    smtp_error='Не удалось сформировать MIME-письмо. Проверьте адрес, заголовок и вложение',
+                    copy_state='NONE',copy_error=null,sender_id=?,sender_email=?,sender_name=?,message_id=null,mime_snapshot=null,
+                    copy_uid_validity=null,copy_uid_next=null,copy_folder=null,copy_mailbox_token=null
+                    where request_id=? and id=?
+                    """, settings.userId(), settings.email(), settings.senderName(), id, letterId);
+            return null;
+        }
+        db.update("""
+                update supplier_request_letters set revision=revision+1,smtp_state='SENDING',smtp_started_at=current_timestamp,
+                smtp_error=null,copy_state='NONE',copy_error=null,copy_started_at=null,sender_id=?,sender_email=?,sender_name=?,
+                message_id=?,mime_snapshot=?,copy_uid_validity=null,copy_uid_next=null,copy_folder=null,copy_mailbox_token=null
+                where request_id=? and id=?
+                """, settings.userId(), settings.email(), settings.senderName(), prepared.messageId(), prepared.mime(), id, letterId);
+        return new Attempt(revision + 1, prepared);
+    }
+
+    @Transactional
+    public boolean recordCopyMarker(long id, long letterId, long revision, CopyMarker marker) {
+        lock(id);
+        return db.update("""
+                update supplier_request_letters set copy_uid_validity=?,copy_uid_next=?,copy_folder=?,copy_mailbox_token=?
+                where request_id=? and id=? and revision=? and sender_id=? and smtp_state='SENDING'
+                """, marker.uidValidity(), marker.nextUid(), marker.folder(), marker.mailboxToken(), id, letterId, revision,
+                users.require().id()) == 1;
+    }
+
+    private Prepared prepareMail(Draft draft, Letter letter, Settings settings) {
+        MailTransport.Attachment attachment = null;
+        if ("XLSX".equals(draft.head().format())) {
+            var stored = download(draft.head().id());
+            try (var stream = stored.resource().getInputStream()) {
+                attachment = new MailTransport.Attachment(stored.name(), RfqDocuments.MIME, stream.readAllBytes());
+            } catch (java.io.IOException e) {
+                throw new IllegalArgumentException("Вложение недоступно");
+            }
+        }
+        return mail.prepare(settings, new MailTransport.Envelope(letter.email(), letter.contactName(), letter.subject(),
+                letter.plainBody(), letter.htmlBody(), attachment));
+    }
+
+    @Transactional
+    public boolean finishMail(long id, long letterId, long revision, SmtpResult result, boolean saveSent) {
+        lock(id);
+        var actor = users.require();
+        if ("SENT".equals(result.status().name())) {
+            return db.update("""
+                    update supplier_request_letters set smtp_state='SENT',state='SENT',sent_at=current_timestamp,
+                    registered_by=?,registered_name=?,smtp_error=null,copy_state=?
+                    where request_id=? and id=? and revision=? and sender_id=? and smtp_state in ('SENDING','UNKNOWN')
+                    """, actor.id(), actor.fullName(), saveSent ? "PENDING" : "DISABLED", id, letterId, revision, actor.id()) == 1;
+        }
+        return db.update("""
+                update supplier_request_letters set smtp_state=?,state=case when state='SENT' then state else 'ERROR' end,smtp_error=?
+                where request_id=? and id=? and revision=? and sender_id=? and smtp_state in ('SENDING','UNKNOWN')
+                """, result.status().name(), safeError(result.error()), id, letterId, revision, actor.id()) == 1;
+    }
+
+    @Transactional
+    public Attempt claimCopy(long id, long letterId, long revision, Settings settings) {
+        lock(id);
+        var letter = ownLetter(draft(id), letterId, settings);
+        if (!letter.copyRetry() || letter.revision() != revision) {
+            return null;
+        }
+        if (!settings.email().equalsIgnoreCase(letter.senderEmail()) || !Objects.equals(letter.senderId(), settings.userId())) {
+            throw new IllegalArgumentException("Для восстановления копии подключите исходный почтовый аккаунт");
+        }
+        CopyMarker marker = db.queryForObject("""
+                select copy_uid_validity,copy_uid_next,copy_folder,copy_mailbox_token from supplier_request_letters where id=?
+                """, (rs, row) -> rs.getObject("copy_uid_validity") == null
+                ? null
+                : new CopyMarker(rs.getString("copy_folder"), rs.getLong("copy_uid_validity"), rs.getLong("copy_uid_next"),
+                        rs.getString("copy_mailbox_token")),
+                letterId);
+        byte[] mime = db.queryForObject("select mime_snapshot from supplier_request_letters where id=?", byte[].class, letterId);
+        if (mime == null || mime.length == 0) {
+            throw new IllegalArgumentException("Исходное MIME-письмо недоступно");
+        }
+        db.update("""
+                update supplier_request_letters set revision=revision+1,copy_state='SAVING',copy_started_at=current_timestamp,
+                copy_error=null where id=? and request_id=?
+                """, letterId, id);
+        return new Attempt(revision + 1, new Prepared(letter.messageId(), mime), marker);
+    }
+
+    @Transactional
+    public void finishCopy(long id, long letterId, long revision, CopyResult result) {
+        lock(id);
+        db.update("""
+                update supplier_request_letters set copy_state=?,copy_error=?
+                where request_id=? and id=? and revision=? and sender_id=? and smtp_state='SENT' and copy_state in ('SAVING','ERROR')
+                """, result.status().name(), safeError(result.error()), id, letterId, revision, users.require().id());
+    }
+
+    @Transactional
+    public void releaseUnknown(long id, long letterId, long revision) {
+        lock(id);
+        var draft = draft(id);
+        if (draft.head().authorId() != users.require().id()) {
+            throw new AccessDeniedException("Нельзя повторить чужое письмо");
+        }
+        db.update("""
+                update supplier_request_letters set revision=revision+1,smtp_state='ERROR',
+                smtp_error='Пользователь подтвердил отсутствие отправки'
+                where request_id=? and id=? and revision=? and smtp_state='UNKNOWN' and state<>'SENT'
+                """, id, letterId, revision);
+    }
+
+    private static String safeError(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= 512 ? value : value.substring(0, 512);
     }
 
     public List<Entry> history(Scope s) {
@@ -613,7 +843,12 @@ public class RfqService {
                          (select min(m.subject) from supplier_request_letters m where m.request_id=r.id) subject,
                          (select count(distinct catalog_id) from supplier_request_lines t where t.request_id=r.id) products,
                          (select count(*) from supplier_request_letters m where m.request_id=r.id) recipients,
-                         (select count(*) from supplier_request_letters m where m.request_id=r.id and state='SENT') sent
+                         (select count(*) from supplier_request_letters m where m.request_id=r.id and state='SENT') sent,
+                         (select count(*) from supplier_request_letters m where m.request_id=r.id and smtp_state='ERROR') errors,
+                         (select count(*) from supplier_request_letters m where m.request_id=r.id and state<>'SENT'
+                          and (smtp_state='UNKNOWN' or smtp_state='SENDING' and smtp_started_at<:stale)) unconfirmed,
+                         (select count(*) from supplier_request_letters m where m.request_id=r.id
+                          and (copy_state='ERROR' or copy_state='SAVING' and copy_started_at<:stale)) copy_errors
                         from supplier_requests r where exists(select 1 from supplier_request_lines t
                          left join contract_lines l on l.id=t.contract_line_id
                          where t.request_id=r.id and (t.project_id=:project or l.contract_id=:contract))
@@ -625,7 +860,7 @@ public class RfqService {
                 .param("project", Objects.requireNonNullElse(s.projectId(), 0L))
                 .param("contract", Objects.requireNonNullElse(s.contractId(), 0L))
                 .param("proc", Objects.requireNonNullElse(s.procurementId(), 0L)).param("admin", access.admin())
-                .param("actor", users.require().id());
+                .param("actor", users.require().id()).param("stale", OffsetDateTime.now().minusMinutes(15));
         return query.query(Entry.class).list();
     }
 

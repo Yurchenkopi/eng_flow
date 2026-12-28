@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Почтовый аккаунт')}"></head>
+<body>
+<nav th:replace="~{fragments/layout :: navigation('')}"></nav>
+<main class="app-container-wide editor-page">
+    <header class="page-header"><h1>Настройки профиля</h1></header>
+    <div class="profile-layout">
+        <nav th:replace="~{fragments/profile :: navigation('email')}"></nav>
+        <section class="content-card profile-content" aria-labelledby="email-title">
+            <h2 class="profile-title" id="email-title">Электронная почта</h2>
+            <nav th:replace="~{fragments/profile :: email('account')}"></nav>
+            <div th:replace="~{fragments/layout :: messages}"></div>
+            <h3 class="profile-subtitle">Почтовый аккаунт</h3>
+            <p class="cell-meta" th:if="${account==null}">Аккаунт не настроен. Подключите свой ящик для отправки из EngFlow.</p>
+            <p class="cell-meta" th:if="${account!=null}"><b th:text="${account.email}"></b> · Настроен · Пароль сохранён</p>
+            <p class="flash-message flash-error" th:if="${keyProblem}" th:text="${keyProblem}" role="alert"></p>
+            <form class="password-panel" method="post" th:action="@{/account/mail}">
+                <label for="provider" class="form-label">Почтовый сервис</label>
+                <select id="provider" name="provider" class="form-select mb-2" required>
+                    <option th:each="option:${providers}" th:value="${option.id}" th:text="${option.profile.title}"
+                            th:selected="${account!=null and option.id==account.provider}"></option>
+                </select>
+                <label for="sender-name" class="form-label">Имя отправителя</label>
+                <input id="sender-name" class="form-control mb-2" name="senderName" maxlength="150" autocomplete="name"
+                       th:value="${account?.senderName}" required>
+                <label for="email" class="form-label">Электронная почта</label>
+                <input id="email" class="form-control mb-2" name="email" type="email" maxlength="254" autocomplete="email"
+                       th:value="${account?.email}" required>
+                <label for="application-password" class="form-label">Пароль приложения</label>
+                <input id="application-password" class="form-control mb-1" name="password" type="password" autocomplete="new-password"
+                       maxlength="1024" th:required="${account==null}" aria-describedby="password-help">
+                <p id="password-help" class="cell-meta"><span th:if="${account!=null}">Оставьте пустым, чтобы сохранить текущий пароль. </span>
+                    В Яндекс ID откройте «Пароли приложений», создайте пароль типа «Почта» с названием EngFlow и введите его здесь.
+                    <a href="https://yandex.ru/support/yandex-360/customers/mail/ru/mail-clients/others" target="_blank" rel="noopener noreferrer">Инструкция Яндекса</a>.
+                    Не используйте основной пароль.</p>
+                <details class="profile-signature my-3"><summary>Параметры подключения</summary>
+                    <p class="cell-meta mt-2">Серверы и типы соединения задаёт администратор. Проверка сертификатов обязательна.</p>
+                    <div class="cell-meta mb-2" th:each="option:${providers}" th:attr="data-mail-profile=${option.id}">
+                        <strong th:text="${option.profile.title}"></strong><br>
+                        SMTP: <span th:text="${option.profile.smtpHost + ':' + option.profile.smtpPort + ' · ' + option.profile.smtpSecurity}"></span><br>
+                        IMAP: <span th:text="${option.profile.imapHost + ':' + option.profile.imapPort + ' · ' + option.profile.imapSecurity}"></span>
+                    </div>
+                    <label class="form-label" for="mail-user">Имя пользователя для авторизации</label>
+                    <input class="form-control mb-2" id="mail-user" name="username" maxlength="254" autocomplete="off"
+                           placeholder="По умолчанию: адрес электронной почты" th:value="${account?.username}">
+                    <label class="form-check-label d-block mb-2"><input class="form-check-input" type="checkbox" name="saveSent"
+                           value="true" th:checked="${account==null or account.saveSent}"> Сохранять копию в «Отправленных»</label>
+                    <label class="form-label" for="sent-folder">Папка «Отправленные»</label>
+                    <input class="form-control" id="sent-folder" name="sentFolder" maxlength="255" th:value="${account?.sentFolder}"
+                           placeholder="Определять автоматически">
+                    <p class="cell-meta mt-1">Укажите точное имя серверной папки, только если не работает автоматический выбор.</p>
+                </details>
+                <div class="form-actions"><button class="btn btn-primary" th:disabled="${keyProblem!=null}">Сохранить настройки</button></div>
+            </form>
+            <div th:if="${account!=null}" class="password-panel mt-4">
+                <h3 class="profile-subtitle">Проверка аккаунта</h3>
+                <form method="post" th:action="@{/account/mail/check}" class="mb-3" data-mail-operation="Проверяется подключение к почтовым серверам…">
+                    <button class="btn btn-secondary" th:disabled="${keyProblem!=null}">Проверить подключение</button>
+                </form>
+                <form method="post" th:action="@{/account/mail/test}" data-mail-operation="Проверяется папка отправленных, затем отправляется письмо и сохраняется копия. Не нажимайте повторно.">
+                    <input type="hidden" name="token" th:value="${testToken}">
+                    <label class="form-label" for="mail-test">Адрес для тестового письма</label>
+                    <input name="testAddress" class="form-control mb-2" type="email" id="mail-test" maxlength="254" th:value="${account.email}">
+                    <button class="btn btn-secondary" th:disabled="${keyProblem!=null}">Отправить тестовое письмо</button>
+                    <p class="cell-meta mt-2">Перед отправкой проверяется папка (до 8 секунд); сохранение копии ожидается до 30 секунд после приёма SMTP.</p>
+                </form>
+                <p id="mail-progress" class="flash-message" role="status" aria-live="polite" hidden></p>
+                <details class="profile-delete mt-3"><summary>Отключить аккаунт</summary>
+                    <form method="post" th:action="@{/account/mail/disconnect}">
+                        <p>Удалить настройки и пароль этого почтового аккаунта из EngFlow? История отправки останется.</p>
+                        <button class="btn btn-outline-danger btn-sm">Да, отключить аккаунт</button>
+                    </form>
+                </details>
+            </div>
+        </section>
+    </div>
+</main>
+<th:block th:replace="~{fragments/layout :: scripts}"></th:block>
+<script defer th:src="@{/js/mail-account.js}"></script>
+</body></html>

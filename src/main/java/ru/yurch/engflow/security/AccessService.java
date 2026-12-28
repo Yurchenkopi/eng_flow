@@ -177,10 +177,16 @@ public class AccessService {
         if (path.matches("/invoices/[0-9]+/confirm-payment")) {
             return pay();
         }
+        if (path.startsWith("/invoices/payment-mail/")) {
+            return lead() && (path.equals("/invoices/payment-mail/preview") || path.equals("/invoices/payment-mail/revise")
+                    || path.matches("/invoices/payment-mail/[a-fA-F0-9-]{36}/(send|retry-copy)"));
+        }
         if (path.startsWith("/supplier-requests/")) {
             return lead();
         }
-        if (path.equals("/account/password") || path.equals("/account/interface") || path.equals("/account/rfq-signature")) {
+        if (path.equals("/account/password") || path.equals("/account/interface") || path.equals("/account/rfq-signature")
+                || path.equals("/account/mail") || path.equals("/account/mail/check") || path.equals("/account/mail/test")
+                || path.equals("/account/mail/disconnect")) {
             return true;
         }
         if (path.equals("/logout")) {
@@ -382,7 +388,11 @@ public class AccessService {
             // The RFQ service validates all persisted project scopes inside the write
             // transaction.
             case "RfqService" -> Set.of("saveSignature", "defaultSignature", "deleteSignature").contains(method)
-                    || Set.of("prepare", "revise", "register").contains(method) && lead();
+                    || Set.of("prepare", "revise", "register", "claimMail", "recordCopyMarker", "finishMail", "claimCopy", "finishCopy",
+                            "releaseUnknown")
+                            .contains(method)
+                            && lead();
+            case "InvoicePaymentMailService" -> method.equals("preview") && lead();
             case "SupplierDeliveryService" -> Set.of("create", "update", "delete").contains(method) && delivery(method, args);
             case "SupplierInvoiceService" -> invoiceOperation(method, args);
             case "TransferActService" -> actOperation(method, args);

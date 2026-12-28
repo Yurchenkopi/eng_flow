@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 039-mail-accounts
+      author: engflow
+      changes:
+        - sql: |
+            CREATE TABLE mail_accounts (
+              user_id BIGINT PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+              provider VARCHAR(40) NOT NULL, sender_name VARCHAR(150) NOT NULL, email VARCHAR(254) NOT NULL,
+              auth_username VARCHAR(254) NOT NULL, smtp_host VARCHAR(253) NOT NULL, smtp_port INTEGER NOT NULL,
+              smtp_security VARCHAR(10) NOT NULL, imap_host VARCHAR(253) NOT NULL, imap_port INTEGER NOT NULL,
+              imap_security VARCHAR(10) NOT NULL, save_sent BOOLEAN NOT NULL, sent_folder VARCHAR(255) NOT NULL,
+              password_ciphertext TEXT NOT NULL
+            );

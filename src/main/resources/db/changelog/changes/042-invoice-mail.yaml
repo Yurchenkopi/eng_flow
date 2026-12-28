@@ -1,0 +1,29 @@
+databaseChangeLog:
+  - changeSet:
+      id: 042-invoice-mail
+      author: engflow
+      changes:
+        - sql: |
+            CREATE TABLE invoice_mail_batches (
+              id UUID PRIMARY KEY, author_id BIGINT NOT NULL REFERENCES app_users(id),
+              author_name VARCHAR(255) NOT NULL, sender_email VARCHAR(254) NOT NULL, sender_token VARCHAR(64) NOT NULL,
+              recipients TEXT NOT NULL, subject VARCHAR(512) NOT NULL, plain_body TEXT NOT NULL, html_body TEXT NOT NULL,
+              source_token VARCHAR(64) NOT NULL, created_at TIMESTAMP WITH TIME ZONE NOT NULL,
+              smtp_state VARCHAR(12) NOT NULL CHECK (smtp_state IN ('NONE','SENDING','SENT','ERROR','UNKNOWN')),
+              smtp_started_at TIMESTAMP WITH TIME ZONE, accepted_at TIMESTAMP WITH TIME ZONE, smtp_error VARCHAR(512),
+              copy_state VARCHAR(12) NOT NULL CHECK (copy_state IN ('NONE','DISABLED','PENDING','SAVING','SAVED','ERROR')),
+              copy_started_at TIMESTAMP WITH TIME ZONE, copy_error VARCHAR(512), copy_revision BIGINT DEFAULT 0 NOT NULL,
+              message_id VARCHAR(512), mime_snapshot BYTEA, copy_folder VARCHAR(255), copy_uid_validity BIGINT,
+              copy_uid_next BIGINT, copy_mailbox_token VARCHAR(64)
+            );
+            CREATE TABLE invoice_mail_bills (
+              batch_id UUID NOT NULL REFERENCES invoice_mail_batches(id) ON DELETE CASCADE,
+              invoice_id BIGINT NOT NULL, invoice_label TEXT NOT NULL, filename TEXT NOT NULL, size_bytes BIGINT NOT NULL,
+              repeat_bill BOOLEAN NOT NULL, PRIMARY KEY(batch_id,invoice_id)
+            );
+            CREATE INDEX idx_invoice_mail_bills_invoice ON invoice_mail_bills(invoice_id,batch_id);
+            CREATE INDEX idx_invoice_mail_batches_author ON invoice_mail_batches(author_id,smtp_state,created_at);
+            CREATE TABLE invoice_mail_projects (
+              batch_id UUID NOT NULL REFERENCES invoice_mail_batches(id) ON DELETE CASCADE,
+              project_id BIGINT NOT NULL, PRIMARY KEY(batch_id,project_id)
+            );

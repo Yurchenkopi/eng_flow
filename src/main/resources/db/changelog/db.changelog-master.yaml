@@ -75,3 +75,13 @@ databaseChangeLog:
       file: db/changelog/changes/037-supplier-requests.yaml
   - include:
       file: db/changelog/changes/038-rfq-settings.yaml
+  - include:
+      file: db/changelog/changes/039-mail-accounts.yaml
+  - include:
+      file: db/changelog/changes/040-rfq-mail-delivery.yaml
+  - include:
+      file: db/changelog/changes/041-rfq-copy-marker.yaml
+  - include:
+      file: db/changelog/changes/042-invoice-mail.yaml
+  - include:
+      file: db/changelog/changes/043-accounting-recipients.yaml

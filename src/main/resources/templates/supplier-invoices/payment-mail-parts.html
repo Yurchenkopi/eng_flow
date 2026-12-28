@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org"><body>
+<section th:fragment="files(bills,links)" class="content-card p-3 mb-3">
+    <h2 class="profile-subtitle">Приложенные счета</h2>
+    <div class="table-responsive"><table class="table table-sm mb-0">
+        <thead><tr><th>Счёт</th><th>Файл</th><th class="text-end">Размер</th></tr></thead>
+        <tbody><tr th:each="bill:${bills}">
+            <td th:text="${bill.label}"></td>
+            <td><span th:text="${bill.filename!=null and !bill.filename.isBlank()?bill.filename:'Файл не прикреплён'}"></span>
+                <span th:if="${links and bill.available}" class="attachment-actions">
+                    <a th:href="@{/invoices/payment-mail/files/{id}(id=${bill.id})}" target="_blank" rel="noopener noreferrer">Открыть</a>
+                    <a th:href="@{/invoices/payment-mail/files/{id}(id=${bill.id},download=true)}">Скачать</a></span>
+                <small th:if="${links and !bill.available}" class="cell-meta text-danger">Нет доступного файла</small>
+            </td>
+            <td class="text-end" th:text="${bill.available?#numbers.formatInteger(bill.size,1,'WHITESPACE')+' Б':'—'}"></td>
+        </tr></tbody></table></div>
+</section>
+<span th:fragment="smtp(state)" th:switch="${state}">
+    <span th:case="'NONE'">Не отправлено</span><span th:case="'SENDING'">Идёт отправка</span>
+    <span th:case="'SENT'">Принято почтовым сервером</span><span th:case="'ERROR'">Не отправлено: ошибка</span>
+    <span th:case="'UNKNOWN'">Результат не подтверждён</span><span th:case="*">Нет подтверждения</span>
+</span>
+<span th:fragment="copy(state)" th:switch="${state}">
+    <span th:case="'NONE'">Не сохранялась</span><span th:case="'DISABLED'">Сохранение отключено в настройках аккаунта</span>
+    <span th:case="'PENDING'">Ожидает сохранения</span><span th:case="'SAVING'">Идёт сохранение</span>
+    <span th:case="'SAVED'">Сохранена</span><span th:case="'ERROR'">Сохранение не подтверждено</span>
+    <span th:case="*">Нет подтверждения</span>
+</span>
+</body></html>

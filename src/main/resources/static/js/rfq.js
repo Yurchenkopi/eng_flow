@@ -165,4 +165,26 @@
         });
         window.addEventListener('hashchange', () => show(location.hash.slice(1)));
     }
+    const actions = document.getElementById('rfq-register');
+    if (actions) {
+        const selected = () => [...document.querySelectorAll('input[form=rfq-register][name=letters]:checked')];
+        const send = document.querySelector('button[form=rfq-register][formaction]');
+        if (send) {
+            send.addEventListener('click', event => {
+                const recipients = selected();
+                if (recipients.length === 0 || recipients.some(input => input.dataset.mailEligible !== 'true')) {
+                    event.preventDefault();
+                    alert('Выберите только подготовленные письма или письма с подтверждённой ошибкой отправки.');
+                    return;
+                }
+                if (!confirm('Отправить выбранные письма (' + recipients.length + ')?')) event.preventDefault();
+            });
+        }
+        actions.addEventListener('submit', event => {
+            if (selected().length === 0) {
+                event.preventDefault();
+                alert('Выберите хотя бы одно письмо.');
+            }
+        });
+    }
 })();

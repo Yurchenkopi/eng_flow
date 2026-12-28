@@ -4,11 +4,13 @@
 <nav class="content-card profile-nav" th:fragment="navigation(active)" aria-label="Разделы настроек профиля">
     <a th:href="@{/account/profile}" th:attr="aria-current=${active=='personal'?'page':null}">Личные данные</a>
     <a th:href="@{/account/interface}" th:attr="aria-current=${active=='interface'?'page':null}">Интерфейс</a>
-    <a th:href="@{/account/rfq-signature}" th:attr="aria-current=${active=='email'?'page':null}">Электронная почта</a>
+    <a th:href="@{/account/mail}" th:attr="aria-current=${active=='email'?'page':null}">Электронная почта</a>
     <a th:href="@{/account/password}" th:attr="aria-current=${active=='security'?'page':null}">Безопасность</a>
 </nav>
-<nav th:fragment="email(active)" class="profile-email-nav" aria-label="Настройки электронной почты" th:if="${permissions.admin()}">
+<nav th:fragment="email(active)" class="profile-email-nav" aria-label="Настройки электронной почты">
+    <a th:href="@{/account/mail}" th:attr="aria-current=${active=='account'?'page':null}">Почтовый аккаунт</a>
     <a th:href="@{/account/rfq-signature}" th:attr="aria-current=${active=='signatures'?'page':null}">Мои подписи</a>
-    <a th:href="@{/admin/rfq-templates}" th:attr="aria-current=${active=='templates'?'page':null}">Общие шаблоны писем</a>
+    <a th:if="${permissions.admin()}" th:href="@{/admin/accounting-recipients}" th:attr="aria-current=${active=='accounting'?'page':null}">Адреса бухгалтерии</a>
+    <a th:if="${permissions.admin()}" th:href="@{/admin/rfq-templates}" th:attr="aria-current=${active=='templates'?'page':null}">Общие шаблоны писем</a>
 </nav>
 </body></html>

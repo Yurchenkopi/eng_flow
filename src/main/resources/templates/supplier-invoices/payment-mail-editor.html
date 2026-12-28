@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Передача счетов на оплату')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
+<main class="app-container-wide editor-page">
+    <a class="back-link" th:href="@{/invoices}">← К счетам</a>
+    <header class="page-header"><div><h1 class="page-title">Передача счетов на оплату</h1>
+        <p class="page-subtitle" th:text="${'Выбрано счетов: '+draft.bills.size()}"></p></div></header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <div th:if="${account==null}" class="flash-message flash-error">Чтобы отправить письмо, <a th:href="@{/account/mail}">подключите свой почтовый аккаунт</a>.</div>
+    <p th:if="${missingFiles}" class="flash-message flash-error" role="alert">Комплект неполный. Прикрепите недостающие файлы в карточках счетов или вернитесь к списку и измените выбор. Письмо не отправлено.</p>
+    <form method="post" th:action="@{/invoices/payment-mail/preview}">
+        <input type="hidden" name="invoiceIds" th:each="invoiceId:${invoiceIds}" th:value="${invoiceId}">
+        <section class="content-card p-3 mb-3">
+            <h2 class="profile-subtitle">Письмо бухгалтерии</h2>
+            <p th:if="${account!=null}"><span class="cell-meta">Отправитель</span>
+                <span th:text="${account.senderName+' <'+account.email+'>'}"></span></p>
+            <label class="form-label" for="payment-to">Получатели</label>
+            <textarea class="form-control mb-2" id="payment-to" name="recipientText" rows="2" maxlength="8000" required
+                      placeholder="Каждый адрес с новой строки" th:text="${recipientText}"></textarea>
+            <details class="mb-3" th:if="${!addresses.empty}"><summary>Адреса бухгалтерии</summary>
+                <ul class="mt-2"><li th:each="r:${addresses}"><span th:text="${r.address}"></span>
+                    <small class="text-muted" th:if="${!r.note.empty}" th:text="${r.note}"></small>
+                    <button hidden type="button" class="btn btn-ghost btn-sm" th:attr="data-add-mail=${r.address}">Добавить</button></li></ul></details>
+            <label class="form-label" for="payment-subject">Тема</label>
+            <input id="payment-subject" class="form-control mb-3" name="subject" maxlength="512" th:value="${subject}" required>
+            <label class="form-label" for="payment-body">Содержание</label>
+            <textarea class="form-control mb-1" id="payment-body" name="body" rows="8" maxlength="100000"
+                      th:text="${body}" aria-describedby="payment-help"></textarea>
+            <p id="payment-help" class="cell-meta">Текст можно оставить пустым. В текстовом режиме ячейки таблицы разделены табуляцией. Проверьте результат в предварительном просмотре.</p>
+            <label class="form-label" for="payment-signature">Подпись</label>
+            <select id="payment-signature" class="form-select" name="signatureId"><option value="0" th:selected="${signatureId==0}">Без подписи</option>
+                <option th:each="sig:${signatures}" th:value="${sig.id}" th:text="${sig.name}" th:selected="${signatureId==sig.id}"></option></select>
+        </section>
+        <section th:replace="~{supplier-invoices/payment-mail-parts :: files(${draft.bills},true)}"></section>
+        <div class="form-actions"><button class="btn btn-primary" th:disabled="${account==null or missingFiles}">Предварительный просмотр</button>
+            <a class="btn btn-secondary" th:href="@{/invoices}">Отмена</a></div>
+    </form>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/invoice-payment-mail.js}"></script></body></html>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/layout :: head('Письмо в бухгалтерию')}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('invoices')}"></nav>
+<main class="app-container-wide record-page">
+    <a class="back-link" th:href="@{/invoices}">← К счетам</a>
+    <header class="page-header"><div><h1 class="page-title" th:text="${confirmPage?'Предварительный просмотр':'Письмо в бухгалтерию'}"></h1>
+        <p class="page-subtitle" th:text="${'Выбрано счетов: '+letter.bills.size()}"></p></div></header>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <section th:if="${!confirmPage}" class="content-card p-3 mb-3">
+        <dl class="row detail-list mb-0">
+            <dt class="col-sm-3">Дата</dt><dd class="col-sm-9" th:text="${#temporals.format(letter.createdAt,'dd.MM.yyyy HH:mm')}"></dd>
+            <dt class="col-sm-3">Сформировал</dt><dd class="col-sm-9" th:text="${letter.author}"></dd>
+            <dt class="col-sm-3">Отправка</dt><dd class="col-sm-9"><span th:replace="~{supplier-invoices/payment-mail-parts :: smtp(${letter.smtpState})}"></span></dd>
+            <dt class="col-sm-3">Копия в отправленных</dt><dd class="col-sm-9"><span th:replace="~{supplier-invoices/payment-mail-parts :: copy(${letter.copyState})}"></span></dd>
+        </dl>
+        <p class="cell-meta" th:if="${letter.error!=null and !letter.error.isBlank()}" th:text="${letter.error}"></p>
+        <p th:if="${letter.smtpState=='UNKNOWN'}" class="text-warning">Проверьте почтовый ящик перед повторной отправкой.</p>
+        <form th:if="${permissions.userId()==letter.authorId and letter.smtpState=='SENT' and (letter.copyState=='ERROR' or letter.copyState=='PENDING')}"
+              th:action="@{/invoices/payment-mail/{id}/retry-copy(id=${letter.id})}" method="post" data-mail-submit>
+            <button class="btn btn-secondary btn-sm">Повторить только сохранение копии</button>
+        </form>
+    </section>
+    <section class="content-card p-3 mb-3">
+        <dl class="row detail-list mb-3">
+            <dt class="col-sm-3">Отправитель</dt><dd class="col-sm-9" th:text="${letter.sender}"></dd>
+            <dt class="col-sm-3">Получатели</dt><dd class="col-sm-9 text-break" th:text="${letter.recipients}"></dd>
+            <dt class="col-sm-3">Тема</dt><dd class="col-sm-9" th:text="${letter.subject}"></dd>
+        </dl>
+        <div class="rfq-mail-preview table-responsive" th:utext="${letter.html}"></div>
+        <p th:if="${letter.plain==null or letter.plain.isBlank()}" class="cell-meta mb-0">Письмо без текста.</p>
+    </section>
+    <section th:replace="~{supplier-invoices/payment-mail-parts :: files(${letter.bills},${confirmPage})}"></section>
+    <form th:if="${!confirmPage and permissions.userId()==letter.authorId and permissions.createProject()}" class="mt-2"
+          method="get" th:action="@{/invoices/payment-mail/prepare}">
+        <input type="hidden" name="invoiceIds" th:each="bill:${letter.bills}" th:value="${bill.id}">
+        <button class="btn btn-secondary btn-sm">Подготовить новое письмо по этим счетам</button>
+    </form>
+    <div th:if="${confirmPage}" class="form-actions">
+        <form th:action="@{/invoices/payment-mail/revise}" method="post">
+            <input type="hidden" name="invoiceIds" th:each="i:${invoiceIds}" th:value="${i}">
+            <textarea hidden name="recipientText" th:text="${recipientText}"></textarea>
+            <input type="hidden" name="subject" th:value="${subject}">
+            <textarea hidden name="body" th:text="${body}"></textarea>
+            <input type="hidden" name="signatureId" th:value="${signatureId}">
+            <button class="btn btn-secondary">Изменить письмо</button>
+        </form>
+        <a class="btn btn-ghost" th:href="@{/invoices}">Отмена</a>
+    </div>
+    <form th:if="${(confirmPage or letter.smtpState=='NONE') and permissions.userId()==letter.authorId}"
+          th:action="@{/invoices/payment-mail/{id}/send(id=${letter.id})}" method="post" class="mt-3" data-mail-submit>
+        <div class="mb-3" th:if="${letter.repeat}">
+            <p class="mb-1">В подборке есть счета, которые уже передавали на оплату или пытались отправить. Проверьте историю:</p>
+            <ul><li th:each="b:${letter.bills}" th:if="${b.repeat}"><a th:href="@{/invoices/payment-mail/invoice/{id}/history(id=${b.id})}" target="_blank" rel="noopener" th:text="${b.label}"></a></li></ul>
+            <label class="form-check-label"><input class="form-check-input" type="checkbox" name="confirmRepeat" value="true" required> Подтверждаю повторную отправку</label>
+        </div>
+        <button class="btn btn-primary">Отправить в бухгалтерию</button>
+        <span class="cell-meta" role="status" hidden>Обработка… Не отправляйте письмо повторно.</span>
+    </form>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/invoice-payment-mail.js}"></script></body></html>

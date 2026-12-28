@@ -10,7 +10,7 @@
             <h1 class="page-title" th:text="${'Счет № '+invoice.invoiceNumber}"></h1>
             <p class="page-subtitle" th:text="${procurement.supplier.shortName?:procurement.supplier.name}"></p>
         </div>
-        <div class="header-actions"><a class="btn btn-outline-secondary btn-sm" th:href="@{/invoices/{id}(id=${invoice.id})}">Глобальная карточка</a><a th:if="${invoice.paidDate==null and permissions.invoice(invoice.id)}" class="btn btn-secondary btn-sm" th:href="@{/projects/{p}/procurements/{pr}/invoices/{id}/edit(p=${project.id},pr=${procurement.id},id=${invoice.id})}">Редактировать счет</a></div>
+        <div class="header-actions"><a th:if="${permissions.invoice(invoice.id)}" class="btn btn-primary btn-sm" th:href="@{/invoices/payment-mail/prepare(invoiceIds=${invoice.id})}">Отправить на оплату</a> <a th:if="${permissions.pay() or permissions.invoice(invoice.id)}" class="btn btn-ghost btn-sm" th:href="@{/invoices/payment-mail/invoice/{id}/history(id=${invoice.id})}">История передачи</a> <a class="btn btn-outline-secondary btn-sm" th:href="@{/invoices/{id}(id=${invoice.id})}">Глобальная карточка</a><a th:if="${invoice.paidDate==null and permissions.invoice(invoice.id)}" class="btn btn-secondary btn-sm" th:href="@{/projects/{p}/procurements/{pr}/invoices/{id}/edit(p=${project.id},pr=${procurement.id},id=${invoice.id})}">Редактировать счет</a></div>
     </header>
     <div th:replace="~{fragments/layout :: messages}"></div>
     <section class="content-card details-card mb-3">
@@ -38,7 +38,7 @@
             </dd>
         </dl>
         <th:block th:with="postUrl=@{/projects/{p}/procurements/{pr}/invoices/{id}/submit-payment(p=${project.id},pr=${procurement.id},id=${invoice.id})}"><th:block th:if="${invoice.paidDate==null and permissions.canPost(postUrl)}"><form class="mt-3" th:if="${invoice.paymentSubmittedDate==null}" method="post" th:action="@{/projects/{p}/procurements/{pr}/invoices/{id}/submit-payment(p=${project.id},pr=${procurement.id},id=${invoice.id})}">
-            <button class="btn btn-primary">Передать в оплату</button>
+            <button class="btn btn-secondary">Зарегистрировать передачу вручную</button>
         </form></th:block></th:block>
     </section>
     <section class="content-card">

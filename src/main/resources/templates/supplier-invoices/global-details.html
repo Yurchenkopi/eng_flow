@@ -7,7 +7,7 @@
     <a class="back-link" th:href="@{/invoices}">← К счетам</a>
     <header class="page-header">
         <div><h1 class="page-title" th:text="${'Счет № '+invoice.invoiceNumber}"></h1><p class="page-subtitle" th:text="${invoice.supplier.shortName?:invoice.supplier.name}"></p></div>
-        <div class="header-actions"><a th:if="${invoice.paidDate==null and permissions.invoice(invoice.id)}" class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/edit(id=${invoice.id})}">Редактировать счет</a></div>
+        <div class="header-actions"><a th:if="${permissions.invoice(invoice.id)}" class="btn btn-primary btn-sm" th:href="@{/invoices/payment-mail/prepare(invoiceIds=${invoice.id})}">Отправить на оплату</a> <a th:if="${permissions.pay() or permissions.invoice(invoice.id)}" class="btn btn-ghost btn-sm" th:href="@{/invoices/payment-mail/invoice/{id}/history(id=${invoice.id})}">История передачи</a> <a th:if="${invoice.paidDate==null and permissions.invoice(invoice.id)}" class="btn btn-secondary btn-sm" th:href="@{/invoices/{id}/edit(id=${invoice.id})}">Редактировать счет</a></div>
     </header>
     <div th:replace="~{fragments/layout :: messages}"></div>
     <section class="content-card details-card mb-3">

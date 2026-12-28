@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - changeSet:
+      id: 041-rfq-copy-marker
+      author: engflow
+      changes:
+        - sql: |
+            ALTER TABLE supplier_request_letters ADD COLUMN copy_uid_validity BIGINT;
+            ALTER TABLE supplier_request_letters ADD COLUMN copy_uid_next BIGINT;
+            ALTER TABLE supplier_request_letters ADD COLUMN copy_folder VARCHAR(255);
+            ALTER TABLE supplier_request_letters ADD COLUMN copy_mailbox_token VARCHAR(64);

@@ -595,8 +595,10 @@ public class ProcurementService {
             throw new IllegalStateException("Закупку нельзя удалить, в ней есть оплаченный счёт");
         }
         Procurement procurement = find(projectId, id);
-        if (invoiceLines.findByProcurementId(id).stream()
-                .anyMatch(line -> materialTransferAllocations.existsBySupplierInvoiceLineId(line.getId()))) {
+        var billed = invoiceLines.findByProcurementId(id);
+        billed.stream().map(line -> line.getSupplierInvoice().getId()).distinct()
+                .forEach(invoiceId -> InvoiceMailStore.requireNotSending(jdbc, invoiceId));
+        if (billed.stream().anyMatch(line -> materialTransferAllocations.existsBySupplierInvoiceLineId(line.getId()))) {
             throw new IllegalStateException(
                     "Закупку нельзя удалить: позиции ее счетов используются в накладной. "
                             + "Сначала измените распределение по счетам в накладной");
@@ -604,7 +606,7 @@ public class ProcurementService {
         if (deliveryLines.receivedByProcurement(id).signum() > 0) {
             throw new IllegalStateException("Нельзя удалить закупку с приходами");
         }
-        invoiceLines.deleteAll(invoiceLines.findByProcurementId(id));
+        invoiceLines.deleteAll(billed);
         invoiceLines.flush();
         lines.deleteByProcurementId(id);
         procurement.setDeletedAt(Instant.now());
