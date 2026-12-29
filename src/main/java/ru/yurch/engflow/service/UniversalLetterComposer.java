@@ -21,10 +21,11 @@ public final class UniversalLetterComposer {
     public static final String INLINE_MARKER = "{{image}}";
     public static final String INLINE_CID = "engflow-inline-image";
     public static final String INLINE_HTML = "<img src=\"cid:" + INLINE_CID
-            + "\" alt=\"Открытка\" width=\"600\""
-            + " style=\"display:block;width:100%;max-width:600px;height:auto;vertical-align:middle;border:0\">";
+            + "\" alt=\"Открытка\" width=\"700\""
+            + " style=\"display:block;width:100%;max-width:700px;height:auto;vertical-align:middle;border:0\">";
     private static final String INLINE_PLAIN = "[Изображение: открытка]";
     private static final Pattern VARIABLE = Pattern.compile("\\{\\{([^{}]*)}}");
+    private static final Pattern RICH_VARIABLE = Pattern.compile("\\{\\{image}}[ \\t\\n]*\\{\\{signature}}|\\{\\{([^{}]*)}}");
     private static final Pattern EMPHASIS = Pattern.compile("(?<!\\*)\\*\\*([^*\\r\\n]+)\\*\\*(?!\\*)|(?<!\\*)\\*([^*\\r\\n]+)\\*(?!\\*)");
     private static final int MAX_RENDERED = 200000;
 
@@ -129,11 +130,20 @@ public final class UniversalLetterComposer {
     }
 
     private static void expand(StringBuilder out, String source, Map<String, String> values, boolean rich) {
-        var matcher = VARIABLE.matcher(source);
+        var matcher = (rich ? RICH_VARIABLE : VARIABLE).matcher(source);
         int start = 0;
         while (matcher.find()) {
             append(out, source.substring(start, matcher.start()), rich);
-            if (INLINE_MARKER.equals(matcher.group())) {
+            if (rich && matcher.group(1) == null) {
+                // A block image already ends the line; do not insert extra blank lines before
+                // the signature.
+                out.append(INLINE_HTML);
+                if (!values.get("signature").isBlank()) {
+                    out.append("<div style=\"padding-top:12px\">");
+                    append(out, values.get("signature"), true);
+                    out.append("</div>");
+                }
+            } else if (INLINE_MARKER.equals(matcher.group())) {
                 // Only this literal authored token can introduce the constant HTML element.
                 out.append(rich ? INLINE_HTML : INLINE_PLAIN);
             } else {

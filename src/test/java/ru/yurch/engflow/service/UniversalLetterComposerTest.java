@@ -78,12 +78,27 @@ class UniversalLetterComposerTest {
         var letter = UniversalLetterComposer.render("Документы", "{{contactName}}\n{{supplierName}}\n{{image}}\n{{signature}}",
                 to, "Иван", "{{image}}", DATE);
         assertThat(letter.html()).containsOnlyOnce(UniversalLetterComposer.INLINE_HTML)
-                .contains("&lt;img", "{{image}}").contains("width=\"600\"");
+                .contains("&lt;img", "{{image}}").contains("width=\"700\"");
         assertThat(letter.plain()).contains("[Изображение: открытка]");
         assertThatThrownBy(() -> UniversalLetterComposer.validate("{{image}}", "Текст")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> UniversalLetterComposer.validate("Тема", "{{image}} {{image}}"))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(UniversalLetterComposer.render("Тема", "{{image}}", to, "", "", DATE).html())
                 .isEqualTo(UniversalLetterComposer.INLINE_HTML);
+    }
+
+    @Test
+    void inlineImageHasResponsiveWidthAndCompactOptionalSignature() {
+        var to = recipient("to@example.org", "", "");
+        var automatic = UniversalLetterComposer.render("Тема", "{{image}}", to, "Павел", "С уважением,\nПавел & коллеги", DATE);
+        String expected = UniversalLetterComposer.INLINE_HTML + "<div style=\"padding-top:12px\">С уважением,<br>Павел &amp; коллеги</div>";
+        assertThat(automatic.html()).isEqualTo(expected).contains("width=\"700\"", "width:100%;max-width:700px;height:auto");
+        assertThat(automatic.plain()).isEqualTo("[Изображение: открытка]\n\nС уважением,\nПавел & коллеги");
+        assertThat(UniversalLetterComposer.render("Тема", "{{image}}\n\n{{signature}}", to,
+                "Павел", "С уважением,\nПавел & коллеги", DATE).html()).isEqualTo(expected);
+        assertThat(UniversalLetterComposer.render("Тема", "{{image}}\n{{signature}}", to, "Павел", "", DATE).html())
+                .isEqualTo(UniversalLetterComposer.INLINE_HTML);
+        assertThat(UniversalLetterComposer.render("Тема", "{{image}}\nДополнение", to, "Павел", "Подпись", DATE).html())
+                .isEqualTo(UniversalLetterComposer.INLINE_HTML + "<br>Дополнение<br><br>Подпись");
     }
 }
