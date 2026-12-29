@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments/layout :: head('История отправки писем')}"></th:block><link rel="stylesheet" th:href="@{/css/letters.css}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('')}"></nav>
+<main class="app-container-wide record-page letters-page">
+    <header class="page-header"><div><h1 class="page-title">История отправки писем</h1><p class="page-subtitle">Ваши универсальные письма, отдельно от запросов и счетов.</p></div></header>
+    <nav th:replace="~{letters/parts :: sections('history')}"></nav><div th:replace="~{fragments/layout :: messages}"></div>
+    <section class="content-card p-3"><div class="table-responsive"><table class="table data-table mb-0">
+        <thead><tr><th>Дата</th><th>Тема</th><th>Получателей</th><th>Принято SMTP</th><th>Состояние</th></tr></thead>
+        <tbody><tr th:each="e:${entries}"><td th:text="${#temporals.format(e.createdAt,'dd.MM.yyyy HH:mm')}"></td>
+            <td><a th:href="@{/letters/{id}(id=${e.id})}" th:text="${e.subject}"></a></td><td th:text="${e.total}"></td><td th:text="${e.accepted}"></td><td th:text="${batchLabels.get(e.state)}"></td></tr>
+        <tr th:if="${entries.empty}"><td colspan="5" class="cell-meta">Писем пока нет. Создайте первое во вкладке «Новое письмо».</td></tr></tbody>
+    </table></div></section>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block></body></html>

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org"><body>
+<nav class="nav nav-tabs mb-3" th:fragment="sections(active)" aria-label="Раздел отправки писем">
+    <a class="nav-link" th:classappend="${active=='new'}?'active'" th:attr="aria-current=${active=='new'?'page':null}" th:href="@{/letters}">Новое письмо</a>
+    <a class="nav-link" th:classappend="${active=='history'}?'active'" th:attr="aria-current=${active=='history'?'page':null}" th:href="@{/letters/history}">История отправки</a>
+</nav>
+<article th:fragment="message" data-current-message class="letter-preview content-card p-3" aria-label="Предварительный просмотр письма">
+    <div class="cell-meta" th:text="${'От: '+batch.sender}"></div>
+    <div class="cell-meta" th:text="${'Кому: '+shown.email+(#strings.isEmpty(shown.name)?'':' · '+shown.name)}"></div>
+    <h2 class="section-title mt-3" th:text="${shown.subject}"></h2>
+    <div class="letter-rendered" th:utext="${previewHtml}"></div>
+    <div th:unless="${attachments.empty}" class="letter-attachments mt-3 pt-2 border-top">
+        <h3 class="section-title">Вложения</h3>
+        <ul class="mb-0"><li th:each="f:${attachments}"><a th:href="@{/letters/{id}/files/{n}(id=${batch.id},n=${f.position})}" th:text="${f.filename}" download></a> <span class="cell-meta" th:text="${f.size<1024?f.size+' Б':#numbers.formatDecimal(f.size/1024.0,1,1)+' КиБ'}"></span></li></ul>
+    </div>
+</article>
+</body></html>

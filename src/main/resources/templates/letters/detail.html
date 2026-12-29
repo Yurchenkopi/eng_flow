@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments/layout :: head('Подготовленные письма')}"></th:block><link rel="stylesheet" th:href="@{/css/letters.css}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('')}"></nav>
+<main class="app-container-wide record-page letters-page" data-batch th:attr="data-id=${batch.id},data-revision=${batch.revision},data-state=${batch.state},data-detail=@{/letters/{id}(id=${batch.id})},data-next=@{/letters/{id}/next(id=${batch.id})}">
+    <header class="page-header"><div><h1 class="page-title" th:text="${batch.state=='PREVIEW'?'Подготовленные письма':'Результаты отправки'}"></h1>
+        <p class="page-subtitle" th:text="${#temporals.format(batch.createdAt,'dd.MM.yyyy HH:mm')+' · '+batchLabel}"></p></div></header>
+    <nav th:replace="~{letters/parts :: sections(${batch.state=='PREVIEW'?'new':'history'})}"></nav>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <section th:if="${batch.state!='PREVIEW'}" class="content-card p-3 mb-3">
+        <h2 class="section-title">Ход отправки</h2>
+        <p class="mb-1" role="status" data-progress-text th:text="${'Обработано: '+progress.processed+' из '+progress.total+' · Принято SMTP: '+progress.accepted}"></p>
+        <progress th:if="${progress.total>0}" th:value="${progress.processed}" th:max="${progress.total}" aria-label="Обработано писем"></progress>
+        <div th:if="${batch.state=='RUNNING'}" class="d-flex gap-2 flex-wrap align-items-center mt-2">
+            <form method="post" th:action="@{/letters/{id}/stop(id=${batch.id})}" data-stop><button class="btn btn-outline-secondary btn-sm">Остановить оставшиеся</button></form>
+            <form method="post" th:action="@{/letters/{id}/next(id=${batch.id})}" data-run>
+                <input type="hidden" name="revision" th:value="${batch.revision}">
+                <button class="btn btn-primary btn-sm">Продолжить отправку</button>
+            </form>
+            <small class="cell-meta" data-dispatch-message role="status">Не закрывайте вкладку во время отправки.</small>
+        </div>
+        <small th:if="${batch.state=='PAUSED'}" class="cell-meta">Отправка приостановлена. Проверьте результат ниже и настройки почты перед продолжением.</small>
+        <div class="table-responsive mt-3"><table class="table table-sm mb-0"><thead><tr><th>Получатель</th><th>Отправка (SMTP)</th><th>Копия в отправленных (IMAP)</th></tr></thead>
+            <tbody><tr th:each="m:${batch.letters}" th:attr="data-status-row=${m.position}">
+                <td th:text="${m.email}"></td>
+                <td><span data-smtp th:text="${smtpLabels.get(m.smtpState)}"></span><small class="cell-meta d-block" data-issue th:text="${m.error}"></small></td>
+                <td><span data-copy th:text="${copyLabels.get(m.copyState)}"></span>
+                    <form th:if="${m.smtpState=='SENT' and (m.copyState=='ERROR' or m.copyState=='PENDING')}" method="post" th:action="@{/letters/{id}/copies/{n}(id=${batch.id},n=${m.position})}">
+                        <input type="hidden" name="revision" th:value="${m.revision}"><button class="btn btn-link btn-sm">Повторить только сохранение</button>
+                    </form></td></tr></tbody></table></div>
+        <small class="cell-meta">Принятие письма SMTP-сервером не подтверждает доставку адресату.</small>
+    </section>
+    <div class="letter-split mb-3">
+        <section class="content-card p-3"><h2 class="section-title" th:text="${'Получатели: '+batch.letters.size()}"></h2>
+            <ul class="letter-list"><li th:each="m:${batch.letters}" th:classappend="${m.position==shown.position}?'is-current'">
+                <input th:if="${batch.state!='RUNNING' and selectable.contains(m.smtpState)}" type="checkbox" class="form-check-input" form="letter-start" name="selected"
+                       th:value="${m.position}" th:checked="${batch.state=='PREVIEW'}" th:attr="aria-label=${'Выбрать '+m.email}">
+                <a th:href="@{/letters/{id}(id=${batch.id},letter=${m.position})}" th:attr="data-preview=@{/letters/{id}/messages/{n}(id=${batch.id},n=${m.position})},aria-current=${m.position==shown.position?'true':null}" th:text="${m.email}"></a>
+            </li></ul>
+        </section>
+        <div th:replace="~{letters/parts :: message}"></div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form th:if="${canStart}" method="post" th:action="@{/letters/{id}/start(id=${batch.id})}" id="letter-start">
+            <input type="hidden" name="revision" th:value="${batch.revision}">
+            <button type="submit" class="btn btn-primary" data-count-send>Отправить выбранные письма</button>
+        </form>
+        <a class="btn btn-secondary" th:href="@{/letters/{id}/reuse(id=${batch.id})}" th:text="${batch.state=='PREVIEW'?'Редактировать как новый черновик':'Использовать как новый черновик'}"></a>
+        <a th:if="${batch.state=='PREVIEW'}" class="btn btn-outline-secondary" th:href="@{/letters/history}">Отмена</a>
+    </div>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/letters.js}"></script></body></html>

@@ -137,7 +137,8 @@ public class SecurityConfiguration {
                 }
                 if (type.equals("ru.yurch.engflow.service.FileStorageService")
                         || type.equals("ru.yurch.engflow.service.InvoicePaymentMailService")
-                        || type.equals("ru.yurch.engflow.service.RfqMailService")) {
+                        || type.equals("ru.yurch.engflow.service.RfqMailService")
+                        || type.equals("ru.yurch.engflow.service.UniversalMailService")) {
                     return true;
                 }
                 Transactional tx = AnnotatedElementUtils.findMergedAnnotation(method, Transactional.class);

@@ -1,0 +1,32 @@
+databaseChangeLog:
+  - changeSet:
+      id: 050-universal-mail
+      author: engflow
+      changes:
+        - sql: |
+            CREATE TABLE universal_mail_batches (
+              id UUID PRIMARY KEY, author_id BIGINT NOT NULL REFERENCES app_users(id),
+              sender_email VARCHAR(254) NOT NULL, sender_token VARCHAR(64) NOT NULL,
+              source_subject VARCHAR(512) NOT NULL, source_body TEXT NOT NULL, signature_id BIGINT,
+              created_at TIMESTAMP WITH TIME ZONE NOT NULL, revision BIGINT DEFAULT 0 NOT NULL,
+              phase VARCHAR(12) NOT NULL CHECK(phase IN ('PREVIEW','RUNNING','STOPPED','PAUSED','DONE')),
+              next_at TIMESTAMP WITH TIME ZONE
+            );
+            CREATE INDEX idx_universal_mail_owner ON universal_mail_batches(author_id, created_at);
+            CREATE TABLE universal_mail_letters (
+              batch_id UUID NOT NULL REFERENCES universal_mail_batches(id) ON DELETE CASCADE,
+              position_no INT NOT NULL, recipient_email VARCHAR(254) NOT NULL, recipient_name VARCHAR(255) NOT NULL,
+              organization_name VARCHAR(512) NOT NULL, subject VARCHAR(512) NOT NULL,
+              plain_body TEXT NOT NULL, html_body TEXT NOT NULL, revision BIGINT DEFAULT 0 NOT NULL,
+              smtp_state VARCHAR(12) NOT NULL CHECK(smtp_state IN ('READY','QUEUED','SENDING','SENT','ERROR','UNKNOWN','STOPPED')),
+              copy_state VARCHAR(12) NOT NULL CHECK(copy_state IN ('NONE','DISABLED','PENDING','SAVING','SAVED','ERROR')),
+              started_at TIMESTAMP WITH TIME ZONE, accepted_at TIMESTAMP WITH TIME ZONE, copy_started_at TIMESTAMP WITH TIME ZONE,
+              smtp_error VARCHAR(512), copy_error VARCHAR(512), message_id VARCHAR(512), mime_parts BYTEA,
+              copy_folder VARCHAR(255), copy_uid_validity BIGINT, copy_uid_next BIGINT, copy_mailbox_token VARCHAR(64),
+              PRIMARY KEY(batch_id, position_no), UNIQUE(batch_id, recipient_email)
+            );
+            CREATE TABLE universal_mail_files (
+              batch_id UUID NOT NULL REFERENCES universal_mail_batches(id) ON DELETE CASCADE,
+              position_no INT NOT NULL, filename VARCHAR(255) NOT NULL, content_type VARCHAR(128) NOT NULL,
+              size_bytes BIGINT NOT NULL, file_bytes BYTEA NOT NULL, PRIMARY KEY(batch_id, position_no)
+            );

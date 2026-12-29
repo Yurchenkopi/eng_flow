@@ -17,6 +17,7 @@ import jakarta.mail.MessagingException;
 import jakarta.mail.Session;
 import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
+import jakarta.mail.internet.MimeMultipart;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.MimeMessageHelper;
 
@@ -35,12 +36,29 @@ final class MailMime {
             String plain,
             String html,
             List<MailTransport.Attachment> attachments) {
+        return prepare(settings, to, recipientName, subject, plain, html, attachments, false);
+    }
+
+    static MailTransport.Prepared prepare(
+            MailAccountService.Settings settings,
+            List<String> to,
+            String recipientName,
+            String subject,
+            String plain,
+            String html,
+            List<MailTransport.Attachment> attachments,
+            boolean base64Attachments) {
         if (to == null || to.isEmpty() || attachments == null) {
             throw new IllegalArgumentException("Проверьте адреса и список вложений.");
         }
         try {
             MimeMessage message = new MimeMessage(Session.getInstance(new Properties()));
-            MimeMessageHelper helper = new MimeMessageHelper(message, MimeMessageHelper.MULTIPART_MODE_MIXED, UTF8);
+            long inlineCount = attachments.stream().filter(file -> file.contentId() != null).count();
+            if (inlineCount > 1 || inlineCount > 0 && !base64Attachments) {
+                throw new IllegalArgumentException("Некорректное встроенное изображение");
+            }
+            int mode = inlineCount > 0 ? MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED : MimeMessageHelper.MULTIPART_MODE_MIXED;
+            MimeMessageHelper helper = new MimeMessageHelper(message, mode, UTF8);
             InternetAddress from = mailbox(settings.email(), settings.senderName());
             helper.setFrom(from);
             helper.setReplyTo(from);
@@ -55,7 +73,22 @@ final class MailMime {
             helper.setText(wireText(plain), wireText(html));
             helper.setEncodeFilenames(false);
             for (MailTransport.Attachment file : attachments) {
-                helper.addAttachment(header(file.filename()), new ByteArrayResource(file.data()), header(file.contentType()));
+                MimeMultipart parts;
+                if (file.contentId() != null) {
+                    if (!file.contentId().matches("[A-Za-z0-9._@-]{1,128}")
+                            || !List.of("image/jpeg", "image/png").contains(file.contentType())
+                            || html == null || !html.contains("src=\"cid:" + file.contentId() + "\"")) {
+                        throw new IllegalArgumentException("Некорректное встроенное изображение");
+                    }
+                    helper.addInline(file.contentId(), header(file.filename()), new ByteArrayResource(file.data()), file.contentType());
+                    parts = helper.getMimeMultipart();
+                } else {
+                    helper.addAttachment(header(file.filename()), new ByteArrayResource(file.data()), header(file.contentType()));
+                    parts = helper.getRootMimeMultipart();
+                }
+                if (base64Attachments) {
+                    parts.getBodyPart(parts.getCount() - 1).setHeader("Content-Transfer-Encoding", "base64");
+                }
             }
             message.saveChanges();
             String domain = from.getAddress().substring(from.getAddress().lastIndexOf('@') + 1);

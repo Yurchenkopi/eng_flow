@@ -88,6 +88,26 @@ class SystemMaintenancePostgresTest {
         db.update("""
                 insert into organizations(id,name) values(400,'Fixture')
                 """);
+        UUID letterBatch = UUID.randomUUID();
+        db.update("""
+                insert into universal_mail_batches(id,author_id,sender_email,sender_token,source_subject,source_body,created_at,phase)
+                values(?,701,'fixture@example.invalid','fixture','Test','Test',now(),'DONE')
+                """, letterBatch);
+        db.update(
+                """
+                        insert into universal_mail_letters(batch_id,position_no,recipient_email,recipient_name,organization_name,subject,
+                        plain_body,html_body,smtp_state,copy_state)
+                        values(?,1,'recipient@example.invalid','','','Test','Test','Test','SENT','SAVED')
+                        """,
+                letterBatch);
+        db.update("""
+                insert into universal_mail_files(batch_id,position_no,filename,content_type,size_bytes,file_bytes)
+                values(?,1,'fixture.pdf','application/pdf',5,?)
+                """, letterBatch, new byte[]{1, 2, 3, 4, 5});
+        db.update("""
+                insert into universal_mail_files(batch_id,position_no,filename,content_type,size_bytes,file_bytes,inline_image)
+                values(?,2,'card.png','image/png',5,?,true)
+                """, letterBatch, new byte[]{1, 2, 3, 4, 5});
         String key = "invoices/2026/Fixture/fixture.pdf";
         db.update("""
                 insert into supplier_invoices(supplier_id,invoice_number,invoice_date,file_storage_name,currency_code,created_at,updated_at)

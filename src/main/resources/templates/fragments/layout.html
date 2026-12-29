@@ -41,6 +41,8 @@
                         <svg viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>Настройки профиля</a>
                     <a class="dropdown-item" th:if="${permissions.admin()}" th:href="@{/system-settings}">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v13H3zM8 21h8m-4-4v4M7 8h10M7 12h6"/></svg>Настройки системы</a>
+                    <a class="dropdown-item" th:href="@{/letters}">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>Отправить письмо</a>
                     <form method="post" th:action="@{/logout}"><button class="dropdown-item"><svg viewBox="0 0 24 24">
                         <path d="M10 3H4v18h6m-1-9h12m-5-5 5 5-5 5"/></svg>Выйти из системы</button></form>
                 </div>

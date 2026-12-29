@@ -7,7 +7,7 @@
         return input.type === 'checkbox' ? input.checked : input.value;
     }));
     const persisted = document.querySelector('[data-persisted]')?.dataset;
-    const empty = ['', 'HTML', '', '', 'Запрос поставщику', false];
+    const empty = ['', 'HTML', '', '', form.dataset.defaultPurpose, false];
     const baseline = form.dataset.previewed !== 'true' ? snapshot() :
         JSON.stringify(persisted ? fields.map(key => key === 'preferred' ? persisted[key] === 'true' :
             persisted[key].replace(/\r\n?/g, '\n')) : empty);

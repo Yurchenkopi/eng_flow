@@ -174,6 +174,12 @@ public class AccessService {
         if (admin()) {
             return true;
         }
+        // Personal correspondence is independent of project roles. The service
+        // verifies the persisted owner of every batch, including for administrators.
+        if (path.equals("/letters/preview")
+                || path.matches("/letters/[a-fA-F0-9-]{36}/(start|next|stop|copies/[0-9]+)")) {
+            return true;
+        }
         if (path.matches("/invoices/[0-9]+/confirm-payment")) {
             return pay();
         }
@@ -398,6 +404,9 @@ public class AccessService {
                             .contains(method)
                             && lead();
             case "InvoicePaymentMailService" -> method.equals("preview") && lead();
+            // Universal letters belong to the authenticated mailbox owner, not to a project
+            // role.
+            case "UniversalMailService" -> method.equals("preview");
             case "SupplierDeliveryService" -> Set.of("create", "update", "delete").contains(method) && delivery(method, args);
             case "SupplierInvoiceService" -> invoiceOperation(method, args);
             case "TransferActService" -> actOperation(method, args);

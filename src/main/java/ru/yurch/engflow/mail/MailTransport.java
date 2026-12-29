@@ -34,7 +34,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class MailTransport {
 
-    public record Attachment(String filename, String contentType, byte[] data) {
+    public record Attachment(String filename, String contentType, byte[] data, String contentId) {
+
+        public Attachment(String filename, String contentType, byte[] data) {
+            this(filename, contentType, data, null);
+        }
 
         public Attachment {
             data = Objects.requireNonNull(data).clone();
@@ -169,6 +173,21 @@ public class MailTransport {
             String html,
             List<Attachment> attachments) {
         return MailMime.prepare(settings, to, null, subject, plain, html, attachments);
+    }
+
+    /**
+     * Individual messages use canonical attachment encoding so an immutable copy
+     * needs no duplicate file payloads.
+     */
+    public Prepared prepareIndividual(
+            MailAccountService.Settings settings,
+            String to,
+            String recipientName,
+            String subject,
+            String plain,
+            String html,
+            List<Attachment> attachments) {
+        return MailMime.prepare(settings, List.of(to), recipientName, subject, plain, html, attachments, true);
     }
 
     public SmtpResult send(MailAccountService.Credentials credentials, Prepared prepared) {

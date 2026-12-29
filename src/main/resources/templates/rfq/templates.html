@@ -13,29 +13,36 @@
             <div th:replace="~{fragments/layout :: messages}"></div>
             <p class="flash-message flash-success" th:if="${param.saved!=null}" role="status">Изменения сохранены.</p>
             <p class="flash-message flash-success" th:if="${param.deleted!=null}" role="status">Шаблон удалён.</p>
+            <nav class="profile-email-nav" aria-label="Категории шаблонов">
+                <a th:href="@{/admin/rfq-templates}" th:attr="aria-current=${!universal?'page':null}">Запросы поставщикам</a>
+                <a th:href="@{/admin/rfq-templates(category='UNIVERSAL')}"
+                   th:attr="aria-current=${universal?'page':null}">Универсальные письма</a>
+            </nav>
             <div class="profile-templates">
                 <nav class="profile-template-list" aria-label="Список общих шаблонов">
-                    <a th:each="t:${templates}" th:href="@{/admin/rfq-templates(id=${t.id})}"
+                    <a th:each="t:${templates}" th:href="@{/admin/rfq-templates(category=${category},id=${t.id})}"
                        th:attr="aria-current=${selected!=null and selected.id==t.id?'page':null}">
                         <span th:if="${preview!=null and selected!=null and t.id==selected.id}" hidden data-persisted
                               th:attr="data-name=${t.name},data-format=${t.preferredFormat},data-subject=${t.subject},
                                        data-body=${t.body},data-purpose=${t.purpose},data-preferred=${t.preferred}"></span>
                         <strong th:text="${t.name}"></strong>
-                        <small th:text="${t.preferredFormat=='XLSX'?'Excel-вложение':'Таблица в письме'}"></small>
+                        <small th:text="${universal ? 'Универсальное письмо' : (t.preferredFormat=='XLSX'?'Excel-вложение':'Таблица в письме')}"></small>
                         <small class="profile-default" th:if="${t.preferred}">По умолчанию</small>
                     </a>
-                    <a class="profile-new-template" th:href="@{/admin/rfq-templates(newTemplate=true)}"
+                    <a class="profile-new-template" th:href="@{/admin/rfq-templates(category=${category},newTemplate=true)}"
                        th:attr="aria-current=${selected==null or selected.id==0?'page':null}">Новый шаблон</a>
                 </nav>
                 <div class="profile-template-editor">
                     <form id="template-editor" method="post" th:action="@{/admin/rfq-templates}"
-                          th:attr="data-previewed=${preview!=null}">
+                          th:attr="data-previewed=${preview!=null},data-default-purpose=${universal?'Универсальное письмо':'Запрос поставщику'}">
+                        <input type="hidden" name="category" th:value="${category}">
+                        <input th:if="${universal}" type="hidden" name="format" value="HTML">
                         <input type="hidden" name="id" th:if="${selected!=null and selected.id!=0}" th:value="${selected.id}">
                         <div class="profile-fields">
                             <div class="profile-field-pair">
                                 <label class="form-label">Название шаблона<input class="form-control" name="name" required
                                     maxlength="150" th:value="${selected?.name}"></label>
-                                <label class="form-label">Формат запроса<select class="form-select" name="format">
+                                <label th:unless="${universal}" class="form-label">Формат запроса<select class="form-select" name="format">
                                     <option value="HTML">Таблица в письме</option>
                                     <option value="XLSX" th:selected="${selected?.preferredFormat=='XLSX'}">Excel-вложение</option>
                                 </select></label>
@@ -43,13 +50,15 @@
                             <label class="form-label">Тема письма<input class="form-control" name="subject" required maxlength="512"
                                 th:value="${selected?.subject}"></label>
                             <label class="form-label">Текст письма<textarea class="form-control" rows="8" name="body"
-                                required th:text="${selected?.body}"></textarea></label>
+                                required th:text="${selected?.body}"></textarea>
+                                <small th:if="${universal}" class="cell-meta">**полужирный**, *курсив*, перенос строки. Выбранная подпись добавится в конце, если не вставлена в текст.</small>
+                            </label>
                             <div th:replace="~{rfq/variables :: controls(${hints})}"></div>
                             <details class="profile-template-options">
                                 <summary>Дополнительные настройки</summary>
                                 <div class="profile-fields">
                                     <label class="form-label">Назначение<input class="form-control" name="purpose" maxlength="255"
-                                       required th:value="${selected?.purpose?:'Запрос поставщику'}"></label>
+                                       required th:value="${selected != null ? selected.purpose : (universal?'Универсальное письмо':'Запрос поставщику')}"></label>
                                     <label class="form-check">
                                         <input class="form-check-input" type="checkbox" name="preferred" value="true" th:checked="${selected?.preferred}">
                                         Выбирать шаблон по умолчанию
@@ -58,12 +67,12 @@
                             </details>
                         </div>
                         <div class="form-actions profile-template-actions">
-                            <details th:if="${selected!=null and selected.id!=0 and templates.size()>1}" class="profile-delete">
+                            <details th:if="${selected!=null and selected.id!=0 and (universal or templates.size()>1)}" class="profile-delete">
                                 <summary>Удалить шаблон</summary>
                                 <div><p th:text="${'Удалить шаблон «'+selected.name+'»?'}"></p>
                                     <button class="btn btn-outline-danger btn-sm" name="action" value="delete" formnovalidate>Да, удалить</button></div>
                             </details>
-                            <small class="cell-meta" th:if="${selected!=null and selected.id!=0 and templates.size()==1}">Последний шаблон удалить нельзя.</small>
+                            <small class="cell-meta" th:if="${selected!=null and selected.id!=0 and !universal and templates.size()==1}">Последний шаблон удалить нельзя.</small>
                             <button class="btn btn-secondary btn-sm ms-auto" name="action" value="preview">Предпросмотр на примере</button>
                             <button class="btn btn-primary btn-sm" name="action" value="save">Сохранить</button>
                         </div>

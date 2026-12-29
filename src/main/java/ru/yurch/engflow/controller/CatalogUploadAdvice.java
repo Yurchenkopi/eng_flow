@@ -11,6 +11,10 @@ public class CatalogUploadAdvice {
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public String tooLarge(MaxUploadSizeExceededException exception, HttpServletRequest request, RedirectAttributes redirect) {
+        if (request.getRequestURI().equals(request.getContextPath() + "/letters/preview")) {
+            redirect.addFlashAttribute("errorMessage", "Файл слишком большой. Лимит: 10 МиБ на файл, суммарно до 16 МиБ.");
+            return "redirect:/letters";
+        }
         if (!request.getRequestURI().equals(request.getContextPath() + "/catalog-items/import")) {
             throw exception;
         }

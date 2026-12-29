@@ -1,0 +1,14 @@
+databaseChangeLog:
+  - changeSet:
+      id: 052-universal-inline-image
+      author: engflow
+      changes:
+        - addColumn:
+            tableName: universal_mail_files
+            columns:
+              - column:
+                  name: inline_image
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false

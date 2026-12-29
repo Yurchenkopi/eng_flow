@@ -1,9 +1,5 @@
 package ru.yurch.engflow.service;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
-import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
 import org.springframework.security.access.AccessDeniedException;
@@ -35,12 +31,7 @@ public class RfqMailService {
     }
 
     public static String senderToken(Settings settings) {
-        try {
-            var value = settings.userId() + "\n" + settings.email() + "\n" + settings.senderName();
-            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException("SHA-256 unavailable");
-        }
+        return MailAccountService.senderToken(settings);
     }
 
     private RfqService.Draft ownDraft(long id) {

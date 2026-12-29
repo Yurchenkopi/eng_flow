@@ -1,5 +1,9 @@
 package ru.yurch.engflow.mail;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import jakarta.mail.internet.AddressException;
 import jakarta.mail.internet.InternetAddress;
 import java.sql.ResultSet;
@@ -17,6 +21,15 @@ public class MailAccountService {
 
     public record Settings(long userId, String provider, String senderName, String email, String username, String smtpHost, int smtpPort,
             String smtpSecurity, String imapHost, int imapPort, String imapSecurity, boolean saveSent, String sentFolder) {
+    }
+
+    public static String senderToken(Settings settings) {
+        try {
+            var value = settings.userId() + "\n" + settings.email() + "\n" + settings.senderName();
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable");
+        }
     }
 
     public record Credentials(Settings settings, String password) {

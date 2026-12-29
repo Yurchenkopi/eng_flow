@@ -97,3 +97,9 @@ databaseChangeLog:
       file: db/changelog/changes/048-measurement-unit-settings.yaml
   - include:
       file: db/changelog/changes/049-system-maintenance.yaml
+  - include:
+      file: db/changelog/changes/050-universal-mail.yaml
+  - include:
+      file: db/changelog/changes/051-universal-template-category.yaml
+  - include:
+      file: db/changelog/changes/052-universal-inline-image.yaml

@@ -29,6 +29,8 @@ import ru.yurch.engflow.service.RfqDocuments;
 import ru.yurch.engflow.service.RfqMailService;
 import ru.yurch.engflow.service.RfqService;
 import ru.yurch.engflow.service.RfqService.Scope;
+import ru.yurch.engflow.service.RfqService.TemplateCategory;
+import ru.yurch.engflow.service.UniversalLetterComposer;
 
 @Controller
 public class RfqController {
@@ -295,19 +297,28 @@ public class RfqController {
     public String templates(
             @RequestParam(required = false) Long id,
             @RequestParam(defaultValue = "false") boolean newTemplate,
+            @RequestParam(defaultValue = "SUPPLIER") TemplateCategory category,
             Model model) {
         administrator();
-        var values = service.templates();
-        model.addAttribute("hints", exampleHints());
-        model.addAttribute("templates", values);
-        model.addAttribute("selected", newTemplate
+        var values = templateSettings(category, model);
+        model.addAttribute("selected", newTemplate || values.isEmpty() && id == null
                 ? null
                 : id == null
                         ? values.getFirst()
                         : values.stream()
                                 .filter(t -> t.id() == id).findFirst().orElseThrow(() -> new IllegalArgumentException("Шаблон не найден")));
-        model.addAttribute("variables", RfqDocuments.VARIABLES);
         return "rfq/templates";
+    }
+
+    private List<RfqService.Template> templateSettings(TemplateCategory category, Model model) {
+        boolean universal = category == TemplateCategory.UNIVERSAL;
+        var values = universal ? service.universalTemplates() : service.templates();
+        model.addAttribute("templates", values);
+        model.addAttribute("category", category.name());
+        model.addAttribute("universal", universal);
+        model.addAttribute("hints", exampleHints());
+        model.addAttribute("variables", universal ? UniversalLetterComposer.VARIABLES : RfqDocuments.VARIABLES);
+        return values;
     }
 
     private RfqDocuments.Context exampleContext() {
@@ -333,28 +344,35 @@ public class RfqController {
             @RequestParam(defaultValue = "HTML") String format,
             @RequestParam(defaultValue = "false") boolean preferred,
             @RequestParam(defaultValue = "save") String action,
+            @RequestParam(defaultValue = "SUPPLIER") TemplateCategory category,
             Model model) {
         administrator();
+        String path = "redirect:/admin/rfq-templates?category=" + category.name();
         if ("delete".equals(action)) {
-            service.deleteTemplate(requiredId(id));
-            return "redirect:/admin/rfq-templates?deleted";
+            service.deleteTemplate(requiredId(id), category);
+            return path + "&deleted";
         }
         if ("preview".equals(action)) {
-            var example = RfqDocuments.render(subject, body, format,
-                    new RfqDocuments.Recipient("example@example.org", "Александр", null, null, "Поставщик"),
-                    exampleContext(), exampleRows());
-            model.addAttribute("hints", exampleHints());
+            var recipient = new RfqDocuments.Recipient("example@example.org", "Александр", null, null, "Поставщик");
+            var context = exampleContext();
+            var example = category == TemplateCategory.UNIVERSAL
+                    ? UniversalLetterComposer.render(subject, body, recipient, context.user(), context.signature(), context.date())
+                    : RfqDocuments.render(subject, body, format, recipient, context, exampleRows());
+            templateSettings(category, model);
+            if (category == TemplateCategory.UNIVERSAL) {
+                example = new RfqDocuments.Letter(example.subject(), example.plain(),
+                        example.html().replace(UniversalLetterComposer.INLINE_HTML,
+                                "<span>[Изображение будет добавлено при подготовке письма]</span>"));
+            }
             model.addAttribute("preview", example);
-            model.addAttribute("templates", service.templates());
-            model.addAttribute("variables", RfqDocuments.VARIABLES);
             model.addAttribute("selected", new RfqService.Template(id == null ? 0 : id, name, purpose, subject, body, format, preferred));
             return "rfq/templates";
         }
         if (!"save".equals(action)) {
             throw new IllegalArgumentException("Неизвестное действие");
         }
-        long savedId = service.saveTemplate(id, name, purpose, subject, body, format, preferred);
-        return "redirect:/admin/rfq-templates?id=" + savedId + "&saved";
+        long savedId = service.saveTemplate(id, name, purpose, subject, body, format, preferred, category);
+        return path + "&id=" + savedId + "&saved";
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

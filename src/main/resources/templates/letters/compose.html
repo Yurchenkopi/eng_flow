@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head><th:block th:replace="~{fragments/layout :: head('Отправить письмо')}"></th:block><link rel="stylesheet" th:href="@{/css/letters.css}"></head>
+<body><nav th:replace="~{fragments/layout :: navigation('')}"></nav>
+<main class="app-container-wide editor-page letters-page">
+    <header class="page-header"><div><h1 class="page-title">Отправить письмо</h1>
+        <p class="page-subtitle">У каждого получателя будет своё письмо. Адреса других получателей ему не видны.</p></div></header>
+    <nav th:replace="~{letters/parts :: sections('new')}"></nav>
+    <div th:replace="~{fragments/layout :: messages}"></div>
+    <p th:if="${account==null}" class="flash-message flash-error">Для подготовки писем <a th:href="@{/account/mail}">подключите персональный почтовый аккаунт</a>.</p>
+    <form method="post" enctype="multipart/form-data" th:action="@{/letters/preview}" data-compose class="content-card form-card">
+        <input type="hidden" name="reuseFrom" th:if="${previous!=null}" th:value="${previous.id}">
+        <section class="form-section"><h2>Получатели</h2>
+        <div data-address-list>
+            <div class="letter-address" data-address th:each="a:${manualAddresses}">
+                <label class="form-label">Email<input class="form-control" type="email" name="email" maxlength="254" th:value="${a.email}" placeholder="name@example.org"></label>
+                <label class="form-label">Имя для обращения<input class="form-control" name="contactName" maxlength="255" th:value="${a.name}" placeholder="Необязательно"></label>
+                <button type="button" class="btn btn-ghost btn-sm" data-remove-address aria-label="Убрать получателя">Убрать</button>
+            </div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mb-2"><button type="button" class="btn btn-secondary btn-sm" data-add-address>Добавить получателя</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="collapse" data-bs-target="#letter-contacts" aria-expanded="false" aria-controls="letter-contacts">Из справочника</button></div>
+        <div class="collapse mb-2" id="letter-contacts" th:classappend="${!chosenContacts.empty}?'show'">
+            <label th:unless="${contacts.empty}" class="form-label d-block">Поиск по справочнику<input type="search" class="form-control" data-find-contact placeholder="Организация, имя или email"></label>
+            <div class="letter-contacts"><label class="d-block" th:each="c:${contacts}" data-contact-row>
+                <input type="checkbox" class="form-check-input" name="contactId" th:value="${c.id}" th:checked="${chosenContacts.contains(c.id)}">
+                <span th:text="${c.organization+' · '+c.fullName+' · '+c.email}"></span></label></div>
+            <span class="cell-meta" th:if="${contacts.empty}">В справочнике нет контактов с email.</span>
+        </div>
+        <label class="form-label d-block">Вставить список адресов<textarea class="form-control" name="pasted" rows="2" maxlength="26000" th:text="${pasted}" placeholder="Через запятую, точку с запятой или с новой строки"></textarea></label>
+        </section>
+        <section class="form-section"><h2>Письмо</h2>
+            <div class="cell-meta mb-2" th:if="${account!=null}" th:text="${'Отправитель: '+account.senderName+' <'+account.email+'>'}"></div>
+            <div class="row g-2">
+                <label class="col-md-6 form-label">Шаблон<select class="form-select" data-template>
+                    <option value="">Без шаблона</option><option th:each="t:${templates}" th:value="${t.id}" th:text="${t.name}" th:attr="data-subject=${t.subject},data-body=${t.body}"></option>
+                </select></label>
+                <label class="col-md-6 form-label">Подпись<select class="form-select" name="signatureId"><option value="0" th:selected="${signatureId==0}">Без подписи</option>
+                    <option th:each="s:${signatures}" th:value="${s.id}" th:selected="${signatureId==s.id}" th:text="${s.name}"></option></select></label>
+            </div>
+            <div th:if="${permissions.admin()}" class="mb-2"><a class="small" th:href="@{/admin/rfq-templates(category='UNIVERSAL')}">Управление шаблонами</a></div>
+            <label class="form-label d-block">Тема<input class="form-control" name="subject" required maxlength="512" th:value="${subject}"></label>
+            <label class="form-label d-block mb-1">Текст письма<textarea class="form-control" rows="7" maxlength="50000" required name="body" th:text="${body}"></textarea></label>
+            <div class="d-flex align-items-center gap-1 flex-wrap my-2" aria-label="Форматирование">
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-mark="**" title="Жирный шрифт" aria-label="Жирный шрифт"><b>Ж</b></button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-mark="*" title="Курсив" aria-label="Курсив"><i>К</i></button>
+                <button class="btn btn-outline-secondary btn-sm" type="button" data-insert-image hidden>
+                    Вставить изображение
+                </button>
+                <span class="cell-meta ms-1">Вставить:</span>
+                <button th:each="v:${variables}" type="button" class="btn btn-outline-secondary btn-sm" th:text="${labels.get(v)}" th:attr="data-var=${v}" th:title="${'{{'+v+'}} · '+labels.get(v)}"></button>
+            </div>
+            <div class="letter-inline mt-2" data-inline>
+                <label for="letter-inline-image" class="form-label" data-inline-label>Изображение внутри письма (JPG, PNG)</label>
+                <input type="file" id="letter-inline-image" class="form-control" name="inlineUpload" accept=".jpg,.jpeg,.png,image/jpeg,image/png" data-inline-upload>
+                <div th:if="${previousInline!=null}" data-previous-inline>
+                    <label class="form-check-label d-block">
+                        <input type="checkbox" class="form-check-input" name="retainInline" value="true"
+                               th:checked="${retainInline}" th:attr="data-size=${previousInline.size},data-name=${previousInline.filename}">
+                        Оставить изображение из предыдущего письма
+                    </label>
+                    <img class="letter-inline-thumbnail" th:src="@{/letters/{id}/image/{n}(id=${previous.id},n=${previousInline.position})}" alt="Открытка" data-previous-thumb>
+                </div>
+                <div class="d-flex flex-wrap gap-2 align-items-center" data-inline-display hidden>
+                    <img class="letter-inline-thumbnail" data-inline-thumbnail alt="Выбранное изображение" hidden>
+                    <span data-inline-file class="cell-meta"></span>
+                    <button class="btn btn-link btn-sm" type="button" data-inline-remove>Удалить изображение</button>
+                </div>
+                <p class="cell-meta mb-0" data-inline-help>Открытка появится на месте {{image}} в тексте письма. Обычные вложения добавляются отдельно.</p>
+            </div>
+        </section>
+        <section class="form-section"><h2>Вложения</h2>
+            <ul class="list-unstyled" th:if="${!retainedFiles.empty}">
+                <li th:each="f:${retainedFiles}"><label><input class="form-check-input" type="checkbox" name="retained" th:value="${f.position}" th:attr="data-size=${f.size}" th:checked="${retained.contains(f.position)}">
+                    <span th:text="${f.filename}"></span> <small class="cell-meta" th:text="${f.size<1024?f.size+' Б':#numbers.formatDecimal(f.size/1024.0,1,1)+' КиБ'}"></small></label></li>
+            </ul>
+            <div data-drop class="letter-drop">
+                <label for="letter-files" class="d-block form-label">Выберите файлы или перетащите их сюда</label>
+                <input class="form-control" type="file" id="letter-files" name="uploads" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx,.zip">
+                <small class="cell-meta">PDF, JPG, PNG, XLSX, DOCX, ZIP. До 10 файлов, до 10 МиБ каждый и 16 МиБ суммарно, включая изображение в тексте.</small>
+            </div>
+            <ul data-upload-list class="list-unstyled mb-0"></ul><div data-file-status role="status" class="cell-meta"></div>
+        </section>
+        <div class="form-actions"><button class="btn btn-primary" th:disabled="${account==null}">Подготовить и просмотреть письма</button>
+            <a class="btn btn-secondary" th:href="@{/letters/history}">Отмена</a></div>
+    </form>
+</main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/letters.js}"></script></body></html>

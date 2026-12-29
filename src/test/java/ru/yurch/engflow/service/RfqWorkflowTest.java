@@ -608,6 +608,38 @@ class RfqWorkflowTest {
     }
 
     @Test
+    void universalTemplateCategoryIsolatedAcrossEditorPreviewAndSaves() throws Exception {
+        String path = "/admin/rfq-templates";
+        mvc.perform(get(path).param("category", "UNIVERSAL")).andExpect(status().isOk());
+        var supplier = rfq.templates().getFirst();
+        assertThat(rfq.universalTemplates()).isEmpty();
+        mvc.perform(post(path).with(csrf()).param("category", "UNIVERSAL").param("action", "save")
+                .param("name", "Поздравление").param("purpose", "Универсальное письмо")
+                .param("subject", "Новый год").param("body", "**{{greeting}}**").param("preferred", "true"))
+                .andExpect(status().is3xxRedirection());
+        var template = rfq.universalTemplates().getFirst();
+        assertThat(template.name()).isEqualTo("Поздравление");
+        assertThat(template.preferred()).isTrue();
+        String editor = mvc.perform(get(path).param("category", "UNIVERSAL").param("id", String.valueOf(template.id())))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(editor).contains("Поздравление", "Универсальные письма").doesNotContain("data-var=\"items\"", "Excel-вложение");
+        String preview = mvc.perform(post(path).with(csrf()).param("category", "UNIVERSAL").param("action", "preview")
+                .param("name", "Поздравление").param("subject", "Праздник").param("body", "**{{greeting}}**"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(preview).contains("<strong>Добрый день, Александр!</strong>").doesNotContain("<table");
+        assertThat(rfq.templates()).noneMatch(t -> t.id() == template.id());
+        mvc.perform(post(path).with(csrf()).param("category", "UNIVERSAL").param("id", String.valueOf(supplier.id()))
+                .param("action", "delete")).andExpect(status().isBadRequest());
+        mvc.perform(post(path).with(csrf()).param("id", String.valueOf(template.id())).param("name", "Нельзя")
+                .param("subject", "Тема").param("body", "Текст").param("purpose", "Запрос"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post(path).with(csrf()).param("category", "UNIVERSAL").param("id", String.valueOf(template.id()))
+                .param("action", "delete")).andExpect(status().is3xxRedirection());
+        assertThat(rfq.universalTemplates()).isEmpty();
+        assertThat(rfq.templates().getFirst()).isEqualTo(supplier);
+    }
+
+    @Test
     void archivedTemplateNoLongerSelectableButItsSentLettersRemainFrozen() throws Exception {
         long templateId = rfq.saveTemplate(null, "Новый", "Запрос", "Тема", "{{greeting}}\n{{items}}",
                 "HTML", true);

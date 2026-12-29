@@ -39,6 +39,10 @@ public class RfqService {
     public record Signature(long id, String name, String body, boolean preferred) {
     }
 
+    public enum TemplateCategory {
+        SUPPLIER, UNIVERSAL
+    }
+
     public record Template(long id, String name, String purpose, String subject, String body, String preferredFormat, boolean preferred) {
     }
 
@@ -207,7 +211,7 @@ public class RfqService {
 
     private static final String TEMPLATES = """
             select t.*,case when d.template_id=t.id then true else false end preferred from rfq_templates t
-            cross join rfq_defaults d where d.purpose='SUPPLIER' and not t.archived
+            join rfq_defaults d on d.purpose=t.category where t.category=? and not t.archived
             """;
     private static final String SOURCE = """
             select p.id project_id,p.designation project_designation,l.id contract_line_id,c.number contract_number,
@@ -278,7 +282,16 @@ public class RfqService {
 
     public List<Template> templates() {
         engineer();
-        return sql.sql(TEMPLATES + " order by preferred desc,t.id").query(Template.class).list();
+        return templates(TemplateCategory.SUPPLIER);
+    }
+
+    public List<Template> universalTemplates() {
+        users.require();
+        return templates(TemplateCategory.UNIVERSAL);
+    }
+
+    private List<Template> templates(TemplateCategory category) {
+        return sql.sql(TEMPLATES + " order by preferred desc,t.id").param(category.name()).query(Template.class).list();
     }
 
     public List<Signature> signatures() {
@@ -292,7 +305,7 @@ public class RfqService {
         return signature(null);
     }
 
-    private String signature(Long selection) {
+    public String signature(Long selection) {
         if (selection != null && selection == 0) {
             return "";
         }
@@ -355,50 +368,78 @@ public class RfqService {
         db.update("delete from rfq_signatures where id=? and user_id=?", id, userId);
     }
 
-    private void lockTemplateDefault() {
-        db.queryForObject("select template_id from rfq_defaults where purpose='SUPPLIER' for update", Long.class);
+    private void lockTemplateDefault(TemplateCategory category) {
+        db.queryForObject("select purpose from rfq_defaults where purpose=? for update", String.class, category.name());
     }
 
     @Transactional
     public long saveTemplate(Long id, String name, String purpose, String subject, String body, String format, boolean preferred) {
+        return saveTemplate(id, name, purpose, subject, body, format, preferred, TemplateCategory.SUPPLIER);
+    }
+
+    @Transactional
+    public long saveTemplate(
+            Long id,
+            String name,
+            String purpose,
+            String subject,
+            String body,
+            String format,
+            boolean preferred,
+            TemplateCategory category) {
         if (!access.admin()) {
             throw new AccessDeniedException("Шаблоны изменяет администратор");
         }
-        RfqDocuments.validate(subject, body);
+        if (category == TemplateCategory.UNIVERSAL) {
+            UniversalLetterComposer.validate(subject, body);
+        } else {
+            RfqDocuments.validate(subject, body);
+        }
         if (name.isBlank() || name.length() > 150 || purpose.isBlank() || purpose.length() > 255
-                || !List.of("HTML", "XLSX").contains(format)) {
+                || !List.of("HTML", "XLSX").contains(format) || category == TemplateCategory.UNIVERSAL && !format.equals("HTML")) {
             throw new IllegalArgumentException("Проверьте название, назначение и формат");
         }
-        lockTemplateDefault();
+        lockTemplateDefault(category);
         if (id == null) {
-            id = insert("insert into rfq_templates(name,purpose,subject,body,preferred_format) values (?,?,?,?,?)",
-                    name, purpose, subject, body, format);
-        } else if (db.update("update rfq_templates set name=?,purpose=?,subject=?,body=?,preferred_format=? where id=? and not archived",
-                name, purpose, subject, body, format, id) != 1) {
-            throw new IllegalArgumentException("Шаблон не найден");
+            id = insert("insert into rfq_templates(name,purpose,subject,body,preferred_format,category) values (?,?,?,?,?,?)",
+                    name, purpose, subject, body, format, category.name());
+        } else if (db.update("""
+                update rfq_templates set name=?,purpose=?,subject=?,body=?,preferred_format=?
+                where id=? and category=? and not archived
+                """, name, purpose, subject, body, format, id, category.name()) != 1) {
+            throw new IllegalArgumentException("Шаблон не найден в выбранной категории");
         }
         if (preferred) {
-            db.update("update rfq_defaults set template_id=? where purpose='SUPPLIER'", id);
+            db.update("update rfq_defaults set template_id=? where purpose=?", id, category.name());
+        } else if (category == TemplateCategory.UNIVERSAL) {
+            db.update("update rfq_defaults set template_id=null where purpose=? and template_id=?", category.name(), id);
         }
         return id;
     }
 
     @Transactional
     public void deleteTemplate(long id) {
+        deleteTemplate(id, TemplateCategory.SUPPLIER);
+    }
+
+    @Transactional
+    public void deleteTemplate(long id, TemplateCategory category) {
         if (!access.admin()) {
             throw new AccessDeniedException("Шаблоны изменяет администратор");
         }
-        lockTemplateDefault();
-        var values = templates();
+        lockTemplateDefault(category);
+        var values = templates(category);
         var current = values.stream().filter(t -> t.id() == id).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Шаблон не найден"));
-        long replacement = values.stream().filter(t -> t.id() != id).mapToLong(Template::id).findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Нельзя удалить последний шаблон"));
+                .orElseThrow(() -> new IllegalArgumentException("Шаблон не найден в выбранной категории"));
+        Long replacement = values.stream().filter(t -> t.id() != id).map(Template::id).findFirst().orElse(null);
+        if (replacement == null && category == TemplateCategory.SUPPLIER) {
+            throw new IllegalArgumentException("Нельзя удалить последний шаблон");
+        }
         if (current.preferred()) {
-            db.update("update rfq_defaults set template_id=? where purpose='SUPPLIER'", replacement);
+            db.update("update rfq_defaults set template_id=? where purpose=?", replacement, category.name());
         }
         // Keep the referenced template identity for historical requests.
-        db.update("update rfq_templates set archived=true where id=?", id);
+        db.update("update rfq_templates set archived=true where id=? and category=?", id, category.name());
     }
 
     public String purchaseSupplier(Scope selection) {
@@ -413,6 +454,15 @@ public class RfqService {
 
     public List<Destination> contacts(Long procurement) {
         engineer();
+        return activeContacts(procurement);
+    }
+
+    public List<Destination> universalContacts() {
+        users.require();
+        return activeContacts(null);
+    }
+
+    private List<Destination> activeContacts(Long procurement) {
         return sql.sql("""
                 select c.id,c.organization_id,c.email,c.full_name,coalesce(o.short_name,o.name) organization from contacts c
                 join organizations o on o.id=c.organization_id where o.archived_at is null and c.email is not null and trim(c.email)<>''
@@ -473,9 +523,21 @@ public class RfqService {
         return rows;
     }
 
+    public List<Recipient> universalRecipients(List<Address> addresses, String pasted) {
+        users.require();
+        if (addresses != null && addresses.size() > UniversalLetterComposer.MAX_RECIPIENTS) {
+            throw new IllegalArgumentException("Слишком большой список получателей");
+        }
+        return UniversalLetterComposer.recipients(resolveAddresses(addresses == null ? List.of() : addresses), pasted);
+    }
+
     private List<Recipient> recipients(Command cmd) {
+        return RfqDocuments.recipients(resolveAddresses(cmd.addresses()), cmd.pasted());
+    }
+
+    private List<Recipient> resolveAddresses(List<Address> addresses) {
         var entries = new ArrayList<Recipient>();
-        for (var a : cmd.addresses()) {
+        for (var a : addresses) {
             if (a.contactId() == null) {
                 if (!RfqDocuments.clean(a.email()).isEmpty() || !RfqDocuments.clean(a.name()).isEmpty()) {
                     entries.add(new Recipient(a.email(), a.name(), null, null, ""));
@@ -490,7 +552,7 @@ public class RfqService {
                         contact.organizationId(), contact.organization()));
             }
         }
-        return RfqDocuments.recipients(entries, cmd.pasted());
+        return entries;
     }
 
     private long insert(String statement, Object... args) {

@@ -1,0 +1,9 @@
+databaseChangeLog:
+  - changeSet:
+      id: 051-universal-template-category
+      author: engflow
+      changes:
+        - sql: |
+            ALTER TABLE rfq_templates ADD COLUMN category VARCHAR(20) DEFAULT 'SUPPLIER' NOT NULL
+              CHECK (category IN ('SUPPLIER', 'UNIVERSAL'));
+            INSERT INTO rfq_defaults(purpose,template_id) VALUES ('UNIVERSAL',NULL);
