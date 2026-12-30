@@ -176,7 +176,7 @@ public class AccessService {
         }
         // Personal correspondence is independent of project roles. The service
         // verifies the persisted owner of every batch, including for administrators.
-        if (path.equals("/letters/preview")
+        if (path.equals("/letters/preview") || path.equals("/letters/import-recipients")
                 || path.matches("/letters/[a-fA-F0-9-]{36}/(start|next|stop|copies/[0-9]+)")) {
             return true;
         }

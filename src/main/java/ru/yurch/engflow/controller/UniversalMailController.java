@@ -38,6 +38,7 @@ import ru.yurch.engflow.service.RfqDocuments;
 import ru.yurch.engflow.service.RfqService;
 import ru.yurch.engflow.service.UniversalLetterComposer;
 import ru.yurch.engflow.service.UniversalMailService;
+import ru.yurch.engflow.service.UniversalRecipientExcel;
 import ru.yurch.engflow.service.UniversalMailService.Batch;
 import ru.yurch.engflow.service.UniversalMailService.Letter;
 import ru.yurch.engflow.service.UniversalMailService.Rendered;
@@ -148,6 +149,17 @@ public class UniversalMailController {
         return "letters/compose";
     }
 
+    @PostMapping("/import-recipients")
+    @ResponseBody
+    public ResponseEntity<?> importRecipients(@RequestParam MultipartFile file) {
+        users.require();
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(UniversalRecipientExcel.read(file));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(Map.of("error", ex.getMessage()));
+        }
+    }
+
     @PostMapping("/preview")
     public String preview(
             @RequestParam(required = false) UUID reuseFrom,
@@ -161,6 +173,7 @@ public class UniversalMailController {
             @RequestParam(required = false) List<MultipartFile> uploads,
             @RequestParam(required = false) MultipartFile inlineUpload,
             @RequestParam(defaultValue = "false") boolean retainInline,
+            HttpServletRequest request,
             HttpServletResponse response,
             Model model) {
         var previous = reuseFrom == null ? null : mail.get(reuseFrom);
@@ -216,9 +229,10 @@ public class UniversalMailController {
             return BASE + snapshot.id();
         } catch (IllegalArgumentException | IllegalStateException ex) {
             response.setStatus(400);
-            model.addAttribute("errorMessage", ex.getMessage() + (files.isEmpty() && (inlineUpload == null || inlineUpload.isEmpty())
-                    ? ""
-                    : " После исправления выберите файлы заново."));
+            model.addAttribute("errorMessage", ex.getMessage() + ("1".equals(request.getHeader("X-Letter-Preview"))
+                    || files.isEmpty() && (inlineUpload == null || inlineUpload.isEmpty())
+                            ? ""
+                            : " После исправления выберите файлы заново."));
             return editor(model, previous, subject, body, signatureId, rows, pasted, contactId, retained, retainInline);
         }
     }

@@ -3,13 +3,100 @@
     const compose = document.querySelector('[data-compose]');
     if (compose) {
         const list = compose.querySelector('[data-address-list]');
-        const make = () => {
+        const recipientStatus = compose.querySelector('[data-recipient-status]');
+        function recipientMessage(message, error = false) {
+            recipientStatus.textContent = message;
+            recipientStatus.classList.toggle('text-danger', error);
+        }
+        function addressRows() { return [...list.querySelectorAll('[data-address]')]; }
+        function addAddress(email = '', name = '', focus = false) {
             const row = list.firstElementChild.cloneNode(true);
-            row.querySelectorAll('input').forEach(input => input.value = '');
+            row.querySelector('[name=email]').value = email;
+            row.querySelector('[name=contactName]').value = name;
             list.append(row);
-            row.querySelector('input').focus();
-        };
-        compose.querySelector('[data-add-address]').addEventListener('click', make);
+            if (focus) row.querySelector('[name=email]').focus();
+        }
+        compose.querySelector('[data-add-address]').addEventListener('click', () => {
+            if (addressRows().length >= 100) {
+                recipientMessage('Можно добавить не более 100 получателей.', true);
+            } else {
+                addAddress('', '', true);
+            }
+        });
+        function csrfHeaders() {
+            const header = document.querySelector('meta[name=csrf-header]');
+            const token = document.querySelector('meta[name=csrf-token]');
+            return header && token ? {[header.content]: token.content} : {};
+        }
+        function normalizeEmail(email) { return email.trim().toLowerCase(); }
+        function pastedEmails() {
+            return compose.elements.pasted.value.split(/[,;\r\n]+/).map(normalizeEmail).filter(Boolean);
+        }
+        function chosenEmailAddresses() {
+            return [...compose.querySelectorAll('[name=contactId]:checked')].map(box => normalizeEmail(box.dataset.email || ''));
+        }
+        function existingEmails() {
+            return new Set([...addressRows().map(row => normalizeEmail(row.querySelector('[name=email]').value)),
+                ...pastedEmails(), ...chosenEmailAddresses()].filter(Boolean));
+        }
+        const excel = compose.querySelector('[data-recipient-excel]');
+        const openExcel = compose.querySelector('[data-open-excel]');
+        let importing = false;
+        openExcel.addEventListener('click', () => excel.click());
+        excel.addEventListener('change', async () => {
+            const upload = excel.files[0];
+            excel.value = '';
+            if (!upload || importing) return;
+            if (upload.size > 2 * 1024 * 1024) {
+                recipientMessage('Excel-файл должен быть не больше 2 МиБ.', true);
+                return;
+            }
+            importing = true;
+            openExcel.disabled = true;
+            recipientMessage('Читаю получателей из Excel…');
+            try {
+                const data = new FormData();
+                data.append('file', upload);
+                const response = await fetch(excel.dataset.url, {method: 'POST', body: data, headers: csrfHeaders(),
+                    credentials: 'same-origin', cache: 'no-store'});
+                if (response.redirected || !response.headers.get('Content-Type')?.includes('application/json')) {
+                    throw Error('Не удалось прочитать Excel. Проверьте подключение и вход в EngFlow.');
+                }
+                const result = await response.json();
+                if (!response.ok) throw Error(result.error || 'Не удалось прочитать Excel.');
+                const known = existingEmails();
+                const incoming = [];
+                let duplicates = result.duplicates;
+                for (const address of result.addresses) {
+                    const key = normalizeEmail(address.email);
+                    if (known.has(key)) duplicates++;
+                    else {
+                        incoming.push(address);
+                        known.add(key);
+                    }
+                }
+                const blanks = addressRows().filter(row => !row.querySelector('[name=email]').value.trim()
+                    && !row.querySelector('[name=contactName]').value.trim());
+                const occupiedRows = addressRows().length - blanks.length;
+                if (occupiedRows + incoming.length + pastedEmails().length + chosenEmailAddresses().length > 100) {
+                    throw Error('С добавлением этого файла будет более 100 получателей. Текущий список не изменён.');
+                }
+                for (const address of incoming) {
+                    const row = blanks.shift();
+                    if (row) {
+                        row.querySelector('[name=email]').value = address.email;
+                        row.querySelector('[name=contactName]').value = address.name;
+                    } else addAddress(address.email, address.name);
+                }
+                while (addressRows().length > 100 && blanks.length) blanks.pop().remove();
+                recipientMessage('Добавлено: ' + incoming.length + (duplicates ? ' · Повторяющихся пропущено: ' + duplicates : ''));
+            } catch (error) {
+                recipientMessage(error.message || 'Не удалось прочитать Excel.', true);
+            } finally {
+                importing = false;
+                openExcel.disabled = false;
+            }
+        });
         list.addEventListener('click', event => {
             const row = event.target.closest('[data-remove-address]')?.closest('[data-address]');
             if (!row) return;
@@ -182,6 +269,74 @@
         }));
         drop.addEventListener('dragleave', () => drop.classList.remove('is-over'));
         sync();
+        const previewStatus = compose.querySelector('[data-preview-status]');
+        let preparing = false, refreshToken = false;
+        function previewMessage(message, error = false) {
+            previewStatus.hidden = false;
+            previewStatus.className = error ? 'flash-message flash-error' : 'cell-meta mb-2';
+            previewStatus.textContent = message;
+        }
+        compose.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (preparing || importing) {
+                if (importing) previewMessage('Дождитесь загрузки получателей из Excel.', true);
+                return;
+            }
+            const total = addressRows().filter(row => row.querySelector('[name=email]').value.trim()
+                || row.querySelector('[name=contactName]').value.trim()).length + pastedEmails().length + chosenEmailAddresses().length;
+            if (total > 100) {
+                previewMessage('Укажите не более 100 получателей. Введённые данные сохранены.', true);
+                return;
+            }
+            // Submit without navigating away; even a rejected multipart or expired session keeps the original DOM and files.
+            preparing = true;
+            const formData = new FormData(compose);
+            const enabled = [...compose.querySelectorAll('input, textarea, select, button')].filter(control => !control.disabled);
+            enabled.forEach(control => control.disabled = true);
+            previewMessage('Подготавливаю письма…');
+            try {
+                if (refreshToken) {
+                    const editorUrl = new URL(compose.action);
+                    editorUrl.pathname = editorUrl.pathname.replace(/\/preview$/, '');
+                    const editor = await fetch(editorUrl, {credentials: 'same-origin', cache: 'no-store'});
+                    const documentToken = new DOMParser().parseFromString(await editor.text(), 'text/html');
+                    const token = documentToken.querySelector('meta[name=csrf-token]')?.content;
+                    const header = documentToken.querySelector('meta[name=csrf-header]')?.content;
+                    if (!editor.ok || editor.redirected || !token || !header) {
+                        previewMessage('Войдите в EngFlow в другой вкладке и повторите. Форма и файлы сохранены.', true);
+                        return;
+                    }
+                    document.querySelector('meta[name=csrf-token]').content = token;
+                    document.querySelector('meta[name=csrf-header]').content = header;
+                    const csrf = compose.querySelector('[name=_csrf]');
+                    if (csrf) {
+                        csrf.value = token;
+                        formData.set('_csrf', token);
+                    }
+                    refreshToken = false;
+                }
+                const response = await fetch(compose.action, {method: 'POST', body: formData, credentials: 'same-origin',
+                    headers: {...csrfHeaders(), 'X-Letter-Preview': '1'}, cache: 'no-store'});
+                const url = new URL(response.url);
+                const base = new URL(compose.action).pathname.replace(/\/preview$/, '');
+                if (response.ok && response.redirected && url.origin === location.origin && url.pathname.startsWith(base + '/')
+                    && /^[a-f0-9-]{36}$/i.test(url.pathname.slice(base.length + 1))) {
+                    location.assign(url.href);
+                    return;
+                }
+                refreshToken = response.status === 403 || url.pathname.endsWith('/login');
+                const failure = new DOMParser().parseFromString(await response.text(), 'text/html');
+                const detail = failure.querySelector('.flash-message.flash-error')?.textContent?.trim();
+                previewMessage((detail || (response.status === 403 || url.pathname.endsWith('/login')
+                    ? 'Сессия истекла или доступ ограничен. Войдите в EngFlow в другой вкладке.'
+                    : 'Не удалось подготовить письма (HTTP ' + response.status + ').')) + ' Форма и выбранные файлы сохранены.', true);
+            } catch {
+                previewMessage('Не удалось связаться с сервером. Форма и выбранные файлы сохранены. Повторите после восстановления связи.', true);
+            } finally {
+                preparing = false;
+                enabled.forEach(control => control.disabled = false);
+            }
+        });
     }
     const page = document.querySelector('[data-batch]');
     if (!page) return;

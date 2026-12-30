@@ -23,10 +23,17 @@
         <div class="collapse mb-2" id="letter-contacts" th:classappend="${!chosenContacts.empty}?'show'">
             <label th:unless="${contacts.empty}" class="form-label d-block">Поиск по справочнику<input type="search" class="form-control" data-find-contact placeholder="Организация, имя или email"></label>
             <div class="letter-contacts"><label class="d-block" th:each="c:${contacts}" data-contact-row>
-                <input type="checkbox" class="form-check-input" name="contactId" th:value="${c.id}" th:checked="${chosenContacts.contains(c.id)}">
+                <input type="checkbox" class="form-check-input" name="contactId" th:value="${c.id}" th:attr="data-email=${c.email}" th:checked="${chosenContacts.contains(c.id)}">
                 <span th:text="${c.organization+' · '+c.fullName+' · '+c.email}"></span></label></div>
             <span class="cell-meta" th:if="${contacts.empty}">В справочнике нет контактов с email.</span>
         </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+            <button type="button" class="btn btn-outline-primary btn-sm" data-open-excel>Импорт из Excel</button>
+            <input id="letter-recipient-excel" type="file" hidden accept=".xlsx,.xls" data-recipient-excel
+                   th:attr="data-url=@{/letters/import-recipients}">
+            <span class="cell-meta">Первый лист: Email, Имя (необязательно), до 100 получателей.</span>
+        </div>
+        <div data-recipient-status class="cell-meta mb-2" role="status" aria-live="polite"></div>
         <label class="form-label d-block">Вставить список адресов<textarea class="form-control" name="pasted" rows="2" maxlength="26000" th:text="${pasted}" placeholder="Через запятую, точку с запятой или с новой строки"></textarea></label>
         </section>
         <section class="form-section"><h2>Письмо</h2>
@@ -81,7 +88,8 @@
             </div>
             <ul data-upload-list class="list-unstyled mb-0"></ul><div data-file-status role="status" class="cell-meta"></div>
         </section>
-        <div class="form-actions"><button class="btn btn-primary" th:disabled="${account==null}">Подготовить и просмотреть письма</button>
+        <div data-preview-status class="mb-2" role="alert" hidden></div>
+        <div class="form-actions"><button type="submit" class="btn btn-primary" th:disabled="${account==null}">Подготовить и просмотреть письма</button>
             <a class="btn btn-secondary" th:href="@{/letters/history}">Отмена</a></div>
     </form>
 </main><th:block th:replace="~{fragments/layout :: scripts}"></th:block><script defer th:src="@{/js/letters.js}"></script></body></html>

@@ -1,10 +1,12 @@
 package ru.yurch.engflow.controller;
 
+import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -216,4 +218,25 @@ class UniversalMailMvcTest {
         mvc.perform(get(path + "/image/1").with(user("test-admin"))).andExpect(status().isForbidden());
         verifyNoInteractions(transport);
     }
+
+    @Test
+    void excelImportIsAvailableToOrdinaryUsersWithCsrfAndNeverPreparesMail() throws Exception {
+        byte[] bytes;
+        try (var workbook = new XSSFWorkbook(); var output = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet();
+            sheet.createRow(0).createCell(0).setCellValue("Email");
+            var row = sheet.createRow(1);
+            row.createCell(0).setCellValue("import@example.test");
+            workbook.write(output);
+            bytes = output.toByteArray();
+        }
+        var file = new MockMultipartFile("file", "contacts.xlsx", "application/octet-stream", bytes);
+        mvc.perform(multipart(ROOT + "/import-recipients").file(file).with(user(USER))).andExpect(status().isForbidden());
+        var result = mvc.perform(multipart(ROOT + "/import-recipients").file(file).with(user(USER)).with(csrf()))
+                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(result).contains("import@example.test", "addresses", "duplicates");
+        verifyNoInteractions(mail, transport);
+    }
+
 }
